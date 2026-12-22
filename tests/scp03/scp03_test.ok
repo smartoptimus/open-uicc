@@ -1,0 +1,12 @@
+cmac: RFC 4493 examples ok
+AES128_11: card challenge ok, card cryptogram ok, SL 11, response ok, cases 1-4 ok, replay rejected
+AES128_03: card challenge ok, card cryptogram ok, SL 03, response ok, cases 1-4 ok, replay rejected
+AES128_33: card challenge ok, card cryptogram ok, SL 33, response ok, cases 1-4 ok, replay rejected
+AES192_11: card challenge ok, card cryptogram ok, SL 11, response ok, cases 1-4 ok, replay rejected
+AES192_03: card challenge ok, card cryptogram ok, SL 03, response ok, cases 1-4 ok, replay rejected
+AES192_33: card challenge ok, card cryptogram ok, SL 33, response ok, cases 1-4 ok, replay rejected
+AES256_11: card challenge ok, card cryptogram ok, SL 11, response ok, cases 1-4 ok, replay rejected
+AES256_03: card challenge ok, card cryptogram ok, SL 03, response ok, cases 1-4 ok, replay rejected
+AES256_33: card challenge ok, card cryptogram ok, SL 33, response ok, cases 1-4 ok, replay rejected
+padding: short data rejected
+kcv(enc) = c35280

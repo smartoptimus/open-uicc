@@ -1,0 +1,34 @@
+== MSL 16
+no counter (SPI1 06, CNTR 1): 9000 
+  response status 0a
+counter not checked (SPI1 0e, CNTR 1): 9000 
+  response status 0a
+no security (SPI1 00, CNTR 1): 6200 
+counter higher (SPI1 16, CNTR 5): 9000 
+  response status 00
+replay (SPI1 16, CNTR 5): 9000 
+  response status 02
+lower counter (SPI1 16, CNTR 4): 9000 
+  response status 02
+counter one higher (SPI1 1e, CNTR 6): 9000 
+  response status 00
+counter not one higher (SPI1 1e, CNTR 8): 9000 
+  response status 03
+counter one higher, too low (SPI1 1e, CNTR 6): 9000 
+  response status 02
+wrong checksum (SPI1 16, CNTR 9): 6200 
+replay, PoR by SMS-SUBMIT (SPI1 16, CNTR 6): 912f 
+== MSL 06: counter not required
+counter not checked (SPI1 0e, CNTR 1): 9000 
+  response status 00
+replay of an older message (SPI1 16, CNTR 6): 9000 
+  response status 02
+counter higher (SPI1 16, CNTR 7): 9000 
+  response status 00
+== MSL with reserved bits
+counter one higher (SPI1 1e, CNTR 8): 9000 
+  response status 0a
+== counter at its maximum
+counter higher (SPI1 16, CNTR 1099511627775): 9000 
+  response status 04
+done

@@ -1,0 +1,27 @@
+== GET RESPONSE
+SELECT MF: 612b, 0 bytes of data, 7 of 7 bytes taken
+GET RESPONSE 10: 611b, 16 bytes of data, 5 of 5 bytes taken
+GET RESPONSE 20 (too much): 6c1b, 0 bytes of data, 5 of 5 bytes taken
+GET RESPONSE 1b: 9000, 27 bytes of data, 5 of 5 bytes taken
+GET RESPONSE again (nothing left): 6f00, 0 bytes of data, 5 of 5 bytes taken
+SELECT MF: 612b, 0 bytes of data, 7 of 7 bytes taken
+GET RESPONSE P1 01: 6b00, 0 bytes of data, 5 of 5 bytes taken
+SELECT MF: 612b, 0 bytes of data, 7 of 7 bytes taken
+GET RESPONSE 00 (all): 9000, 43 bytes of data, 5 of 5 bytes taken
+== response lost on another channel
+MANAGE CHANNEL open: 9000, 1 bytes of data, 5 of 5 bytes taken
+SELECT MF: 612b, 0 bytes of data, 7 of 7 bytes taken
+STATUS on channel 1: 9000, 43 bytes of data, 5 of 5 bytes taken
+GET RESPONSE on channel 0: 6f00, 0 bytes of data, 5 of 5 bytes taken
+MANAGE CHANNEL close 1: 9000, 0 bytes of data, 5 of 5 bytes taken
+STATUS on channel 1 (closed): 6881, 0 bytes of data, 5 of 5 bytes taken
+== lengths
+SELECT MF, then STATUS: 612b, 0 bytes of data, 7 of 12 bytes taken
+READ BINARY (case 2) before more: 6986, 0 bytes of data, 5 of 12 bytes taken
+SELECT with P3 beyond the request: 6700, 0 bytes of data, 7 of 7 bytes taken
+short TPDU: 6700, 0 bytes of data, 3 of 3 bytes taken
+== classes
+secure messaging: 6882, 0 bytes of data, 7 of 7 bytes taken
+unknown class: 6e00, 0 bytes of data, 7 of 7 bytes taken
+unknown instruction: 6d00, 0 bytes of data, 5 of 5 bytes taken
+done

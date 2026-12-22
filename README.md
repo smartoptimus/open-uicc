@@ -1,0 +1,134 @@
+<!-- SPDX-License-Identifier: CC-BY-SA-4.0 -->
+open-uicc: a software UICC
+==========================
+
+open-uicc is a UICC in software: a C library that answers the commands a terminal
+sends to a SIM card, with the USIM and ISIM applications, a GlobalPlatform security
+domain and card applications. It runs on a host as a card for PC/SC tools and test
+rigs, and in the firmware of a modem or microcontroller as an integrated SIM. Every
+part is written in this repository from the ETSI, 3GPP and GlobalPlatform
+specifications ([origin](#origin-of-the-code)); it has no dependencies.
+
+What the card does
+------------------
+
+**UICC, ETSI TS 102 221 and TS 102 222**
+- File system: MF, DFs, ADFs; transparent, linear fixed, cyclic and BER-TLV EFs;
+  selection by FID, path, SFI and DF name (also right-truncated).
+- SELECT, STATUS, READ/UPDATE BINARY, READ/UPDATE/SEARCH RECORD, INCREASE, RETRIEVE
+  DATA and SET DATA (multi block), DEACTIVATE/ACTIVATE FILE.
+- CREATE FILE (with filling and repeat patterns), DELETE FILE, RESIZE FILE, TERMINATE
+  EF, TERMINATE DF, TERMINATE CARD USAGE.
+- Access rules by reference to EF.ARR, with AM bytes and command headers, OR, AND and
+  NOT templates; PINs: VERIFY, CHANGE, DISABLE, ENABLE, UNBLOCK; ADM keys.
+- Logical channels (MANAGE CHANNEL, up to 19 besides the basic one), GET RESPONSE on
+  T=0, TERMINAL CAPABILITY, SUSPEND/RESUME UICC (the state kept over a power loss).
+
+**USIM and ISIM, 3GPP TS 31.102 and TS 31.103 (Release 17)**
+- AUTHENTICATE with MILENAGE or Tuak (all lengths), resynchronisation, the GSM context
+  and the IMS AKA context; SQN handling of TS 33.102 Annex C.
+- DF.5GS and SUCI calculation by the USIM: GET IDENTITY with the null scheme and the
+  ECIES profiles A (X25519) and B (P-256) of TS 33.501 Annex C.
+
+**Card application toolkit and OTA**
+- TERMINAL PROFILE, ENVELOPE, FETCH, TERMINAL RESPONSE; REFRESH after files changed
+  over the air; SEND SHORT MESSAGE.
+- SMS-PP data download with secured packets (ETSI TS 102 225): AES ciphering and
+  CMAC in any combination, the counter modes, PoR in the DELIVER-REPORT or by SMS,
+  the minimum security level; remote file management (TS 102 226) of the shared file
+  system and ADF.USIM; concatenated SMs.
+
+**GlobalPlatform**
+- Issuer Security Domain (Card Specification v2.3): GET DATA, GET STATUS, INSTALL,
+  LOAD, DELETE, SET STATUS, PUT KEY; SCP03 with AES-128/192/256 and all security
+  levels.
+- Card applications in C next to the file system, selected by AID on any channel,
+  and an interface for a virtual machine to load code.
+
+**Not there (yet)**: a Java Card virtual machine, CAT beyond OTA and REFRESH, secure
+messaging other than SCP03, supplementary security domains, BIP, eUICC (SGP.22/32).
+
+Building
+--------
+
+```
+cmake -S . -B build -DBUILD_TESTING=y -DCONFIG_USE_SYSTEM_HEAP=y
+cmake --build build
+(cd build && ctest)
+```
+
+Build options (SMS, GlobalPlatform and SUSPEND can be compiled out, compact storage,
+external crypto or keys, the number of logical channels) are listed in
+[docs/configuration.md](docs/configuration.md).
+
+The card in a PC/SC reader
+--------------------------
+
+The `softsim` program is a card for the virtual reader of
+[vsmartcard](https://frankmorgner.github.io/vsmartcard/virtualsmartcard/README.html):
+
+```
+sudo apt install pcscd vsmartcard-vpcd pcsc-tools
+cp -R files /tmp/card && (cd /tmp/card && ~/open-uicc/build/src/softsim/softsim)
+```
+
+pcscd then shows a card in the reader "Virtual PCD 00 00" (`pcsc_scan`). Any PC/SC
+tool talks to it: the card tests and APDU scripts of this repository, pcsc-tools,
+pySim-shell (`pySim-shell.py -p 0`).
+
+Tests
+-----
+
+- `uicc-test` checks a card as the terminal and the network see it: files, PINs, AKA,
+  channels, SUCI, CAT, OTA, SUSPEND, SCP03. The same tests and the APDU scripts of
+  [`tests/scripts`](tests/scripts) run against this library and against a physical
+  card in a reader ([docs/card-tests.md](docs/card-tests.md)).
+- Unit tests for the layers below the commands, fuzz targets on command sessions
+  ([docs/architecture.md](docs/architecture.md), "Testing").
+
+Making a card
+-------------
+
+A card is made as in a factory: the blank card of [`profile/blank`](profile/blank)
+(the MF in its initialization state) gets the personalization script
+[`profile/perso.apdu`](profile/perso.apdu), CREATE FILE and UPDATE commands, then
+[`profile/lock.apdu`](profile/lock.apdu) activates the MF; the test profile in
+[`files/`](files) is the result. Further scripts on top give other cards. For many
+cards, the master card is saved as an image before the lock, and each card is made
+from the image with its own ICCID, IMSI, keys and PINs, then tested with them
+([`utils/image.py`](utils/image.py), [profile/README.md](profile/README.md)). A personalization string with the values of
+one subscriber (`ss_profile_provisioning()`) and C arrays for a ROM image are
+described in [docs/configuration.md](docs/configuration.md).
+
+The test profile's keys and PINs are public test values. A card that leaves the lab
+needs its own (docs/configuration.md, "Checklist for a production profile").
+
+Documentation
+-------------
+
+[`docs/`](docs/README.md): the API and how to integrate the library, every setting of
+the card and the files that hold it, the structure of the code, the tests.
+
+Code
+----
+
+All of the code is written in this repository from the specifications: the library,
+its public headers, the tools, the tests and the test profile, which is made from
+the personalization script.
+
+Every file carries `SPDX-License-Identifier: CC-BY-SA-4.0` and no copyright notice.
+Third-party code: none. Other implementations serve at most as test partners (pySim,
+GlobalPlatformPro); test vectors come from the specifications.
+
+License
+-------
+
+[![License: CC BY-SA 4.0](https://img.shields.io/badge/License-CC%20BY--SA%204.0-lightgrey.svg)](https://creativecommons.org/licenses/by-sa/4.0/)
+
+open-uicc is licensed under
+[Creative Commons Attribution-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/)
+(SPDX-License-Identifier: CC-BY-SA-4.0, full text in [LICENSE](LICENSE)). When you
+reuse it, give attribution as "open-uicc, https://github.com/smartoptimus/open-uicc",
+state the license and any changes, and share your adaptation under CC BY-SA 4.0 (or,
+as Creative Commons allows, under GPLv3: CC BY-SA 4.0 is one-way compatible with
+GPLv3).

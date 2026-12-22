@@ -1,0 +1,418 @@
+<!-- SPDX-License-Identifier: CC-BY-SA-4.0 -->
+# Configuration and card data
+
+Where each setting of the card lives, what it contains and who changes it. A setting
+lives in one of four places:
+
+| Place | What | Who changes it |
+|---|---|---|
+| [Profile files](#1-the-profile-file-system) (`files/`) | Identity, keys, PINs, counters, access rules, application registry. One tree is one card. | Personalization (`files/`, the provisioning API), the card itself at run time, OTA/RFM, SCP03 |
+| [Constants in the code](#3-constants-in-the-code) | ATR, AIDs, GlobalPlatform card data, protocol limits | A code change and a rebuild |
+| [Build options](#4-build-options) (CMake) | Features in or out, storage path, number of logical channels | The integrator, at build time |
+| [Port hooks](#5-port-hooks) | Random numbers, crypto, key load, storage, heap, logs | The integrator, with own functions |
+
+> **Production warning.** The `files/` tree in this repository is a test profile. All of
+> its keys and PINs are public: K, OPc, the OTA keys, the SCP03 keys (the pySim test
+> keys) and the ADM code `1234`. With ADM, the keys can be read. Replace all of them
+> and set the secret files to READ: NEVER before a card goes to a user.
+> See [section 1.4](#14-access-to-the-secret-files) and [section 6](#6-checklist-for-a-production-profile).
+
+## 1. The profile file system
+
+### 1.1 Storage format
+
+Each file is two entries under the storage path (default `./files`,
+`ss_storage_set_path()` changes it at run time):
+
+* `<fid>.def`: the FCP template (TS 102 221 §11.1.1.3), as hex text. It gives the file
+  type, the record size and count, the FID, the life cycle status (tag `8A`), the
+  access rule (tag `8B`, a record of EF.ARR) and the SFI (tag `88`).
+* `<fid>`: the content, as hex text. Records follow each other without a separator.
+
+A DF is a directory. The path is `%04x` per level (`%08x` for the 32-bit FIDs).
+`CONFIG_COMPACT_STORAGE` writes binary instead of hex text.
+`CONFIG_ALT_FILE_SEPARATOR` uses `_` instead of `/`. All files with FID `a1xx` use the
+one FCP `a100.def`.
+
+### 1.2 Standard files that act as settings
+
+These files are defined by the specifications. The table gives only the files whose
+values change the behaviour of the card.
+
+| Path | File | Effect | Specification |
+|---|---|---|---|
+| `3f00/2fe2` | EF.ICCID | Card number | TS 102 221 §13.2 |
+| `3f00/2f00` | EF.DIR | Applications on the card (USIM `A0000000871002…`, ISIM `A0000000871004…`), their labels | TS 102 221 §13.1 |
+| `3f00/2f06` | EF.ARR (MF) | Access rules. FCP tag `8B` of each file points to a record of this file. Record 6: proprietary files, record 7: secret files ([section 1.4](#14-access-to-the-secret-files)) | TS 102 221 §9.2.3 |
+| `3f00/2f08` | EF.UMPC | Power class and options. Default `3C 05 02 00 00`: 60 mA, T_OP 5, additional info bit 2 = SUSPEND UICC supported | TS 102 221 §13.6 |
+| `3f00/7ff0/6f07` | EF.IMSI | Subscriber identity | TS 31.102 §4.2.2 |
+| `3f00/7ff0/6f38` | EF.UST | Services of the USIM. Service 27 (GSM access): AUTHENTICATE in the GSM context is refused (`6B00`) without it, and the 3G context returns Kc only with it | TS 31.102 §4.2.8, §7.1.2 |
+| `3f00/7ff0/6f38` (services 122–126) | EF.UST | 122 5GS mobility management information, 123 5G security parameters, 124 subscription identifier privacy, 125 SUCI calculated by the USIM (GET IDENTITY answers `6985` without 124 and 125), 126 UAC access identities. The file has 17 bytes (services up to 136) | TS 31.102 §4.2.8, §7.5 |
+| `3f00/7ff0/5fc0/4f0a` | EF.Routing_Indicator | Routing indicator in the SUCI, bytes 1–2 coded as in TS 24.501. Default `F0FF FFFF` = `0` | TS 31.102 §4.4.11.11 |
+| `3f00/7ff0/5fc0/4f01`–`4f06` | DF.5GS | 5GS location information (3GPP, non-3GPP), NAS security contexts, 5G authentication keys, UAC access identities. Written by the terminal; the card does not interpret them | TS 31.102 §4.4.11 |
+| `3f00/7ff0/6f06` | EF.ARR (USIM) | Access rules of the files in the USIM | TS 31.102 §4.2.48 |
+| `3f00/7ff0/6f42` | EF.SMSP | SMS parameters, service centre address | TS 31.102 §4.2.27 |
+| `3f00/7ff1/6f02`, `6f04`, `6f03` | EF.IMPI, EF.IMPU, EF.DOMAIN | IMS identities | TS 31.103 §4.2 |
+
+The access rule of the proprietary files below is EF.ARR record 6 of the MF, and
+record 7 for the secret files (section 1.4). In the test profile, both records give
+read and update with the ADM code (key reference `0A`).
+
+### 1.3 Proprietary files (settings of the COS)
+
+These files are not in any specification. The card OS keeps its own settings and
+state in them. Multi-byte numbers are big-endian.
+
+#### `3f00/a001`: authentication key and algorithm
+
+Transparent, 34 bytes (33 accepted: then MILENAGE). Read by `load_key()` in
+[`uicc_auth.c`](../src/softsim/uicc/uicc_auth.c) for each AUTHENTICATE (USIM and ISIM).
+
+| Offset | Length | Field |
+|---|---|---|
+| 0 | 16 | K (MILENAGE) |
+| 16 | 16 | OPc, or OP if the flag is `01` |
+| 32 | 1 | Flag: `00` = the field holds OPc, `01` = the field holds OP (the card calculates OPc for each AUTHENTICATE) |
+| 33 | 1 | Algorithm: `00` MILENAGE (3GPP TS 35.206), `01` Tuak (TS 35.231, keys in `a00b`) |
+
+Default: K = `000102…0f`, OPc = `101112…1f`, flag `00`, MILENAGE.
+
+#### `3f00/a00b`: Tuak keys and lengths
+
+Transparent, 68 bytes, a secret file (EF.ARR record 7). Used when `a001` names Tuak.
+
+| Offset | Length | Field |
+|---|---|---|
+| 0 | 1 | Flag: `00` = TOPc follows, `01` = TOP follows (the card derives TOPc each time) |
+| 1 | 1 | Length of K: `10` (128 bits) or `20` (256 bits) |
+| 2 | 1 | Length of RES: `04`, `08` or `10` |
+| 3 | 1 | Number of Keccak iterations, at least `01` |
+| 4 | 32 | TOPc or TOP |
+| 36 | 32 | K (the first 16 bytes for a 128-bit K) |
+
+MAC-A/MAC-S are 64 bits, CK and IK 128 bits, as AUTN and the AUTHENTICATE response
+of TS 31.102 require; other lengths are refused (`6F00`). In the GSM context
+SRES = c2(RES) and Kc = c3(CK, IK) (TS 33.102 §6.8.1.2). Default: TS 35.232 test
+set 1 (K `abab…ab`, TOPc `bd04d953…`, 32-bit RES, 1 iteration), not enabled.
+With `CONFIG_EXTERNAL_KEY_LOAD` the key comes from `ss_load_key_external()` and
+this file holds only the identifier of that key.
+
+#### `3f00/a100` to `3f00/a11f` and `3f00/a120`: SQN state
+
+33 transparent files of 8 bytes. Read by `get_seq_data()` and written after each
+successful AUTHENTICATE ([`uicc_auth.c`](../src/softsim/uicc/uicc_auth.c)).
+
+| File | Content |
+|---|---|
+| `a100` + IND (IND = 0…31) | SEQ_MS of that IND: the highest accepted SEQ (TS 33.102 Annex C.1.2) |
+| `a120` | delta: the largest accepted jump of SEQ (Annex C.2.1). Default `0000000010000000` = 2^28 |
+
+The IND length is 5 bits (`SS_MILENAGE_IND_LEN` in
+[`ss_milenage.h`](../src/softsim/milenage/ss_milenage.h)). This value is a code
+constant: if you change it, you must also change the number of files. The limit L of
+the age of SQN (Annex C.2.2) is not used.
+
+#### `3f00/a003`: PINs and their state
+
+Linear fixed, 3 records of 22 bytes, record layout `struct pin_context` in
+[`uicc_pin.c`](../src/softsim/uicc/uicc_pin.c). The card writes the counters at each
+VERIFY, CHANGE, DISABLE, ENABLE and UNBLOCK. The counter is written before the
+comparison, so a power loss cannot give an additional try.
+
+| Offset | Length | Field |
+|---|---|---|
+| 0 | 1 | Enabled: `01` = verification is necessary |
+| 1 | 1 | Maximum number of tries |
+| 2 | 1 | Number of failed tries |
+| 3 | 1 | Maximum number of tries for the PUK (`00` = no PUK) |
+| 4 | 1 | Number of failed PUK tries |
+| 5 | 1 | Key reference: `01` PIN1, `81` PIN2, `0A` ADM |
+| 6 | 8 | PIN, ASCII digits, padded with `FF` |
+| 14 | 8 | PUK |
+
+Default: PIN1 `1234` (disabled), PUK1 `12345678`; PIN2 `1234` (disabled), PUK2
+`12345678`; ADM `1234`, 3 tries, no PUK. After 3 wrong ADM codes, ADM is blocked
+permanently.
+
+#### `3f00/a004`: OTA keys per TAR
+
+Linear fixed, 38-byte records. Read by `find_keys()` in
+[`uicc_remote_cmd.c`](../src/softsim/uicc/uicc_remote_cmd.c) for each secured
+packet (TS 102 225).
+
+| Offset | Length | Field |
+|---|---|---|
+| 0 | 3 | TAR |
+| 3 | 1 | MSL, coded like SPI1 (TS 102 226 §8.2.1.3.2.4.2). The card compares it field by field: checksum type, ciphering, counter mode |
+| 4 | 1 | KIc key version: compared with the upper nibble of the KIc byte of the packet. `FF` = never used. A packet with version 0 accepts any record |
+| 5 | 1 | KID key version: the same for KID |
+| 6 | 16 | KIc |
+| 22 | 16 | KID |
+
+Default: TAR `B00011` (RFM USIM), MSL `16` (CC, ciphering, counter higher than the
+stored one), key versions 3, KIc `00112233…ff`, KID `01234567 89abcdef 01234567 01234567`.
+All records of one TAR must have the same MSL; the first record of the TAR gives it.
+
+Security parameters that the card accepts (TS 102 225 §5.1.1):
+
+| Field | Supported | Refused (status `6200`) |
+|---|---|---|
+| SPI1 b2b1 | `00` none, `10` cryptographic checksum (AES-CMAC, 8 bytes) | `01` redundancy check, `11` digital signature |
+| SPI1 b3 | ciphering (AES-CBC, zero IV) on or off | |
+| SPI1 b5b4 | all four counter modes | |
+| SPI2 b2b1 | `00` no PoR, `01` PoR, `10` PoR on error only (a refused packet of an authenticated sender, or a remote command that fails) | `11` |
+| SPI2 b4b3, b5 | PoR with or without checksum, ciphered or not | redundancy check, signature |
+| SPI2 b6 | PoR by SMS-DELIVER-REPORT or SMS-SUBMIT | |
+| KIc, KID | algorithm nibble `2` (AES) | others |
+
+The MSL decides which combinations a TAR takes: a packet below it is answered with
+PoR status `0A` when its checksum proves the sender, and refused without PoR
+otherwise.
+
+#### `3f00/a005`: OTA counters
+
+Linear fixed, 11-byte records, `struct cntr_record` in `uicc_remote_cmd.c`.
+
+| Offset | Length | Field |
+|---|---|---|
+| 0 | 3 | TAR |
+| 3 | 3 | TAR mask (`FFFFFF` = exact match) |
+| 6 | 5 | CNTR: the last accepted counter |
+
+When the counter reaches `FFFFFFFFFF`, the TAR is blocked (PoR status `04`).
+
+#### `3f00/a006`: GlobalPlatform card life cycle
+
+Transparent, 4 bytes: byte 0 is the life cycle state of the card (GP Card Specification
+v2.3 §5.1.1), bytes 1 to 3 are RFU. Default `0F` = SECURED. Changed with SET STATUS
+([`gp_isd.c`](../src/softsim/uicc/gp_isd.c)).
+
+#### `3f00/a007`: application registry
+
+Linear fixed, 8 records of 40 bytes, `struct ss_applet_instance` in
+[`applet.h`](../src/softsim/uicc/applet.h). Written by INSTALL and DELETE.
+
+| Offset | Length | Field |
+|---|---|---|
+| 0 | 1 | Length of the instance AID (`FF` = free record) |
+| 1 | 16 | Instance AID |
+| 17 | 1 | Length of the module AID |
+| 18 | 16 | Module AID (the native module that the integrator registered with `ss_applet_register()`) |
+| 34 | 1 | Life cycle state of the application |
+| 35 | 3 | Privileges |
+| 38 | 2 | RFU |
+
+Default: empty.
+
+#### `3f00/a008`: SCP03 key sets of the ISD
+
+Linear fixed, 4 records of 101 bytes, `struct keyset_rec` in `gp_isd.c`. Read by
+INITIALIZE UPDATE, written by PUT KEY.
+
+| Offset | Length | Field |
+|---|---|---|
+| 0 | 1 | KVN (`30`–`3F`; `FF` = free record) |
+| 1 | 1 | Key length: 16, 24 or 32 |
+| 2 | 3 | Sequence counter of the key set |
+| 5 | 32 | K-ENC (only the first `key length` bytes are used) |
+| 37 | 32 | K-MAC |
+| 69 | 32 | K-DEK |
+
+Default: KVN `30`, AES-128, the public pySim test keys K-ENC `000102…0f`,
+K-MAC `101112…1f`, K-DEK `202122…2f`.
+
+#### `3f00/a009`: state stored by SUSPEND UICC
+
+Transparent, 512 bytes, optional. If the file is missing, the state stays in RAM only
+and is lost at power off. Layout and version: header comment of
+[`uicc_suspend.c`](../src/softsim/uicc/uicc_suspend.c) (magic `SUS` + version 1,
+resume token, PIN status, CAT status, terminal profile, per channel the selected path
+and application). The card deletes the state after each RESUME.
+
+#### `3f00/a00a`: SUCI calculation by the USIM
+
+Transparent, coded like EF.SUCI_Calc_Info (TS 31.102 §4.4.11.8). The USIM uses it for
+GET IDENTITY (TS 31.102 §7.5) with service 125; an ME never reads it (when the USIM
+calculates the SUCI, EF.SUCI_Calc_Info must not be available to the ME, so DF.5GS has
+no `4f07`). See [`uicc_suci.c`](../src/softsim/uicc/uicc_suci.c).
+
+| Tag | Content |
+|---|---|
+| `A0` | Protection schemes in priority order, 2 bytes each: scheme identifier (`00` null, `01` profile A X25519, `02` profile B secp256r1), key index (1-based position in `A1`, `00` = no key) |
+| `A1` | Home network public keys: `80 01` key identifier, then `81` L key (32 bytes for profile A; 33 compressed or 65 uncompressed for profile B) |
+
+The card takes the first scheme that it supports and that has a key; a null scheme
+entry, or no usable entry, gives the null scheme (MSIN in clear). Each SUCI uses a
+fresh ephemeral key from `ss_utils_random()`. Default: profile A with key 1, profile B
+with key 2, then null; the keys are the **public test keys of TS 33.501 §C.4**, whose
+private keys are published. A real profile needs the operator's keys.
+
+#### `5f100001` in each DF: SFI table
+
+Linear fixed, 31 records of 2 bytes. Record N holds the FID of the file with SFI N
+in this DF. A command with an SFI uses this table, not the FCP tag `88`. If you
+change one, change the other. See [`sfi.c`](../src/softsim/uicc/sfi.c).
+
+#### `3f00/a1df1d01`: DF name table
+
+Linear fixed, 18-byte records: DF name (AID, 16 bytes, padded with `FF`) + FID
+(2 bytes). The card uses it to find the ADF for SELECT by AID. Default: USIM → `7FF0`,
+ISIM → `7FF1`. See [`df_name.c`](../src/softsim/uicc/df_name.c).
+
+### 1.4 Access to the secret files
+
+The 16-bit proprietary files (`a001`–`a00b`, `a100`–`a120`) can be selected with
+SELECT by FID, like other EFs. Only the 32-bit files (`5f100001`, `a1df1d01`) are
+unreachable by SELECT. The access rules come from EF.ARR (`3f00/2f06`):
+
+| EF.ARR record | Files | Test profile | Production profile |
+|---|---|---|---|
+| 7 | Secret files: `a001` (K, OPc), `a003` (PIN, PUK, ADM values), `a004` (OTA keys), `a008` (SCP03 keys), `a00b` (Tuak keys) | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | READ: NEVER, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM |
+| 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
+
+The card reads its own keys without an access check: AUTHENTICATE, VERIFY and the
+other PIN commands, OTA and SCP03 work with READ: NEVER. Remote commands (RFM) run
+with ADM rights, so READ: NEVER also stops a read of the keys over the air.
+
+Record 7 coded as TLV (TS 102 221 §9.2.4, 40 bytes, padded with `FF`):
+
+| Rule | Hex |
+|---|---|
+| READ: ADM (test profile) | `800101 A40683010A950108` `800102 A40683010A950108` `800100 A40683010A950108` |
+| READ: NEVER (production) | `800101 9700` `800102 A40683010A950108` `800100 A40683010A950108` |
+
+How to change the rule:
+
+* **In the profile tree, before the card is used.** Write the record 7 value into
+  `files/3f00/2f06` (bytes 240 to 279), then run `utils/tree.py check`.
+* **On the card.** VERIFY ADM, SELECT `2F06`, UPDATE RECORD 7 with the new rule. The
+  rule applies from the next SELECT of the file. Test:
+  [`tests/secret_access`](../tests/secret_access/secret_access_test.c).
+* **For one file only.** Change the record number in FCP tag `8B` of that file (for
+  example `8B 03 2F06 06`), or point it to another free record (8 to 14).
+
+Rollback: EF.ARR itself is updated with ADM (its record 2). An ADM holder can
+therefore write READ: ADM back into record 7. To make READ: NEVER permanent, set FCP
+tag `8B` of EF.ARR in the profile tree to a record with UPDATE: NEVER, for example
+record 3 (READ: ALWAYS, UPDATE: NEVER): `8B 03 2F06 03` in `files/3f00/2f06.def`. Do
+not change record 2 itself, because EF.DIR and EF.UMPC also use it. After that, no
+access rule of the card can change over APDU or RFM.
+
+A malformed rule (for example, padding with `00` instead of `FF`) blocks all access
+to the files that use it.
+
+## 2. Personalization
+
+* Make the card from APDUs: [`profile/build.sh`](../profile/build.sh) sends
+  [`profile/perso.apdu`](../profile/perso.apdu) (the test profile, CREATE FILE and
+  UPDATE commands) and further scripts with your values to the blank card of
+  [`profile/blank`](../profile/blank); `files/` is made this way
+  ([profile/README.md](../profile/README.md)). `utils/tree.py perso` writes the
+  script of an existing tree.
+* Many cards: the master card (`perso.apdu` without `lock.apdu`) is packed as an image
+  and each card is made from it with its own ICCID, IMSI, K, OPc and PINs, then
+  locked and tested: `utils/image.py pack`, `clone` (a CSV of cards) or `card` (the
+  script of one card) ([profile/README.md](../profile/README.md), "Master image and
+  cards"). This covers items 1, 2 and 7 of the [checklist](#6-checklist-for-a-production-profile)
+  for each card.
+* Ship a full tree: copy `files/` (or the output of `profile/build.sh`), change the
+  files above, and set `ss_storage_set_path()`.
+* Personalization string: a hex `TAG | LEN | DATA` list (tags in
+  [`ss_profile.h`](../include/open-uicc/utils/ss_profile.h): `01` IMSI, `02` ICCID,
+  `03` OPc, `04` K, `05` KIc, `06` KID, `07` SMSP, `08` PIN1, `09` PIN2, `0A` ADM,
+  `0B` PUK, `0C` SMSC, `FE` CRC32, `FF` end). `ss_profile_provisioning()`
+  writes the values into an existing tree (needs `CONFIG_USE_UTILS`). It does not
+  change the SCP03 keys, the OTA MSL or the SQN delta.
+* ROM image: `utils/tree.py c-array --mode bin|hex --out <file>`
+  ([`tree.py`](../utils/tree.py)) converts the tree into C arrays
+  (`utils/files-c-array/`).
+* `utils/tree.py list` shows every file with its structure, size, SFI and access
+  rule; `utils/tree.py check` finds what the card would refuse at run time (FCPs,
+  content sizes, SFI tables, access rule references). ctest runs the check.
+
+## 3. Constants in the code
+
+To change one of these values, change the code and rebuild.
+
+| Value | Where | Value now |
+|---|---|---|
+| ATR | `ss_atr()` in [`softsim.c`](../src/softsim/uicc/softsim.c) | `3B 9F 01 80 1F 87 80 31 E0 73 FE 21 xx 67 4F 55 49 43 43 03 00` + TCK (see below) |
+| ISD AID | `ss_gp_isd_aid` in [`applet.c`](../src/softsim/uicc/applet.c) | `A000000151000000` |
+| ISD privileges | `isd_privileges` in `gp_isd.c` | `9E FE 80` |
+| Card recognition data (GET DATA `66`) | `card_recognition_data` in `gp_isd.c` | GP 2.3.1, SCP03 with i = `70` |
+| SCP03 KVN range | `KVN_MIN`, `KVN_MAX` in `gp_isd.c` | `30`–`3F` |
+| AID prefixes of USIM and ISIM for AUTHENTICATE | `usim_aid_prefix`, `isim_aid_prefix` in `uicc_auth.c` | `A0000000871002`, `A0000000871004` |
+| IND length of SQN | `SS_MILENAGE_IND_LEN` in `ss_milenage.h` | 5 bits (32 files `a100`–`a11f`) |
+| AMF for re-synchronization | `amf_resync` in `ss_milenage_usim.c` | `0000` (TS 33.102 §6.3.3) |
+| MILENAGE constants r1–r5, c1–c5 | `ss_milenage.c` | TS 35.206 values |
+| FIDs of the proprietary files | `KEY_DATA_FID`, `SEQ_DATA_FID_BASE` (`uicc_auth.c`), `TAR_KEY_FID`, `TAR_CNTR_FID` (`uicc_remote_cmd.c`), `STATE_FID` (`uicc_suspend.c`), `DF_NAME_FID` (`df_name.c`), `SFI_FID` (`sfi.c`) | see section 1.3 |
+| APDU buffer | `apdu.h` | 256 bytes for command and response. Extended Lc/Le are not supported |
+
+ATR byte by byte (ISO/IEC 7816-3 §8 and 7816-4 §8.1.1, TS 102 221 §6.3):
+
+| Byte | Value | Meaning |
+|---|---|---|
+| TS | `3B` | Direct convention |
+| T0 | `9F` | TA1 and TD1 follow, 15 historical bytes |
+| TA1 | `01` | Fi/Di = 372/1 (default speed) |
+| TD1 | `80` | TD2 follows, T=0 |
+| TD2 | `1F` | TA3 follows, T=15 (global interface bytes) |
+| TA3 | `87` | Clock stop supported (b8b7 = `10`), classes A, B and C (5 V, 3 V, 1.8 V) |
+| Historical | `80` | Category: compact-TLV follows |
+| | `31 E0` | Card service data: SELECT by full DF name and by partial DF name, EF.DIR present |
+| | `73 FE 21 xx` | Card capabilities. Byte 3 `xx` = `10` + number of logical channels − 1 (from `SS_LCHAN_MAX`); bit b7 = 0, no extended Lc/Le |
+| | `67 4F 55 49 43 43 03 00` | Pre-issuing data (7 bytes): `OUICC` and the version 3.0 |
+| | `81 0C` | Only after TERMINATE CARD USAGE, in place of the pre-issuing data: status indicator with the life cycle status of the MF (TS 102 222 6.9, ISO/IEC 7816-4); T0 is then `99` (9 historical bytes) |
+| TCK | calculated | XOR of T0 to the last historical byte |
+
+## 4. Build options
+
+Set with `cmake -D<option>=ON`. Full list in [`CMakeLists.txt`](../CMakeLists.txt).
+
+| Option | Effect |
+|---|---|
+| `CONFIG_SS_STORAGE_PATH_DEFAULT` | Default path of the tree (`./files`) |
+| `CONFIG_SS_STORAGE_PATH_MAX` | Maximum length of a path (100) |
+| `CONFIG_SS_LCHAN_MAX` | Number of logical channels, basic channel included (4; 1–20). Also changes the ATR |
+| `CONFIG_DISABLE_SMS` | No SMS, OTA/RFM and REFRESH |
+| `CONFIG_DISABLE_GP` | No applications, ISD and SCP03 |
+| `CONFIG_DISABLE_SUSPEND` | No SUSPEND UICC |
+| `CONFIG_EXTERNAL_CRYPTO_IMPL` | AES comes from the integrator |
+| `CONFIG_EXTERNAL_KEY_LOAD` | Keys come from `ss_load_key_external()` (for example, a secure element); the files hold key identifiers |
+| `CONFIG_COMPACT_STORAGE` | Binary storage instead of hex text |
+| `CONFIG_ALT_FILE_SEPARATOR` | `_` instead of `/` in paths |
+| `CONFIG_NO_DEFAULT_IMPL` | No default port functions: the integrator supplies storage, heap, random numbers |
+| `CONFIG_USE_SYSTEM_HEAP` | `malloc`/`free` instead of `port_malloc`/`port_free` |
+| `CONFIG_USE_LOGS` | Logs are compiled in |
+| `CONFIG_USE_UTILS` | Provisioning functions (`ss_profile`, `ss_provision`) |
+
+## 5. Port hooks
+
+Functions that the integrator can replace (details in
+[integration.md](integration.md#the-port-surface)):
+
+| Function | Header | Default |
+|---|---|---|
+| `ss_utils_random()` | [`crypto.h`](../include/open-uicc/softsim/crypto.h) | `getrandom()`, then `/dev/urandom` ([`random.c`](../src/softsim/random.c)). On a microcontroller, connect it to the hardware RNG. The SUSPEND token and the SCP03 card challenge use it |
+| `ss_utils_aes_*` | `crypto.h` | Own constant-time AES (`CONFIG_EXTERNAL_CRYPTO_IMPL` replaces it) |
+| `ss_load_key_external()` | [`ss_crypto_extension.h`](../include/open-uicc/utils/ss_crypto_extension.h) | Not used (`CONFIG_EXTERNAL_KEY_LOAD`) |
+| `ss_fopen()`, `ss_fread()`, …, `ss_truncate()` | [`fs.h`](../include/open-uicc/softsim/fs.h) | POSIX files ([`fs.c`](../src/softsim/fs.c)) |
+| `port_malloc()`, `port_free()` | [`mem.h`](../include/open-uicc/softsim/mem.h) | `malloc`/`free` |
+| `ss_logp()` | [`log.h`](../include/open-uicc/softsim/log.h) | `stderr` |
+
+## 6. Checklist for a production profile
+
+1. `a001`: own K and OPc for each card (or `CONFIG_EXTERNAL_KEY_LOAD`); with Tuak,
+   own K and TOPc in `a00b`.
+2. `a003`: own ADM code for each card, own PUKs; PIN1 enabled if the product needs it.
+3. `a004`: own KIc/KID for each TAR; MSL `16` or higher.
+4. `a005`: counters at 0.
+5. `a008`: own SCP03 keys (or PUT KEY at personalization), the test key set deleted.
+6. `a100`–`a11f` at 0, `a120` to suit the HSS/AuC.
+7. `2fe2`, `6f07`, `6f42`: ICCID, IMSI, SMSP of the card.
+8. `ss_utils_random()`: a true RNG on the target.
+9. `2f06` record 7: READ: NEVER for the secret files; if the rule must not change back,
+   EF.ARR on a record with UPDATE: NEVER ([section 1.4](#14-access-to-the-secret-files)).
+10. The tree on the target is in protected storage: anyone who can read it has all keys.
+11. `a00a`: the operator's home network public keys (the default ones are the TS 33.501
+    test keys); `7ff0/5fc0/4f0a`: the routing indicator of the subscriber.

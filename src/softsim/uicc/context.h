@@ -1,0 +1,51 @@
+/*
+ * SPDX-License-Identifier: CC-BY-SA-4.0
+ *
+ * The state of one card.
+ */
+
+#pragma once
+
+#include "uicc_lchan.h"
+#include "proactive.h"
+#include "uicc_term_cap.h"
+#include "fs_chg.h"
+
+/* Context for one softsim instance. */
+struct ss_context {
+	/* basic logical channel (channel 0), always open */
+	struct ss_lchan lchan;
+
+	/* further logical channels 1 to SS_LCHAN_MAX - 1, allocated by MANAGE
+	 * CHANNEL; NULL while closed */
+	struct ss_lchan *lchan_ext[SS_LCHAN_MAX > 1 ? SS_LCHAN_MAX - 1 : 1];
+
+	/* PIN security status, shared by all logical channels */
+	struct ss_pin_state pin_state;
+
+	/* context holding the state for proactive SIM commands */
+	struct ss_proactive_ctx proactive;
+
+	/* pointer to an array of size SS_FS_CHG_BUF_SIZE */
+	uint8_t *fs_chg_filelist;
+
+	/* File changes through this context are recorded in the associated
+	 * file list */
+	bool fs_chg_record;
+
+	/* If true, then fs_chg_filelist is owned by a different context */
+	bool fs_chg_is_borrowed;
+
+	/* SUSPEND UICC (uicc_suspend.c): the stored state, with the resume
+	 * token, kept over ss_reset(); also in EF A009 if the profile has it */
+	bool is_suspended;
+	uint8_t *suspend_state;
+	size_t suspend_state_len;
+	/* EF A009 was looked at since the last reset */
+	bool suspend_probed;
+
+	/* TERMINAL CAPABILITY since the last reset */
+	struct ss_term_cap term_cap;
+};
+
+struct ss_context *ss_new_reporting_ctx(uint8_t *fs_chg_filelist);

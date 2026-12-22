@@ -1,0 +1,150 @@
+# Architecture
+
+The code view, for people changing this library.
+
+## Build targets
+
+| Target | Sources | Role |
+|---|---|---|
+| `uicc` | [`src/softsim/uicc/`](../src/softsim/uicc) | The card: APDU codec + dispatch, filesystem, PIN, authentication glue, CAT, OTA, applications + GlobalPlatform ISD + SCP03 (`applet.c`, `gp_isd.c`, `scp03.c`) |
+| `milenage` | [`src/softsim/milenage/`](../src/softsim/milenage) | MILENAGE f1–f5* (TS 35.206, `ss_milenage.c`) and the USIM side of AKA with the SQN check of TS 33.102 Annex C (`ss_milenage_usim.c`) |
+| `crypto` | [`src/softsim/crypto/`](../src/softsim/crypto) | AES-128/192/256 bit-sliced in constant time, CBC, CMAC, constant time comparison |
+| `storage` | [`src/softsim/`](../src/softsim) | Persistence: `storage.c` (hex text, or raw bytes with `CONFIG_COMPACT_STORAGE`), plus the default POSIX port `fs.c` unless `CONFIG_NO_DEFAULT_IMPL` |
+| `utils` (`CONFIG_USE_UTILS`) | [`utils/`](../utils) | Profile decoding and provisioning — off the spec path |
+| `softsim` (exe, skipped by `CONFIG_BUILD_LIB_ONLY`) | [`src/softsim/main.c`](../src/softsim/main.c) | vsmartcard/VPCD TCP host (port `0x8C7B`), demo only |
+
+Static archives with no declared interdependencies — link order matters:
+`uicc milenage crypto storage [utils]` ([`src/softsim/CMakeLists.txt`](../src/softsim/CMakeLists.txt)).
+
+### Naming traps
+
+- Two `fs.c`: [`src/softsim/uicc/fs.c`](../src/softsim/uicc/fs.c) is the **card**
+  filesystem (select, records, EF.ARR lookup); [`src/softsim/fs.c`](../src/softsim/fs.c)
+  is the default POSIX implementation of the `ss_f*` **host port** declared in
+  [`fs.h`](../include/open-uicc/softsim/fs.h).
+- `softsim` the *executable* is `main.c`; the *API implementation* is
+  [`src/softsim/uicc/softsim.c`](../src/softsim/uicc/softsim.c), inside lib `uicc`.
+
+## Core state
+
+One [`struct ss_context`](../src/softsim/uicc/context.h) per card:
+
+```
+ss_context
+├── lchan: ss_lchan                the one and only logical channel (uicc_lchan.h)
+│   ├── pin_verified[32]           bitmap indexed by key reference.
+│   │                              Read only through uicc_pin.c; setup_ctx_from_tar is
+│   │                              the one sanctioned direct writer.
+│   ├── fs_path                    selected path as a list of ss_file, MF first
+│   ├── adf_path                   last selected ADF
+│   ├── current_record             record pointer for record-oriented EFs
+│   └── last_apdu (+ keep flag)    backing store for GET RESPONSE
+├── proactive: ss_proactive_ctx    TERMINAL PROFILE, pending FETCH data, SMS RX/TX,
+│                                  REFRESH state (proactive.h)
+├── fs_chg_filelist                changed-file accumulator, 2000 B = 100 × 20-byte
+│                                  paths (fs_chg.h); feeds REFRESH
+├── fs_chg_record / fs_chg_is_borrowed
+└── is_suspended
+```
+
+[`struct ss_apdu`](../src/softsim/uicc/apdu.h): fixed `cmd[256]`/`rsp[256]`, `lc`
+*includes the Le byte* for case-4 commands (and may exceed that in remote commands),
+`processed_bytes` tells the dispatcher how much of a multi-command buffer was consumed.
+
+Two constructors in `softsim.c`: `ss_new_ctx()` for the terminal-facing card and
+`ss_new_reporting_ctx()` for the throwaway [OTA context](#the-rfm-inner-context).
+
+## APDU flow
+
+`ss_transact()` / `ss_application_apdu_transact()`
+([`softsim.c`](../src/softsim/uicc/softsim.c)) → `apdu_transact()`:
+
+1. CLA checks: secure-messaging bits → `6882`, unknown CLA → `6E00`.
+2. GET RESPONSE is special-cased before the table — it needs `lchan->last_apdu`.
+3. `ss_command_match()` on `(cla & cla_mask, ins)` against the table in
+   [`command.c`](../src/softsim/uicc/command.c); no match → `6D00`.
+4. The handler runs after command-case validation; pending proactive data rewrites a
+   successful SW to `91xx`.
+5. On an unsuccessful SW (except `6Cxx`) the previously selected path is restored from
+   a backup taken before dispatch (`softsim.c`, search `backup_path`).
+
+## Storage stack
+
+```
+uicc/fs.c ── ss_storage_* ── storage.c ── ss_f* ── fs.c or own port ── host
+(card FS)    (storage.h)     (hex/raw)     (fs.h)
+```
+
+On the host side of the backend, a DF is a directory and an EF is two entries:
+`<fid>` (content) and `<fid>.def` (the FCP). `storage.c` writes both as ASCII hex
+text, or as raw bytes with `CONFIG_COMPACT_STORAGE`. Paths are `%04x` per hop (`%08x` for 32-bit
+FIDs), rooted at `storage_path`; `CONFIG_ALT_FILE_SEPARATOR` swaps `/` for `_`
+(flat, directory-less stores).
+
+Proprietary files (byte layouts, defaults and access in [configuration.md](configuration.md)). The
+`a0xx`/`a1xx` files have 16-bit FIDs and can be selected; read access follows EF.ARR
+record 6, or record 7 for the secret files `a001`/`a003`/`a004`/`a008`; only `5f100001` and `a1df1d01` use 32-bit FIDs, unreachable by SELECT:
+
+| FID | Content | Layout reference |
+|---|---|---|
+| `a001` | K (16 B), OP or OPc (16 B), flag (1 B; `01` = OP, derive OPc) | `get_key_data()` in [`uicc_auth.c`](../src/softsim/uicc/uicc_auth.c) |
+| `a003` | PIN records: state + retry counters | [`uicc_pin.c`](../src/softsim/uicc/uicc_pin.c) |
+| `a004` | OTA key records: `TAR(3) MSL(1) KIC-ind(1) KID-ind(1) KIC(16) KID(16)`. MSL is coded like SPI1 and checked field by field (TS 102 226 8.2.1.3.2.4.2); the shipped `16` asks for CC, ciphering and a counter higher than the stored one | header comment in [`uicc_remote_cmd.c`](../src/softsim/uicc/uicc_remote_cmd.c) |
+| `a005` | OTA counters: 5-byte CNTR per TAR | `get_cntr_from_tar()` in `uicc_remote_cmd.c` |
+| `a006` | GlobalPlatform card life cycle state (1 B) + 3 B RFU | `ss_gp_card_lifecycle()` in [`gp_isd.c`](../src/softsim/uicc/gp_isd.c) |
+| `a007` | application registry, 40-byte records: `AID-len AID(16) module-AID-len module-AID(16) life-cycle privileges(3) RFU(2)` | `struct ss_applet_instance` in [`applet.h`](../src/softsim/uicc/applet.h) |
+| `a008` | SCP03 key sets, 101-byte records: `KVN key-len seq-counter(3) K-ENC(32) K-MAC(32) K-DEK(32)` | `struct keyset_rec` in `gp_isd.c` |
+| `a009` | optional, transparent: the state stored by SUSPEND UICC (channels, PIN status, applications, resume token) | `uicc_suspend.c` |
+| `a100`–`a11f`, `a120` | 32 SEQ buckets (8 B big-endian each) + delta | `get_seq_data()` in `uicc_auth.c` |
+| `a1df1d01` | DF name (AID) → FID table, 18-byte records | [`df_name.c`](../src/softsim/uicc/df_name.c) |
+| `5f100001` | per-DF SFI→FID registry, 31 × 2-byte records, record index = SFI | [`sfi.c`](../src/softsim/uicc/sfi.c) |
+
+Quirk: every `0xa1xx` file resolves to the single `a100.def`
+(`gen_abs_host_path()` in [`storage.c`](../src/softsim/storage.c)).
+
+## The RFM inner context
+
+`process_commands()` ([`uicc_remote_cmd.c`](../src/softsim/uicc/uicc_remote_cmd.c))
+executes OTA command strings on a second context from `ss_new_reporting_ctx()`, which
+*borrows* the outer context's `fs_chg_filelist` (`fs_chg_is_borrowed`). File changes
+recorded there surface later as a REFRESH proactive command
+([`uicc_refresh.c`](../src/softsim/uicc/uicc_refresh.c) ←
+[`fs_chg.c`](../src/softsim/uicc/fs_chg.c)).
+
+## Testing
+
+**Golden transcripts.** Most suites run a plain-C `main()`, redirect stdout, and
+compare it with `diff` against a committed `.ok` file. Consequence:
+changing log output breaks goldens; the fix is regenerate, review the diff, commit.
+`BUILD_TESTING` changes the build: it adds `log.c` to lib `uicc` and defines
+`CONFIG_USE_LOGS` ([`src/softsim/uicc/CMakeLists.txt`](../src/softsim/uicc/CMakeLists.txt))
+and force-defines `CONFIG_USE_SYSTEM_HEAP` ([root `CMakeLists.txt`](../CMakeLists.txt)).
+Tests never build when the repo is consumed via `add_subdirectory` (project-name gate).
+
+| Suite(s) | Covers |
+|---|---|
+| `card` (`uicc-test`) | The card as a terminal and the home network see it: files, PINs, AKA with resynchronisation, logical channels, SUCI, CAT, OTA, SUSPEND, SCP03; in process and over PC/SC with the `softsim` program ([card-tests.md](card-tests.md)); also against physical cards |
+| `scripts/*.apdu` | APDU scripts run by `uicc-test`, one ctest each (`script_<name>`): SELECT/STATUS, read and record limits, access conditions, GET RESPONSE on T=0, the application entry point with extended lengths, modem start-up, PIN state, CREATE FILE templates, SMS-PP and OTA headers, REFRESH flows, SUSPEND |
+| `core` | APDU parser cases, BER-TLV depth and random input, FCP helpers |
+| `base` | Lists, hex and integer helpers, status words, BER-TLV, TLV8 |
+| `fs_unit` | Access rule evaluation, loading rules from EF.ARR, a path not rooted at the MF, CREATE FILE cleanup, the REFRESH file list |
+| `storage_rw`, `storage_faults` | Storage layer in both encodings; the storage root and write failures through the weak port functions |
+| `cat_core`, `refresh_soak` | COMPREHENSION-TLV, the proactive channel; REFRESH with long file lists and a random soak |
+| `sms_codec`, `sms_tpdu` | TPDUs (all types), the send queue, concatenation |
+| `ota_crypto`, `ota_security`, `ota_spi` | OTA padding and checksum helpers; security levels, counters, SPI combinations |
+| `sms_off` | Only with `CONFIG_DISABLE_SMS`: the card still works, SMS-PP DOWNLOAD answered `6F00` (TS 31.111 7.1.1.1), the reason in the log, no OTA AES linked |
+| `crypto`, `ecies`, `tuak` | Crypto, ECIES and Tuak known answer tests |
+| `scp03`, `applet` | SCP03 card side against RFC 4493 and pySim's `test_globalplatform.py` sessions; ISD and native applications (skipped with `CONFIG_DISABLE_GP`) |
+| `suspend_state` | The state stored by SUSPEND UICC: restored after a reset (RAM kept) and from EF A009 after a new context (RAM lost) |
+| `pin_tearing` | PIN retry counter written before the comparison, with a simulated power cut (`--wrap=ss_fs_write_file_record`) |
+| `secret_scrub` | Linux only: wraps `free()`; no freed block holds K, OPc, the OTA keys or an SCP03 key, in bytes or as hex text |
+| `profile` | Personalization strings and writing them into the tree (with `CONFIG_USE_UTILS`) |
+| `profile_tree_check` | `utils/tree.py check`: FCPs, content sizes, SFI tables, access rule references of `files/` |
+| `profile_clone` | The master card and its image (the same bytes each time, a changed image refused), two cards made from it with their own values, the card tests on each; a wrong ICCID check digit refused |
+
+**Interactive rig.** The `softsim` executable speaks VPCD; through pcscd it is a card
+in the reader "Virtual PCD 00 00" for any PC/SC tool: `uicc-test --card pcsc` with the
+APDU scripts of [`tests/scripts`](../tests/scripts), pcsc-tools, or pySim-shell.
+[`utils/tree.py`](../utils/tree.py) lists the profile tree (`list`), checks it
+(`check`) and renders it as C arrays (`c-array`). [`utils/image.py`](../utils/image.py)
+packs a card as an image and makes cards from it.

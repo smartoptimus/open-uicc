@@ -1,0 +1,19 @@
+remaining tries: 63c3
+== power cut before the first write
+VERIFY correct ADM: 6983
+VERIFY wrong ADM: 6983
+SELECT MF: 9000
+SELECT A003: 9000
+READ RECORD (ADM only): 6982
+remaining tries: 63c3
+== power cut after the first write
+VERIFY wrong ADM: 63c2
+VERIFY correct ADM: 6983
+remaining tries: 63c1
+== no power cut
+VERIFY correct ADM: 9000
+remaining tries: 63c3
+SELECT MF: 9000
+SELECT A003: 9000
+READ RECORD (ADM only): 9000
+done

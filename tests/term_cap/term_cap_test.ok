@@ -1,0 +1,15 @@
+SELECT MF: 9000
+  supported system commands: 87 01 01
+all objects: 9000
+  power 1: class 02 60 mA 6.4 MHz; extended channels 1; interfaces 01; eUICC 1 02
+power only, private object 'C0' ignored: 9000
+  power 1: class 01 16 mA 6.0 MHz; extended channels 0; interfaces 00; eUICC 0 00
+extended channels with data (read as empty): 9000
+  power 0: class 00 0 mA 0.0 MHz; extended channels 1; interfaces 00; eUICC 0 00
+no template: 6a80
+power supply too short: 6a80
+object past the template: 6a80
+P1 01: 6b00
+after reset:
+  power 0: class 00 0 mA 0.0 MHz; extended channels 0; interfaces 00; eUICC 0 00
+done

@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+#
+# The end of the personalization: ACTIVATE FILE of the MF (ETSI TS 102 222 6.8,
+# TS 102 221 11.1.15). The MF goes from the initialization to the operational
+# state; from now on the access conditions are checked. See profile/README.md.
+
+> 00A4 000C 02 3F00
+< 9000
+> 0044 0000 02 3F00
+< 9000

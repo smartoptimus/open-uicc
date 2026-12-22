@@ -1,0 +1,1303 @@
+/*
+ * SPDX-License-Identifier: CC-BY-SA-4.0
+ *
+ * Issuer Security Domain (GlobalPlatform Card Specification v2.3, chapters
+ * 7, 9 and 11) with Secure Channel Protocol '03' (Amendment D):
+ *
+ * - INITIALIZE UPDATE / EXTERNAL AUTHENTICATE open a secure channel session
+ *   at security level '00', '01', '03', '11', '13' or '33'; the session
+ *   belongs to the logical channel. Once a level with C-MAC is set, every
+ *   command must carry secure messaging; a missing or wrong C-MAC closes the
+ *   session ('6982').
+ * - GET DATA: card recognition data ('66'), key information template
+ *   ('E0'), sequence counter ('C1').
+ * - Card content management, only in a session with C-MAC: GET STATUS (TLV
+ *   format), PUT KEY (AES key sets, keys encrypted with the DEK), INSTALL
+ *   [for load], [for install], [for make selectable], LOAD (passed to the
+ *   load file handler, see applet.h), DELETE and SET STATUS.
+ *
+ * Persistent data lives in proprietary EFs under the MF that only ADM can
+ * read or update: the card life cycle state (A006), the registry of
+ * applications (A007, see applet.c) and the key sets (A008).
+ */
+
+#include <string.h>
+#include <open-uicc/softsim/log.h>
+#include <open-uicc/softsim/mem.h>
+#include <open-uicc/softsim/utils.h>
+#include <open-uicc/softsim/file.h>
+#include <open-uicc/softsim/list.h>
+#include "fcp.h"
+#include "applet.h"
+#include "context.h"
+#include "uicc_lchan.h"
+#include "apdu.h"
+#include "fs.h"
+#include "scp03.h"
+#include "sw.h"
+#include "utils.h"
+
+/* Instructions (GP Card Specification v2.3 table 11-10) */
+#define INS_DELETE 0xE4
+#define INS_EXTERNAL_AUTHENTICATE 0x82
+#define INS_GET_DATA 0xCA
+#define INS_GET_STATUS 0xF2
+#define INS_INITIALIZE_UPDATE 0x50
+#define INS_INSTALL 0xE6
+#define INS_LOAD 0xE8
+#define INS_PUT_KEY 0xD8
+#define INS_SET_STATUS 0xF0
+
+#define SW_AUTH_FAILED 0x6300
+#define SW_MORE_DATA 0x6310
+#define SW_ALGORITHM_NOT_SUPPORTED 0x9484
+#define SW_INVALID_KCV 0x9485
+
+/* Key type AES (table 11-16) and the key identifiers of an SCP03 key set */
+#define KEY_TYPE_AES 0x88
+#define KID_ENC 0x01
+
+/* Key version numbers of SCP03 key sets (Amendment D 7.2.2) */
+#define KVN_MIN 0x30
+#define KVN_MAX 0x3F
+
+/* Plain response data is kept short enough to fit the response buffer after
+ * R-ENCRYPTION padding (up to 16 bytes) and the R-MAC (8 bytes). */
+#define RSP_PLAIN_MAX 200
+
+/* Privileges of the ISD (table 6-1): security domain, DAP verification,
+ * delegated management, card lock, card terminate, card reset, CVM
+ * management, mandated DAP; trusted path, authorized management, token
+ * verification, global delete, global lock, global registry, final
+ * application; receipt generation */
+static const uint8_t isd_privileges[3] = { 0x9E, 0xFE, 0x80 };
+
+/* Card recognition data (GP Card Specification v2.3 H.2): GlobalPlatform
+ * 2.3.1, card identification scheme, SCP03 with i = '70' */
+static const uint8_t card_recognition_data[] = {
+	0x73,
+	0x2F,
+	/* OID of the card recognition data */
+	0x06,
+	0x07,
+	0x2A,
+	0x86,
+	0x48,
+	0x86,
+	0xFC,
+	0x6B,
+	0x01,
+	/* card management type and version */
+	0x60,
+	0x0C,
+	0x06,
+	0x0A,
+	0x2A,
+	0x86,
+	0x48,
+	0x86,
+	0xFC,
+	0x6B,
+	0x02,
+	0x02,
+	0x03,
+	0x01,
+	/* card identification scheme */
+	0x63,
+	0x09,
+	0x06,
+	0x07,
+	0x2A,
+	0x86,
+	0x48,
+	0x86,
+	0xFC,
+	0x6B,
+	0x03,
+	/* secure channel protocol and its implementation options */
+	0x64,
+	0x0B,
+	0x06,
+	0x09,
+	0x2A,
+	0x86,
+	0x48,
+	0x86,
+	0xFC,
+	0x6B,
+	0x04,
+	0x03,
+	SCP03_I_PARAM,
+};
+
+/*! Record of the key set EF (SS_GP_KEYS_FID). A record with key_len 0 or
+ *  0xFF is free. */
+struct keyset_rec {
+	uint8_t kvn;
+	uint8_t key_len;
+	uint8_t seq[3];
+	uint8_t enc[SCP03_KEY_MAX];
+	uint8_t mac[SCP03_KEY_MAX];
+	uint8_t dek[SCP03_KEY_MAX];
+} __attribute__((packed));
+
+/*! State of the ISD on one logical channel */
+struct isd_session {
+	struct ss_scp03_session scp;
+	/* key set record of the session */
+	int key_rec;
+	/* GET STATUS [next occurrence] */
+	bool status_pending;
+	uint8_t status_p1;
+	unsigned int status_next;
+	/* LOAD after INSTALL [for load] */
+	bool load_pending;
+	uint8_t load_next_block;
+};
+
+/* ------------------------------------------------------------------------
+ * Persistent data
+ * ---------------------------------------------------------------------- */
+
+/* Select a proprietary EF; returns its number of records or -1 */
+static int ef_path(struct ss_list *path, uint32_t fid, size_t rec_len)
+{
+	struct ss_file *file;
+
+	ss_fs_init(path);
+	if (ss_fs_select(path, fid) < 0)
+		return -1;
+	file = ss_get_file_from_path(path);
+	if (!file || file->fcp_file_descr->record_len != rec_len)
+		return -1;
+	return file->fcp_file_descr->number_of_records;
+}
+
+/* Read a record of a proprietary EF into buf; returns 0 or -1 */
+static int ef_read(uint32_t fid, unsigned int idx, void *buf, size_t len)
+{
+	struct ss_list path;
+	struct ss_buf *rec;
+	int n = ef_path(&path, fid, len);
+	int rc = -1;
+
+	if (n > 0 && idx < (unsigned int)n) {
+		rec = ss_fs_read_file_record(&path, idx + 1);
+		if (rec && rec->len == len) {
+			memcpy(buf, rec->data, len);
+			rc = 0;
+		}
+		if (rec) {
+			ss_memzero(rec->data, rec->len);
+			ss_buf_free(rec);
+		}
+	}
+	ss_path_reset(&path);
+	return rc;
+}
+
+static int ef_write(uint32_t fid, unsigned int idx, const void *buf, size_t len)
+{
+	struct ss_list path;
+	int n = ef_path(&path, fid, len);
+	int rc = -1;
+
+	if (n > 0 && idx < (unsigned int)n)
+		rc = ss_fs_write_file_record(&path, idx + 1, buf, len) < 0 ? -1 : 0;
+	ss_path_reset(&path);
+	return rc;
+}
+
+static int ef_records(uint32_t fid, size_t len)
+{
+	struct ss_list path;
+	int n = ef_path(&path, fid, len);
+
+	ss_path_reset(&path);
+	return n;
+}
+
+/* Record of the card data EF: the card life cycle state, 3 bytes RFU */
+#define CARD_REC_LEN 4
+
+/*! Card life cycle state (GP 5.1.1). Without the card data EF the card is
+ *  SECURED. */
+uint8_t ss_gp_card_lifecycle(void)
+{
+	uint8_t rec[CARD_REC_LEN];
+
+	if (ef_read(SS_GP_CARD_FID, 0, rec, sizeof(rec)) < 0)
+		return SS_GP_CARD_SECURED;
+	return rec[0];
+}
+
+static int card_lifecycle_set(uint8_t state)
+{
+	uint8_t rec[CARD_REC_LEN];
+
+	memset(rec, 0xFF, sizeof(rec));
+	rec[0] = state;
+	return ef_write(SS_GP_CARD_FID, 0, rec, sizeof(rec));
+}
+
+static bool keyset_valid(const struct keyset_rec *ks)
+{
+	return ss_scp03_key_len_valid(ks->key_len) && ks->kvn >= KVN_MIN && ks->kvn <= KVN_MAX;
+}
+
+/* Find a key set by KVN, 0 for the default (first) one.
+ * Returns its record index or -1. */
+static int keyset_find(uint8_t kvn, struct keyset_rec *ks)
+{
+	int n = ef_records(SS_GP_KEYS_FID, sizeof(*ks));
+	int i;
+
+	for (i = 0; i < n; i++) {
+		if (ef_read(SS_GP_KEYS_FID, i, ks, sizeof(*ks)) == 0 && keyset_valid(ks) &&
+		    (kvn == 0 || ks->kvn == kvn))
+			return i;
+	}
+	ss_memzero(ks, sizeof(*ks));
+	return -1;
+}
+
+static void keyset_to_keys(struct ss_scp03_keys *keys, const struct keyset_rec *ks)
+{
+	keys->kvn = ks->kvn;
+	keys->key_len = ks->key_len;
+	memcpy(keys->enc, ks->enc, SCP03_KEY_MAX);
+	memcpy(keys->mac, ks->mac, SCP03_KEY_MAX);
+	memcpy(keys->dek, ks->dek, SCP03_KEY_MAX);
+}
+
+/* ------------------------------------------------------------------------
+ * Selection
+ * ---------------------------------------------------------------------- */
+
+/*! SELECT of the ISD: FCI (GP 11.9.3.1) with the AID, the security domain
+ *  management data (card recognition data) and the maximum length of the
+ *  command data field. */
+uint16_t ss_gp_isd_select(struct ss_applet_session *s, uint8_t *rsp, size_t *rsp_len)
+{
+	struct isd_session *isd;
+	size_t a5_len = sizeof(card_recognition_data) + 4;
+	size_t len = 0;
+
+	if (*rsp_len < 2 + 10 + 2 + a5_len)
+		return SS_SW_ERR_MEMORY;
+
+	isd = SS_ALLOC(*isd);
+	if (!isd)
+		return SS_SW_ERR_MEMORY;
+	memset(isd, 0, sizeof(*isd));
+	isd->key_rec = -1;
+	s->priv = isd;
+
+	rsp[len++] = 0x6F;
+	rsp[len++] = 10 + 2 + a5_len;
+	rsp[len++] = 0x84;
+	rsp[len++] = sizeof(ss_gp_isd_aid);
+	memcpy(rsp + len, ss_gp_isd_aid, sizeof(ss_gp_isd_aid));
+	len += sizeof(ss_gp_isd_aid);
+	rsp[len++] = 0xA5;
+	rsp[len++] = a5_len;
+	memcpy(rsp + len, card_recognition_data, sizeof(card_recognition_data));
+	len += sizeof(card_recognition_data);
+	rsp[len++] = 0x9F;
+	rsp[len++] = 0x65;
+	rsp[len++] = 0x01;
+	rsp[len++] = 0xFF;
+	*rsp_len = len;
+	return SS_SW_OK;
+}
+
+/*! Whether a secure channel session is open (initiated or authenticated)
+ *  on a logical channel of the context */
+bool ss_gp_secure_channel_open(struct ss_context *ctx)
+{
+	struct ss_lchan *lchan;
+	unsigned int i;
+
+	for (i = 0; i < SS_LCHAN_MAX; i++) {
+		lchan = i == 0 ? &ctx->lchan : ctx->lchan_ext[i - 1];
+		if (lchan && lchan->applet && lchan->applet->is_isd && lchan->applet->priv &&
+		    ((struct isd_session *)lchan->applet->priv)->scp.state != SS_SCP03_NONE)
+			return true;
+	}
+	return false;
+}
+
+/*! End of the selection: the secure channel session ends with it. */
+void ss_gp_isd_deselect(struct ss_applet_session *s)
+{
+	if (!s->priv)
+		return;
+	ss_memzero(s->priv, sizeof(struct isd_session));
+	SS_FREE(s->priv);
+	s->priv = NULL;
+}
+
+/* ------------------------------------------------------------------------
+ * Secure channel
+ * ---------------------------------------------------------------------- */
+
+static void session_abort(struct isd_session *isd)
+{
+	ss_scp03_session_clear(&isd->scp);
+	isd->key_rec = -1;
+	isd->status_pending = false;
+	isd->load_pending = false;
+}
+
+/* INITIALIZE UPDATE (Amendment D 7.1.1) */
+static uint16_t initialize_update(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+{
+	struct keyset_rec ks;
+	struct ss_scp03_keys keys;
+	uint8_t challenge[SCP03_S8];
+	uint32_t seq;
+	uint8_t *rsp = cmd->rsp;
+	int rec;
+
+	session_abort(isd);
+	if (cmd->p2 != 0x00)
+		return SS_SW_ERR_P1P2_INCORRECT;
+	if (lc != SCP03_S8)
+		return SS_SW_ERR_LENGTH;
+
+	rec = keyset_find(cmd->p1, &ks);
+	if (rec < 0)
+		return SS_SW_ERR_REF_NOT_FOUND;
+
+	/* The sequence counter of the key set counts the sessions; the card
+	 * challenge is derived from its new value (6.2.2.1). It never wraps. */
+	seq = (ks.seq[0] << 16) | (ks.seq[1] << 8) | ks.seq[2];
+	if (seq >= 0xFFFFFF) {
+		ss_memzero(&ks, sizeof(ks));
+		return SS_SW_ERR_CONDITIONS;
+	}
+	seq++;
+	ks.seq[0] = seq >> 16;
+	ks.seq[1] = seq >> 8;
+	ks.seq[2] = seq;
+	if (ef_write(SS_GP_KEYS_FID, rec, &ks, sizeof(ks)) < 0) {
+		ss_memzero(&ks, sizeof(ks));
+		return SS_SW_ERR_MEMORY;
+	}
+
+	keyset_to_keys(&keys, &ks);
+	ss_scp03_card_challenge(challenge, &keys, ks.seq, ss_gp_isd_aid, sizeof(ss_gp_isd_aid));
+	ss_scp03_session_init(&isd->scp, &keys, data, challenge);
+	isd->key_rec = rec;
+
+	/* key diversification data (10), key information (KVN, SCP, i), card
+	 * challenge, card cryptogram, sequence counter */
+	memset(rsp, 0x00, 10);
+	rsp[10] = ks.kvn;
+	rsp[11] = 0x03;
+	rsp[12] = SCP03_I_PARAM;
+	memcpy(rsp + 13, challenge, SCP03_S8);
+	ss_scp03_cryptogram(rsp + 21, &isd->scp, SCP03_DC_CARD_CRYPTOGRAM);
+	memcpy(rsp + 29, ks.seq, 3);
+	cmd->rsp_len = 32;
+
+	ss_memzero(&ks, sizeof(ks));
+	ss_memzero(&keys, sizeof(keys));
+	return SS_SW_OK;
+}
+
+/* EXTERNAL AUTHENTICATE (Amendment D 7.1.2) */
+static uint16_t external_authenticate(struct isd_session *isd, struct ss_applet_cmd *cmd)
+{
+	uint8_t sl = cmd->p1;
+
+	if (isd->scp.state != SS_SCP03_INITIATED) {
+		session_abort(isd);
+		return SS_SW_ERR_CONDITIONS;
+	}
+	if (cmd->p2 != 0x00 || !(sl == 0x00 || sl == 0x01 || sl == 0x03 || sl == 0x11 || sl == 0x13 || sl == 0x33)) {
+		session_abort(isd);
+		return SS_SW_ERR_P1P2_INCORRECT;
+	}
+	if (cmd->lc != 2 * SCP03_S8) {
+		session_abort(isd);
+		return SS_SW_ERR_LENGTH;
+	}
+	if (ss_scp03_external_authenticate(&isd->scp, cmd->cla, sl, cmd->data, cmd->lc) < 0) {
+		SS_LOGP(SADMIN, LERROR, "EXTERNAL AUTHENTICATE failed\n");
+		session_abort(isd);
+		return SW_AUTH_FAILED;
+	}
+	SS_LOGP(SADMIN, LINFO, "secure channel session open, security level %02x\n", sl);
+	return SS_SW_OK;
+}
+
+/* ------------------------------------------------------------------------
+ * GET DATA
+ * ---------------------------------------------------------------------- */
+
+static uint16_t get_data(struct ss_applet_cmd *cmd, size_t lc)
+{
+	uint8_t *rsp = cmd->rsp;
+	struct keyset_rec ks;
+	size_t len = 0;
+	int n, i;
+
+	if (lc != 0)
+		return SS_SW_ERR_LENGTH;
+
+	switch ((cmd->p1 << 8) | cmd->p2) {
+	case 0x0066: /* card data with the card recognition data */
+		rsp[len++] = 0x66;
+		rsp[len++] = sizeof(card_recognition_data);
+		memcpy(rsp + len, card_recognition_data, sizeof(card_recognition_data));
+		len += sizeof(card_recognition_data);
+		break;
+	case 0x00E0: /* key information template (11.3.3.1) */
+		rsp[len++] = 0xE0;
+		rsp[len++] = 0;
+		n = ef_records(SS_GP_KEYS_FID, sizeof(ks));
+		for (i = 0; i < n && len + 18 <= RSP_PLAIN_MAX; i++) {
+			unsigned int kid;
+
+			if (ef_read(SS_GP_KEYS_FID, i, &ks, sizeof(ks)) < 0 || !keyset_valid(&ks))
+				continue;
+			for (kid = 1; kid <= 3; kid++) {
+				rsp[len++] = 0xC0;
+				rsp[len++] = 0x04;
+				rsp[len++] = kid;
+				rsp[len++] = ks.kvn;
+				rsp[len++] = KEY_TYPE_AES;
+				rsp[len++] = ks.key_len;
+			}
+		}
+		ss_memzero(&ks, sizeof(ks));
+		rsp[1] = len - 2;
+		break;
+	case 0x00C1: /* sequence counter of the default key set */
+		if (keyset_find(0, &ks) < 0)
+			return SS_SW_ERR_REF_NOT_FOUND;
+		rsp[len++] = 0xC1;
+		rsp[len++] = 0x03;
+		memcpy(rsp + len, ks.seq, 3);
+		len += 3;
+		ss_memzero(&ks, sizeof(ks));
+		break;
+	default:
+		return SS_SW_ERR_REF_NOT_FOUND;
+	}
+	cmd->rsp_len = len;
+	return SS_SW_OK;
+}
+
+/* ------------------------------------------------------------------------
+ * GET STATUS (11.4)
+ * ---------------------------------------------------------------------- */
+
+/* One entry of a GET STATUS response in TLV format (table 11-36) */
+struct status_entry {
+	const uint8_t *aid;
+	uint8_t aid_len;
+	uint8_t lifecycle;
+	const uint8_t *privileges; /* NULL: none */
+	const uint8_t *elf_aid; /* applications: their load file */
+	uint8_t elf_aid_len;
+	const struct ss_applet_module *elf; /* load files: one of their modules */
+	bool with_modules;
+};
+
+static size_t put_tlv(uint8_t *out, uint16_t tag, const uint8_t *val, size_t len)
+{
+	size_t n = 0;
+
+	if (tag > 0xFF)
+		out[n++] = tag >> 8;
+	out[n++] = tag;
+	out[n++] = len;
+	memcpy(out + n, val, len);
+	return n + len;
+}
+
+/* Encode an entry into out (at least RSP_PLAIN_MAX bytes) */
+static size_t status_entry_encode(uint8_t *out, const struct status_entry *e)
+{
+	uint8_t body[RSP_PLAIN_MAX];
+	size_t len = 0;
+	unsigned int i;
+
+	len += put_tlv(body + len, 0x4F, e->aid, e->aid_len);
+	len += put_tlv(body + len, 0x9F70, &e->lifecycle, 1);
+	if (e->privileges)
+		len += put_tlv(body + len, 0xC5, e->privileges, 3);
+	if (e->elf_aid)
+		len += put_tlv(body + len, 0xC4, e->elf_aid, e->elf_aid_len);
+	if (e->aid != ss_gp_isd_aid)
+		len += put_tlv(body + len, 0xCC, ss_gp_isd_aid, sizeof(ss_gp_isd_aid));
+	if (e->elf && e->with_modules) {
+		for (i = 0; i < SS_APPLET_MODULES_MAX; i++) {
+			const struct ss_applet_module *m = ss_applet_module_get(i);
+
+			if (!m || m->elf_aid_len != e->aid_len || memcmp(m->elf_aid, e->aid, e->aid_len))
+				continue;
+			if (len + 2 + m->module_aid_len > sizeof(body) - 2)
+				break;
+			len += put_tlv(body + len, 0x84, m->module_aid, m->module_aid_len);
+		}
+	}
+	out[0] = 0xE3;
+	out[1] = len;
+	memcpy(out + 2, body, len);
+	return len + 2;
+}
+
+/* Entry idx of the subset P1, false when there are no more. Load files are
+ * the distinct load file AIDs of the registered modules. */
+static bool status_entry_get(uint8_t p1, unsigned int idx, struct status_entry *e, struct ss_applet_instance *inst)
+{
+	unsigned int i, j, k = 0;
+	int n;
+
+	memset(e, 0, sizeof(*e));
+	switch (p1) {
+	case 0x80:
+		if (idx != 0)
+			return false;
+		e->aid = ss_gp_isd_aid;
+		e->aid_len = sizeof(ss_gp_isd_aid);
+		e->lifecycle = ss_gp_card_lifecycle();
+		e->privileges = isd_privileges;
+		return true;
+	case 0x40:
+		n = ss_applet_registry_count();
+		for (i = 0; n > 0 && i < (unsigned int)n; i++) {
+			const struct ss_applet_module *m;
+
+			if (ss_applet_registry_read(i, inst) != 1 || k++ != idx)
+				continue;
+			e->aid = inst->aid;
+			e->aid_len = inst->aid_len;
+			e->lifecycle = inst->lifecycle;
+			e->privileges = inst->privileges;
+			m = ss_applet_module_find(NULL, 0, inst->module_aid, inst->module_aid_len);
+			if (m) {
+				e->elf_aid = m->elf_aid;
+				e->elf_aid_len = m->elf_aid_len;
+			}
+			return true;
+		}
+		return false;
+	case 0x20:
+	case 0x10:
+		for (i = 0; i < SS_APPLET_MODULES_MAX; i++) {
+			const struct ss_applet_module *m = ss_applet_module_get(i);
+			bool first = true;
+
+			if (!m)
+				continue;
+			/* only the first module of each load file */
+			for (j = 0; j < i; j++) {
+				const struct ss_applet_module *o = ss_applet_module_get(j);
+
+				if (o && o->elf_aid_len == m->elf_aid_len &&
+				    !memcmp(o->elf_aid, m->elf_aid, m->elf_aid_len))
+					first = false;
+			}
+			if (!first || k++ != idx)
+				continue;
+			e->aid = m->elf_aid;
+			e->aid_len = m->elf_aid_len;
+			e->lifecycle = SS_GP_ELF_LOADED;
+			e->elf = m;
+			e->with_modules = p1 == 0x10;
+			return true;
+		}
+		return false;
+	default:
+		return false;
+	}
+}
+
+static uint16_t get_status(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+{
+	struct status_entry e;
+	struct ss_applet_instance inst;
+	uint8_t entry[RSP_PLAIN_MAX + 2];
+	const uint8_t *qual;
+	size_t qual_len, len = 0, n;
+	unsigned int idx;
+	bool found = false;
+
+	if (cmd->p1 != 0x80 && cmd->p1 != 0x40 && cmd->p1 != 0x20 && cmd->p1 != 0x10)
+		return SS_SW_ERR_P1P2_INCORRECT;
+	/* only the TLV format; first or next occurrence */
+	if ((cmd->p2 & 0xFE) != 0x02)
+		return SS_SW_ERR_P1P2_INCORRECT;
+
+	/* search criteria: AID ('4F'), optionally followed by a tag list
+	 * ('5C', ignored: all tags are returned) */
+	if (lc < 2 || data[0] != 0x4F || data[1] > SS_APPLET_AID_MAX || (size_t)data[1] + 2 > lc)
+		return SS_SW_ERR_DATA;
+	qual = data + 2;
+	qual_len = data[1];
+
+	if (cmd->p2 & 0x01) {
+		if (!isd->status_pending || isd->status_p1 != cmd->p1)
+			return SS_SW_ERR_REF_NOT_FOUND;
+		idx = isd->status_next;
+	} else {
+		idx = 0;
+	}
+	isd->status_pending = false;
+
+	for (; status_entry_get(cmd->p1, idx, &e, &inst); idx++) {
+		if (qual_len && (e.aid_len < qual_len || memcmp(e.aid, qual, qual_len)))
+			continue;
+		n = status_entry_encode(entry, &e);
+		if (len + n > RSP_PLAIN_MAX) {
+			isd->status_pending = true;
+			isd->status_p1 = cmd->p1;
+			isd->status_next = idx;
+			break;
+		}
+		memcpy(cmd->rsp + len, entry, n);
+		len += n;
+		found = true;
+	}
+	if (!found)
+		return SS_SW_ERR_REF_NOT_FOUND;
+	cmd->rsp_len = len;
+	return isd->status_pending ? SW_MORE_DATA : SS_SW_OK;
+}
+
+/* ------------------------------------------------------------------------
+ * PUT KEY (11.8, Amendment D 7.2)
+ * ---------------------------------------------------------------------- */
+
+/* Parse and decrypt one key data field in the basic format (table 11-68).
+ * Returns the number of bytes used, or 0 with *sw set. */
+static size_t key_data_parse(const struct ss_scp03_keys *session_keys, const uint8_t *in, size_t avail, uint8_t *key,
+			     uint8_t *key_len, uint16_t *sw)
+{
+	uint8_t block[SCP03_KEY_MAX + SCP03_BLOCK];
+	uint8_t kcv[3];
+	size_t pos = 0, kcb_len, clear_len;
+	const uint8_t *kcb;
+
+	*sw = SS_SW_ERR_DATA;
+	if (avail < 2)
+		return 0;
+	if (in[pos++] != KEY_TYPE_AES) {
+		*sw = SW_ALGORITHM_NOT_SUPPORTED;
+		return 0;
+	}
+	kcb_len = in[pos++];
+	if (kcb_len >= 0x80 || pos + kcb_len + 1 > avail)
+		return 0;
+	kcb = in + pos;
+	pos += kcb_len;
+
+	/* A key whose length is not a multiple of the block size is padded and
+	 * preceded by its length (table 11-70) */
+	if (kcb_len % SCP03_BLOCK) {
+		clear_len = kcb[0];
+		kcb++;
+		kcb_len--;
+		if (kcb_len % SCP03_BLOCK || clear_len > kcb_len || kcb_len - clear_len >= SCP03_BLOCK)
+			return 0;
+	} else {
+		clear_len = kcb_len;
+	}
+	if (!ss_scp03_key_len_valid(clear_len) || kcb_len > sizeof(block))
+		return 0;
+	memcpy(block, kcb, kcb_len);
+	ss_scp03_dek_decrypt(session_keys, block, kcb_len);
+	memcpy(key, block, clear_len);
+	*key_len = clear_len;
+	ss_memzero(block, sizeof(block));
+
+	/* key check value: none or 3 bytes */
+	if (in[pos] != 0 && in[pos] != 3)
+		return 0;
+	if (in[pos] == 3) {
+		if (pos + 4 > avail)
+			return 0;
+		ss_scp03_kcv(kcv, key, clear_len);
+		if (memcmp(kcv, in + pos + 1, 3)) {
+			*sw = SW_INVALID_KCV;
+			return 0;
+		}
+	}
+	pos += 1 + in[pos];
+	*sw = SS_SW_OK;
+	return pos;
+}
+
+static uint16_t put_key(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+{
+	struct keyset_rec ks, cur, other;
+	struct ss_scp03_keys session_keys;
+	uint8_t *keys[3];
+	uint8_t key_len[3];
+	uint8_t new_kvn;
+	size_t pos = 1, n;
+	uint16_t sw = SS_SW_OK;
+	unsigned int i;
+	int rec, other_rec, nrec;
+
+	/* one command with the three keys of a key set, starting at KID 1 */
+	if ((cmd->p1 & 0x80) || cmd->p2 != (0x80 | KID_ENC))
+		return SS_SW_ERR_P1P2_INCORRECT;
+	if (lc < 1)
+		return SS_SW_ERR_LENGTH;
+	new_kvn = data[0];
+	if (new_kvn < KVN_MIN || new_kvn > KVN_MAX)
+		return SS_SW_ERR_DATA;
+
+	/* the new KVN must not name another key set */
+	other_rec = keyset_find(new_kvn, &other);
+	ss_memzero(&other, sizeof(other));
+	if (cmd->p1 == 0x00) {
+		/* new key set in a free record */
+		if (other_rec >= 0)
+			return SS_SW_ERR_DATA;
+		nrec = ef_records(SS_GP_KEYS_FID, sizeof(ks));
+		for (rec = 0; rec < nrec; rec++) {
+			if (ef_read(SS_GP_KEYS_FID, rec, &cur, sizeof(cur)) == 0 && !keyset_valid(&cur))
+				break;
+		}
+		if (rec >= nrec) {
+			ss_memzero(&cur, sizeof(cur));
+			return SS_SW_ERR_NO_SPACE;
+		}
+	} else {
+		rec = keyset_find(cmd->p1, &cur);
+		if (rec < 0)
+			return SS_SW_ERR_REF_NOT_FOUND;
+		if (other_rec >= 0 && other_rec != rec) {
+			ss_memzero(&cur, sizeof(cur));
+			return SS_SW_ERR_DATA;
+		}
+	}
+	ss_memzero(&cur, sizeof(cur));
+
+	/* the keys are encrypted with the DEK of the session's key set */
+	if (ef_read(SS_GP_KEYS_FID, isd->key_rec, &cur, sizeof(cur)) < 0)
+		return SS_SW_ERR_MEMORY;
+	keyset_to_keys(&session_keys, &cur);
+	ss_memzero(&cur, sizeof(cur));
+
+	memset(&ks, 0, sizeof(ks));
+	ks.kvn = new_kvn;
+	keys[0] = ks.enc;
+	keys[1] = ks.mac;
+	keys[2] = ks.dek;
+	for (i = 0; i < 3; i++) {
+		n = key_data_parse(&session_keys, data + pos, lc - pos, keys[i], &key_len[i], &sw);
+		if (!n)
+			goto out;
+		pos += n;
+	}
+	if (pos != lc || key_len[1] != key_len[0] || key_len[2] != key_len[0]) {
+		sw = SS_SW_ERR_DATA;
+		goto out;
+	}
+	ks.key_len = key_len[0];
+
+	if (ef_write(SS_GP_KEYS_FID, rec, &ks, sizeof(ks)) < 0) {
+		sw = SS_SW_ERR_MEMORY;
+		goto out;
+	}
+
+	/* response: the new KVN and the key check values */
+	cmd->rsp[0] = new_kvn;
+	for (i = 0; i < 3; i++)
+		ss_scp03_kcv(cmd->rsp + 1 + 3 * i, keys[i], ks.key_len);
+	cmd->rsp_len = 10;
+	SS_LOGP(SADMIN, LINFO, "key set %02x stored\n", new_kvn);
+out:
+	ss_memzero(&ks, sizeof(ks));
+	ss_memzero(&session_keys, sizeof(session_keys));
+	return sw;
+}
+
+/* ------------------------------------------------------------------------
+ * INSTALL, LOAD, DELETE (11.5, 11.6, 11.2)
+ * ---------------------------------------------------------------------- */
+
+/* Split an INSTALL data field into its length-value fields */
+static bool lv_split(const uint8_t *data, size_t lc, const uint8_t **val, uint8_t *len, unsigned int count)
+{
+	size_t pos = 0;
+	unsigned int i;
+
+	for (i = 0; i < count; i++) {
+		if (pos >= lc || pos + 1 + data[pos] > lc)
+			return false;
+		len[i] = data[pos];
+		val[i] = data + pos + 1;
+		pos += 1 + data[pos];
+	}
+	return pos == lc;
+}
+
+/* Contents of the application specific parameters ('C9') in the install
+ * parameters field (table 11-49) */
+static void install_params(const uint8_t *params, size_t len, const uint8_t **c9, size_t *c9_len)
+{
+	size_t pos = 0;
+
+	*c9 = NULL;
+	*c9_len = 0;
+	while (pos + 2 <= len && pos + 2 + params[pos + 1] <= len) {
+		if (params[pos] == 0xC9) {
+			*c9 = params + pos + 2;
+			*c9_len = params[pos + 1];
+			return;
+		}
+		pos += 2 + params[pos + 1];
+	}
+}
+
+static bool aid_len_valid(size_t len)
+{
+	return len >= 5 && len <= SS_APPLET_AID_MAX;
+}
+
+static uint16_t install_for_install(struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc, bool selectable)
+{
+	const uint8_t *val[6];
+	uint8_t len[6];
+	const struct ss_applet_module *m;
+	struct ss_applet_instance inst;
+	const uint8_t *c9;
+	size_t c9_len;
+	uint16_t sw;
+	int n, i;
+
+	/* load file AID, module AID, application AID, privileges, install
+	 * parameters, install token */
+	if (!lv_split(data, lc, val, len, 6))
+		return SS_SW_ERR_DATA;
+	if (!aid_len_valid(len[0]) || !aid_len_valid(len[1]) || !aid_len_valid(len[2]) ||
+	    (len[3] != 1 && len[3] != 3) || len[4] < 2)
+		return SS_SW_ERR_DATA;
+	/* no supplementary security domains */
+	if (val[3][0] & 0x80)
+		return SS_SW_ERR_DATA;
+	/* an AID that is in use */
+	if ((len[2] == sizeof(ss_gp_isd_aid) && !memcmp(val[2], ss_gp_isd_aid, len[2])) ||
+	    ss_applet_registry_find(val[2], len[2], &inst) >= 0)
+		return SS_SW_ERR_DATA;
+
+	m = ss_applet_module_find(val[0], len[0], val[1], len[1]);
+	if (!m)
+		return SS_SW_ERR_REF_NOT_FOUND;
+
+	n = ss_applet_registry_count();
+	for (i = 0; i < n; i++) {
+		if (ss_applet_registry_read(i, &inst) == 0)
+			break;
+	}
+	if (i >= n)
+		return SS_SW_ERR_NO_SPACE;
+
+	install_params(val[4], len[4], &c9, &c9_len);
+	if (m->ops->install) {
+		sw = m->ops->install(val[2], len[2], c9, c9_len);
+		if (sw != SS_SW_OK)
+			return sw ? sw : SS_SW_ERR_UNKNOWN;
+	}
+
+	memset(&inst, 0, sizeof(inst));
+	inst.aid_len = len[2];
+	memcpy(inst.aid, val[2], len[2]);
+	inst.module_aid_len = len[1];
+	memcpy(inst.module_aid, val[1], len[1]);
+	inst.lifecycle = selectable ? SS_GP_APP_SELECTABLE : SS_GP_APP_INSTALLED;
+	memcpy(inst.privileges, val[3], len[3]);
+	if (ss_applet_registry_write(i, &inst) < 0) {
+		if (m->ops->uninstall)
+			m->ops->uninstall(val[2], len[2]);
+		return SS_SW_ERR_MEMORY;
+	}
+	SS_LOGP(SADMIN, LINFO, "application %s installed\n", ss_hexdump(inst.aid, inst.aid_len));
+	cmd->rsp[0] = 0x00;
+	cmd->rsp_len = 1;
+	return SS_SW_OK;
+}
+
+static uint16_t install_for_make_selectable(struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+{
+	const uint8_t *val[6];
+	uint8_t len[6];
+	struct ss_applet_instance inst;
+	int i;
+
+	if (!lv_split(data, lc, val, len, 6) || len[0] || len[1] || !aid_len_valid(len[2]) || len[4])
+		return SS_SW_ERR_DATA;
+	i = ss_applet_registry_find(val[2], len[2], &inst);
+	if (i < 0)
+		return SS_SW_ERR_REF_NOT_FOUND;
+	if (inst.lifecycle != SS_GP_APP_INSTALLED)
+		return SS_SW_ERR_CONDITIONS;
+	inst.lifecycle = SS_GP_APP_SELECTABLE;
+	if (ss_applet_registry_write(i, &inst) < 0)
+		return SS_SW_ERR_MEMORY;
+	cmd->rsp[0] = 0x00;
+	cmd->rsp_len = 1;
+	return SS_SW_OK;
+}
+
+static uint16_t install_for_load(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+{
+	const struct ss_applet_loader *l = ss_applet_loader_get();
+	const uint8_t *val[5];
+	uint8_t len[5];
+	uint16_t sw;
+
+	isd->load_pending = false;
+	if (!l || !l->load_begin || !l->load_block)
+		return SS_SW_ERR_FUNCTION_NOT_SUPPORTED;
+	/* load file AID, security domain AID, load file data block hash, load
+	 * parameters, load token */
+	if (!lv_split(data, lc, val, len, 5) || !aid_len_valid(len[0]))
+		return SS_SW_ERR_DATA;
+	if (len[1] && (len[1] != sizeof(ss_gp_isd_aid) || memcmp(val[1], ss_gp_isd_aid, len[1])))
+		return SS_SW_ERR_REF_NOT_FOUND;
+	sw = l->load_begin(val[0], len[0], val[3], len[3]);
+	if (sw != SS_SW_OK)
+		return sw ? sw : SS_SW_ERR_UNKNOWN;
+	isd->load_pending = true;
+	isd->load_next_block = 0;
+	cmd->rsp[0] = 0x00;
+	cmd->rsp_len = 1;
+	return SS_SW_OK;
+}
+
+static uint16_t install(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+{
+	if (cmd->p2 != 0x00)
+		return SS_SW_ERR_P1P2_INCORRECT;
+	switch (cmd->p1) {
+	case 0x02:
+		return install_for_load(isd, cmd, data, lc);
+	case 0x04:
+		return install_for_install(cmd, data, lc, false);
+	case 0x0C:
+		return install_for_install(cmd, data, lc, true);
+	case 0x08:
+		return install_for_make_selectable(cmd, data, lc);
+	default:
+		/* extradition, personalization, registry update, combined
+		 * commands and chains of INSTALL commands */
+		return SS_SW_ERR_P1P2_INCORRECT;
+	}
+}
+
+static uint16_t load(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+{
+	const struct ss_applet_loader *l = ss_applet_loader_get();
+	bool last = cmd->p1 == 0x80;
+	uint16_t sw;
+
+	if (!isd->load_pending || !l)
+		return SS_SW_ERR_CONDITIONS;
+	if ((cmd->p1 != 0x00 && cmd->p1 != 0x80) || cmd->p2 != isd->load_next_block) {
+		isd->load_pending = false;
+		return SS_SW_ERR_P1P2_INCORRECT;
+	}
+	sw = l->load_block(cmd->p2, last, data, lc);
+	if (sw != SS_SW_OK || last)
+		isd->load_pending = false;
+	if (sw != SS_SW_OK)
+		return sw ? sw : SS_SW_ERR_UNKNOWN;
+	isd->load_next_block++;
+	if (last) {
+		cmd->rsp[0] = 0x00;
+		cmd->rsp_len = 1;
+	}
+	return SS_SW_OK;
+}
+
+/* Delete an installed application */
+static uint16_t delete_instance(struct ss_applet_session *s, int idx, const struct ss_applet_instance *inst)
+{
+	const struct ss_applet_module *m;
+
+	if (ss_applet_is_selected(s->ctx, inst->aid, inst->aid_len))
+		return SS_SW_ERR_CONDITIONS;
+	m = ss_applet_module_find(NULL, 0, inst->module_aid, inst->module_aid_len);
+	if (m && m->ops->uninstall)
+		m->ops->uninstall(inst->aid, inst->aid_len);
+	if (ss_applet_registry_write(idx, NULL) < 0)
+		return SS_SW_ERR_MEMORY;
+	SS_LOGP(SADMIN, LINFO, "application %s deleted\n", ss_hexdump(inst->aid, inst->aid_len));
+	return SS_SW_OK;
+}
+
+static bool instance_of_elf(const struct ss_applet_instance *inst, const uint8_t *elf_aid, size_t elf_aid_len)
+{
+	const struct ss_applet_module *m = ss_applet_module_find(NULL, 0, inst->module_aid, inst->module_aid_len);
+
+	return m && m->elf_aid_len == elf_aid_len && !memcmp(m->elf_aid, elf_aid, elf_aid_len);
+}
+
+static uint16_t delete_object(struct ss_applet_session *s, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+{
+	struct ss_applet_instance inst;
+	const struct ss_applet_module *elf = NULL;
+	const struct ss_applet_loader *l;
+	const uint8_t *aid;
+	size_t aid_len;
+	uint16_t sw;
+	unsigned int i;
+	int idx, n;
+
+	if (cmd->p1 != 0x00 || (cmd->p2 != 0x00 && cmd->p2 != 0x80))
+		return SS_SW_ERR_P1P2_INCORRECT;
+	/* '4F' AID, possibly followed by a delete token (ignored: no delegated
+	 * management) */
+	if (lc < 2 || data[0] != 0x4F || !aid_len_valid(data[1]) || (size_t)data[1] + 2 > lc)
+		return SS_SW_ERR_DATA;
+	aid = data + 2;
+	aid_len = data[1];
+
+	if (aid_len == sizeof(ss_gp_isd_aid) && !memcmp(aid, ss_gp_isd_aid, aid_len))
+		return SS_SW_ERR_CONDITIONS;
+
+	idx = ss_applet_registry_find(aid, aid_len, &inst);
+	if (idx >= 0) {
+		sw = delete_instance(s, idx, &inst);
+		goto done;
+	}
+
+	/* a load file */
+	for (i = 0; i < SS_APPLET_MODULES_MAX && !elf; i++) {
+		const struct ss_applet_module *m = ss_applet_module_get(i);
+
+		if (m && m->elf_aid_len == aid_len && !memcmp(m->elf_aid, aid, aid_len))
+			elf = m;
+	}
+	if (!elf)
+		return SS_SW_ERR_REF_NOT_FOUND;
+	/* load files built into the firmware stay */
+	l = ss_applet_loader_get();
+	if (!elf->loaded || !l || !l->delete_elf)
+		return SS_SW_ERR_CONDITIONS;
+
+	/* its applications: refused, or deleted with it ('80' related objects) */
+	n = ss_applet_registry_count();
+	for (idx = 0; idx < n; idx++) {
+		if (ss_applet_registry_read(idx, &inst) != 1 || !instance_of_elf(&inst, aid, aid_len))
+			continue;
+		if (cmd->p2 != 0x80 || ss_applet_is_selected(s->ctx, inst.aid, inst.aid_len))
+			return SS_SW_ERR_CONDITIONS;
+	}
+	for (idx = 0; idx < n; idx++) {
+		if (ss_applet_registry_read(idx, &inst) == 1 && instance_of_elf(&inst, aid, aid_len)) {
+			sw = delete_instance(s, idx, &inst);
+			if (sw != SS_SW_OK)
+				return sw;
+		}
+	}
+	sw = l->delete_elf(aid, aid_len);
+	if (!sw)
+		sw = SS_SW_ERR_UNKNOWN;
+done:
+	if (sw == SS_SW_OK) {
+		cmd->rsp[0] = 0x00;
+		cmd->rsp_len = 1;
+	}
+	return sw;
+}
+
+/* ------------------------------------------------------------------------
+ * SET STATUS (11.10)
+ * ---------------------------------------------------------------------- */
+
+/* Card life cycle transitions (GP 5.1.1, figure 5-1) */
+static bool card_transition_allowed(uint8_t from, uint8_t to)
+{
+	if (from == SS_GP_CARD_TERMINATED)
+		return false;
+	if (to == SS_GP_CARD_TERMINATED)
+		return true;
+	switch (from) {
+	case SS_GP_CARD_OP_READY:
+		return to == SS_GP_CARD_INITIALIZED || to == SS_GP_CARD_SECURED;
+	case SS_GP_CARD_INITIALIZED:
+		return to == SS_GP_CARD_SECURED;
+	case SS_GP_CARD_SECURED:
+		return to == SS_GP_CARD_LOCKED;
+	case SS_GP_CARD_LOCKED:
+		return to == SS_GP_CARD_SECURED;
+	default:
+		return false;
+	}
+}
+
+static uint16_t set_status(struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+{
+	struct ss_applet_instance inst;
+	uint8_t lc_state;
+	int idx;
+
+	switch (cmd->p1) {
+	case 0x80: /* the ISD: card life cycle state */
+		if (lc != 0 && !(lc == sizeof(ss_gp_isd_aid) && !memcmp(data, ss_gp_isd_aid, lc)))
+			return SS_SW_ERR_DATA;
+		if (!card_transition_allowed(ss_gp_card_lifecycle(), cmd->p2))
+			return SS_SW_ERR_DATA;
+		if (card_lifecycle_set(cmd->p2) < 0)
+			return SS_SW_ERR_MEMORY;
+		SS_LOGP(SADMIN, LINFO, "card life cycle state %02x\n", cmd->p2);
+		return SS_SW_OK;
+	case 0x40: /* an application */
+		if (!aid_len_valid(lc))
+			return SS_SW_ERR_DATA;
+		idx = ss_applet_registry_find(data, lc, &inst);
+		if (idx < 0)
+			return SS_SW_ERR_REF_NOT_FOUND;
+		lc_state = inst.lifecycle;
+		if (cmd->p2 == 0x80) {
+			/* lock */
+			lc_state |= SS_GP_APP_LOCKED;
+		} else if (cmd->p2 == 0x00) {
+			/* unlock */
+			lc_state &= ~SS_GP_APP_LOCKED;
+		} else if ((cmd->p2 & 0x87) == 0x07 && (lc_state & 0x07) == 0x07 && !(lc_state & SS_GP_APP_LOCKED)) {
+			/* application specific state of a selectable application */
+			lc_state = cmd->p2;
+		} else {
+			return SS_SW_ERR_DATA;
+		}
+		inst.lifecycle = lc_state;
+		if (ss_applet_registry_write(idx, &inst) < 0)
+			return SS_SW_ERR_MEMORY;
+		return SS_SW_OK;
+	default:
+		return SS_SW_ERR_P1P2_INCORRECT;
+	}
+}
+
+/* ------------------------------------------------------------------------
+ * Command processing
+ * ---------------------------------------------------------------------- */
+
+/*! Process a command for the ISD. */
+uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cmd)
+{
+	struct isd_session *isd = s->priv;
+	uint8_t cla = ss_apdu_cla_strip(cmd->cla);
+	bool sm = ss_apdu_cla_sm(cmd->cla) != 0;
+	bool protected_cmd = false;
+	uint8_t data[256];
+	size_t lc = cmd->lc;
+	uint16_t sw;
+
+	cmd->rsp_len = 0;
+	if (!isd)
+		return SS_SW_ERR_MEMORY;
+
+	/* GlobalPlatform commands are of the proprietary class; GET DATA is
+	 * also accepted with the interindustry class. */
+	if (!(cla & 0x80) && !(cla == 0x00 && cmd->ins == INS_GET_DATA))
+		return SS_SW_ERR_CLA;
+
+	if (cmd->ins == INS_EXTERNAL_AUTHENTICATE)
+		return external_authenticate(isd, cmd);
+
+	/* Only EXTERNAL AUTHENTICATE may follow INITIALIZE UPDATE */
+	if (isd->scp.state == SS_SCP03_INITIATED)
+		session_abort(isd);
+
+	if (lc > sizeof(data))
+		return SS_SW_ERR_LENGTH;
+	memcpy(data, cmd->data, lc);
+
+	if (isd->scp.state == SS_SCP03_AUTHENTICATED && cmd->ins != INS_INITIALIZE_UPDATE) {
+		if (isd->scp.security_level & SCP03_SL_CMAC) {
+			if (!sm || ss_scp03_unwrap(&isd->scp, cmd->cla, cmd->ins, cmd->p1, cmd->p2, data, &lc) < 0) {
+				SS_LOGP(SADMIN, LERROR, "secure messaging error, session closed\n");
+				session_abort(isd);
+				ss_memzero(data, sizeof(data));
+				return SS_SW_ERR_SECURITY_STATUS;
+			}
+			protected_cmd = true;
+		} else if (sm) {
+			session_abort(isd);
+			return SS_SW_ERR_SECURITY_STATUS;
+		}
+	} else if (sm) {
+		/* secure messaging without a session */
+		return SS_SW_ERR_SECURITY_STATUS;
+	}
+
+	/* A terminated card only answers GET DATA (GP 5.1.1.5) */
+	if (ss_gp_card_lifecycle() == SS_GP_CARD_TERMINATED && cmd->ins != INS_GET_DATA) {
+		sw = SS_SW_ERR_CONDITIONS;
+		goto out;
+	}
+
+	switch (cmd->ins) {
+	case INS_INITIALIZE_UPDATE:
+		sw = initialize_update(isd, cmd, data, lc);
+		break;
+	case INS_GET_DATA:
+		sw = get_data(cmd, lc);
+		break;
+	case INS_GET_STATUS:
+	case INS_PUT_KEY:
+	case INS_INSTALL:
+	case INS_LOAD:
+	case INS_DELETE:
+	case INS_SET_STATUS:
+		/* card content management: only in a session with C-MAC */
+		if (!protected_cmd) {
+			sw = SS_SW_ERR_SECURITY_STATUS;
+			break;
+		}
+		if (cmd->ins != INS_GET_STATUS)
+			isd->status_pending = false;
+		if (cmd->ins != INS_LOAD && cmd->ins != INS_INSTALL)
+			isd->load_pending = false;
+		switch (cmd->ins) {
+		case INS_GET_STATUS:
+			sw = get_status(isd, cmd, data, lc);
+			break;
+		case INS_PUT_KEY:
+			sw = put_key(isd, cmd, data, lc);
+			break;
+		case INS_INSTALL:
+			sw = install(isd, cmd, data, lc);
+			break;
+		case INS_LOAD:
+			sw = load(isd, cmd, data, lc);
+			break;
+		case INS_DELETE:
+			sw = delete_object(s, cmd, data, lc);
+			break;
+		default:
+			sw = set_status(cmd, data, lc);
+			break;
+		}
+		break;
+	default:
+		sw = SS_SW_ERR_INS;
+		break;
+	}
+
+out:
+	ss_memzero(data, sizeof(data));
+	if (!ss_sw_is_successful(sw))
+		cmd->rsp_len = 0;
+	/* R-MAC and R-ENCRYPTION of the response to a protected command */
+	if (protected_cmd && isd->scp.state == SS_SCP03_AUTHENTICATED) {
+		size_t len = ss_scp03_wrap_response(&isd->scp, cmd->rsp, cmd->rsp_len, cmd->rsp_max, sw);
+
+		if (cmd->rsp_len && !len)
+			return SS_SW_ERR_MEMORY;
+		cmd->rsp_len = len;
+	}
+	return sw;
+}

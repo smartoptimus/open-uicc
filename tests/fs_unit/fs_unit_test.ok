@@ -1,0 +1,45 @@
+== access rules
+AM read+update, always                        granted
+AM read+update, always (update)               granted
+AM update only: read not covered              refused
+never                                         refused
+first matching AM decides                     refused
+a later AM covers read                        granted
+always and always                             granted
+always and never                              refused
+OR: never or always                           granted
+OR: never or never                            refused
+OR with one condition                         refused
+AND: always and never                         refused
+AND: always and always                        granted
+NOT never                                     granted
+NOT always                                    refused
+empty NOT                                     refused
+OR of (AND never, always) and always          granted
+AND nested 3 deep                             granted
+AND nested 4 deep                             granted
+AND nested 5 deep                             refused
+ADM not verified                              refused
+PIN1 disabled                                 granted
+OR: ADM or always                             granted
+SC byte                                       refused
+secure messaging template                     refused
+not a security condition                      refused
+CRT without usage qualifier                   refused
+CRT with a 2 byte key reference               refused
+AM without SC                                 refused
+AM of 2 bytes                                 refused
+empty rule                                    refused
+padding only                                  refused
+== a path that starts at 7F10 (creation state): refused
+== rules loaded from EF.ARR
+a rule and padding             stored
+a PIN rule                     stored
+padding only (refuses all)     stored
+data after padding             not stored
+a length past the record       not stored
+a header cut at the end        not stored
+== CREATE FILE cleanup
+6F42: created, not selectable, removed; parent kept
+5F42: created, not selectable, removed; parent kept
+done

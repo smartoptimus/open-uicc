@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+#
+# GET RESPONSE on T=0 (ETSI TS 102 221 7.3.1.1.4, 12.1.1): it fetches the
+# data that '61xx' announced, only right after that command and only once;
+# otherwise the card answers '6F00'. Raw TPDUs, no help from the runner.
+needs sim
+
+# nothing to fetch after a reset
+>> 00C0 0000 10
+< 6F00
+>> 00A4 0004 02 3F00
+< 612B
+# more than there is: '6C2B'
+>> 00C0 0000 30
+< 6C2B
+>> 00C0 0000 2B
+< 6229* 9000
+# fetched already
+>> 00C0 0000 2B
+< 6F00
+# STATUS with no data (P2 '0C') leaves nothing to fetch
+>> 80F2 000C 00
+< 9000
+>> 00C0 0000 10
+< 6F00
+# another command in between
+>> 00A4 0004 02 3F00
+< 612B
+>> 00B0 0000 01
+< 6986
+>> 00C0 0000 2B
+< 6F00
+# after '6Cxx' and another command
+>> 00A4 0004 02 2FE2
+< 6119
+>> 00C0 0000 30
+< 6C19
+>> 00A4 000C 02 3F00
+< 9000
+>> 00C0 0000 19
+< 6F00
+# a GET RESPONSE on a channel that is not open
+>> 00A4 0004 02 3F00
+< 612B
+>> 01C0 0000 2B
+< 6881

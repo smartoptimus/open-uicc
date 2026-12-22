@@ -1,0 +1,6 @@
+== storage root
+default, set, NULL/empty/too long refused, 99 characters accepted
+== failures
+create under a missing root: refused
+write 1 fails: closed (event 1) before deleted (event 3), nothing left
+write 2 fails: closed (event 2) before deleted (event 4), nothing left

@@ -1,0 +1,44 @@
+== APDU parser
+header only                        lc=0   le=0     used=4   ok
+case 1                             lc=0   le=0     used=4   ok
+case 2, Le 10                      lc=0   le=16    used=5   ok
+case 2, Le 00 = 256                lc=0   le=256   used=5   ok
+case 3                             lc=2   le=0     used=7   ok data 3f..00
+case 4                             lc=2   le=32    used=8   ok data 3f..00
+case 4, Le 00                      lc=2   le=256   used=8   ok data 3f..00
+case 2 extended, Le 0100           lc=0   le=256   used=7   ok
+case 2 extended, Le 0000           lc=0   le=65535 used=7   ok
+case 3 extended                    lc=4   le=0     used=11  ok data 7f..07
+case 4 extended, 2 byte Le         lc=4   le=256   used=13  ok data 7f..07
+case 4 extended, 1 byte Le         lc=4   le=32    used=12  ok data 7f..07
+extended, 2 length bytes only      lc=0   le=0     used=6   malformed
+extended, Lc past the data         lc=0   le=0     used=11  malformed
+short Lc past the data             lc=0   le=256   used=7   malformed
+4 bytes after short data           lc=2   le=68    used=8   ok data 3f..00
+shorter than the header            lc=0   le=0     used=0   malformed
+short Lc 255                       lc=255 le=0     used=260 ok data ab..ab
+extended Lc 257                    lc=0   le=0     used=264 malformed
+extended Lc 256                    lc=256 le=0     used=263 ok data ef..ef
+== BER-TLV limits
+3 templates around a primitive: 4 levels decoded
+4 templates around a primitive: 5 levels decoded
+5 templates around a primitive: 5 levels decoded
+6 templates around a primitive: 5 levels decoded
+7 templates around a primitive: 5 levels decoded
+random input: 20000 rounds, those without padding encode back
+19 of them decoded cleanly and encoded back
+== file descriptors
+DF                                 type 7 structure 00 shareable 1 records 0 x 0 -> 7821
+transparent EF, shareable          type 0 structure 01 shareable 1 records 0 x 0 -> 4121
+transparent EF                     type 0 structure 01 shareable 0 records 0 x 0 -> 0121
+linear fixed EF, 2 records of 38   type 0 structure 02 shareable 1 records 2 x 38 -> 4221002602
+cyclic EF, 5 records of 16         type 0 structure 06 shareable 1 records 5 x 16 -> 4621001005
+BER-TLV EF                         type 0 structure 39 shareable 0 records 0 x 0 -> 3921
+internal EF, transparent           type 1 structure 01 shareable 0 records 0 x 0 -> 0921
+too short                          refused
+== FCP
+generated: 621082050a2100041f83045f10000180017c
+normalized: 62118202412183022fe28a0105800200108800
+get tag: in place; missing, short, NULL refused; bad FCI left as it was
+with 'C0': 62148202412183022fe28a0104800200108800c00138
+done

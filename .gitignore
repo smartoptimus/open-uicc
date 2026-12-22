@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+
+# build trees and what tools leave behind
+build*/
+*.run/
+compile_commands.json
+.cache/
+__pycache__/
+
+# editors and systems
+.vscode/
+.idea/
+.DS_Store

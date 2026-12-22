@@ -1,0 +1,46 @@
+/*
+ * SPDX-License-Identifier: CC-BY-SA-4.0
+ *
+ * Reception of SMS-PP data download (3GPP TS 31.111 7.1.1): SMS-DELIVER
+ * TPDUs that carry a command packet of ETSI TS 102 225 / 3GPP TS 31.115,
+ * single or concatenated (TS 23.040 9.2.3.24.1 and .8).
+ */
+
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <open-uicc/softsim/list.h>
+#include "sms.h"
+
+/* One buffered part of a concatenated SM */
+struct ss_uicc_sms_rx_sm {
+	struct ss_list list;
+	uint16_t msg_id;
+	uint8_t msg_part_no;
+	uint8_t tp_ud[SMS_MAX_SIZE];
+	size_t tp_ud_len;
+};
+
+/* The concatenated SM being collected; msg_parts == 0 means none. Must be
+ * zeroed before the first ss_uicc_sms_rx_clear(). */
+struct ss_uicc_sms_rx_state {
+	uint16_t msg_id;
+	bool msg_id_16bit;
+	uint8_t msg_parts;
+	uint8_t msg_parts_received;
+	struct ss_list sm;
+};
+
+struct ss_buf;
+struct ss_context;
+
+void ss_uicc_sms_rx_clear(struct ss_context *ctx);
+
+/* Handle the SMS TPDU of an SMS-PP download envelope. On entry
+ * *response_len is the size of response; on return it is the length of the
+ * envelope's response data. Returns 0 or a status word (negative: error
+ * without a status word of its own). */
+int ss_uicc_sms_rx(struct ss_context *ctx, struct ss_buf *sms_tpdu, size_t *response_len,
+		   uint8_t response[*response_len]);

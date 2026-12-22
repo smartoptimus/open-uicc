@@ -1,0 +1,24 @@
+== addresses
+odd count: rc=15 oa=123 udl=0
+star hash abc: rc=16 oa=1*a#cb udl=5
+filler inside: rc=-22
+alphanumeric: rc=-22
+truncated: rc=-22
+odd count: rc=9 0100038121f3000000
+star hash abc: rc=10 01000681a1cbed000000
+invalid digit: rc=-12 
+== TP-VP
+relative: rc=9 11000181f10000a700
+absolute: rc=15 19000181f10000a7a7a7a7a7a7a700
+== TP-UDL
+7-bit 160 septets: 140 octets
+8-bit class 2: 140 octets
+UCS2: 140 octets
+7-bit class 2: 7 octets
+== concatenation, 16-bit reference
+after part 2: parts=2 received=1 ref=1234 16-bit=1
+again: received=1
+8-bit 34: parts=2 received=1 ref=0034 16-bit=0
+part 1 without CPI: 6a80
+after: parts=0
+UDH past TP-UDL: 6a80

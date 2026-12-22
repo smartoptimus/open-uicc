@@ -1,0 +1,410 @@
+/*
+ * SPDX-License-Identifier: CC-BY-SA-4.0
+ *
+ * Evaluation of access rules (ETSI TS 102 221 V17.4.0 9.2.4, ISO/IEC 7816-4
+ * "access rules"). A rule is a sequence of an access mode data object
+ * (AM_DO) and its security condition data objects (SC_DOs), repeated:
+ *
+ *   AM_DO '80' AM byte          the command classes it covers (bit mask)
+ *   AM_DO '81'..'8F' header     a command by CLA/INS/P1/P2 (b4..b1 of the
+ *                               tag say which bytes follow)
+ *   SC_DO '90'                  always
+ *   SC_DO '97'                  never
+ *   SC_DO 'A4' { '83' key reference, '95' usage qualifier }  a PIN
+ *
+ *   SC_DO 'A0' { SC_DOs }        OR: at least one holds
+ *   SC_DO 'AF' { SC_DOs }        AND: all hold
+ *   SC_DO 'A7' { SC_DOs }        NOT: none holds
+ *
+ * The first AM_DO that covers the command decides. The SC_DOs that follow it
+ * must all hold: a bare sequence is an AND (ETSI TS 102 222 Annex B), an OR
+ * needs the 'A0' template. OR and AND templates need at least two conditions
+ * (TS 102 222 5.2), templates nest up to SC_NESTING_MAX levels. SE-based
+ * references, SC byte '9E' and the secure messaging CRTs refuse access.
+ */
+
+#include <assert.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <open-uicc/softsim/file.h>
+#include <open-uicc/softsim/list.h>
+#include <open-uicc/softsim/log.h>
+#include <open-uicc/softsim/utils.h>
+#include "access.h"
+#include "apdu.h"
+#include "btlv.h"
+#include "fcp.h"
+#include "fs.h"
+#include "fs_utils.h"
+#include "uicc_pin.h"
+
+#define FID_MF 0x3f00
+
+/* FCP security attributes (TS 102 221 table 11.2) */
+#define TAG_SEC_REFERENCED 0x8b
+#define TAG_SEC_COMPACT 0x8c
+#define TAG_SEC_EXPANDED 0xab
+
+/* Data objects of an access rule */
+#define AM_BYTE 0x80
+#define AM_HEADER_FIRST 0x81
+#define AM_HEADER_LAST 0x8f
+#define AM_PROPRIETARY 0x9c
+#define SC_ALWAYS 0x90
+#define SC_NEVER 0x97
+#define SC_BYTE 0x9e
+#define SC_CRT 0xa4
+#define SC_CRT_KEY_REF 0x83
+#define SC_CRT_USAGE 0x95
+#define SC_OR 0xa0
+#define SC_NOT 0xa7
+#define SC_AND 0xaf
+/* nesting of OR, AND and NOT templates */
+#define SC_NESTING_MAX 4
+
+/* AM byte: b8 set means b7..b4 are proprietary */
+#define AM_PROPRIETARY_BITS 0x80
+#define AM_STANDARD_HIGH_BITS 0x78
+
+/* A '8B' value of 3 bytes: EF.ARR FID and record number */
+#define ARR_REF_LEN 3
+
+/* Next data object of a rule. Returns 1 with obj set, 0 at the end (only 'FF'
+ * padding left), -1 if the rule is malformed. */
+static int next_obj(const struct ss_buf *rule, size_t *pos, struct ber_tlv_hdr *obj)
+{
+	size_t i;
+
+	if (*pos >= rule->len)
+		return 0;
+	if (rule->data[*pos] != 0xff && ss_btlv_parse_hdr(obj, rule->data + *pos, rule->len - *pos) == 0) {
+		*pos += obj->total_len;
+		return 1;
+	}
+	for (i = *pos; i < rule->len; i++) {
+		if (rule->data[i] != 0xff)
+			return -1;
+	}
+	return 0;
+}
+
+static bool rule_well_formed(const struct ss_buf *rule)
+{
+	struct ber_tlv_hdr obj;
+	size_t pos = 0;
+	int rc;
+
+	while ((rc = next_obj(rule, &pos, &obj)) == 1)
+		;
+	return rc == 0;
+}
+
+void ss_access_populate(struct ss_lchan *lchan)
+{
+	struct ss_file *file = ss_get_file_from_path(&lchan->fs_path);
+	struct ss_buf ref, other;
+	struct ss_buf *rule;
+	uint16_t arr_fid;
+
+	assert(file);
+	if (file->access)
+		return;
+
+	/* only the reference to EF.ARR is supported; the other forms leave the
+	 * file without a rule */
+	if (ss_fcp_get_tag_min_len(file->fci, TAG_SEC_COMPACT, 0, &other) == 0 ||
+	    ss_fcp_get_tag_min_len(file->fci, TAG_SEC_EXPANDED, 0, &other) == 0)
+		SS_LOGP(SACCESS, LERROR, "compact or expanded security attributes are not supported\n");
+	if (ss_fcp_get_tag_min_len(file->fci, TAG_SEC_REFERENCED, 0, &ref) < 0) {
+		SS_LOGP(SACCESS, LDEBUG, "no access rule referenced, every access is refused\n");
+		return;
+	}
+	if (ref.len != ARR_REF_LEN) {
+		/* FID with pairs of SE ID and record number */
+		SS_LOGP(SACCESS, LERROR, "SE based access rule references are not supported\n");
+		return;
+	}
+
+	arr_fid = (uint16_t)ss_uint32_from_array(ref.data, 2);
+	SS_LOGP(SACCESS, LDEBUG, "access rule in %04x record %u\n", arr_fid, ref.data[2]);
+	rule = ss_fs_read_relative_file_record(&lchan->fs_path, arr_fid, ref.data[2]);
+	if (!rule)
+		return;
+	if (!rule_well_formed(rule)) {
+		SS_LOGP(SACCESS, LERROR, "malformed access rule %s, every access is refused\n",
+			ss_hexdump(rule->data, rule->len));
+		ss_buf_free(rule);
+		return;
+	}
+	file->access = rule;
+}
+
+static bool am_byte_covers(enum ss_access_intention intention, uint8_t am)
+{
+	if (intention == SS_ACCESS_INTENTION_OTHER)
+		return false;
+	/* with b8 set, b7..b4 do not have their standard meaning */
+	if ((intention & AM_STANDARD_HIGH_BITS) && (am & AM_PROPRIETARY_BITS))
+		return false;
+	return (intention & am) != 0;
+}
+
+/* AM_DO with a command header: 1 match, 0 no match, -1 malformed */
+static int am_header_covers(const struct ss_apdu *apdu, const struct ber_tlv_hdr *obj)
+{
+	const uint8_t cmd[4] = { ss_apdu_cla_strip(apdu->hdr.cla), apdu->hdr.ins, apdu->hdr.p1, apdu->hdr.p2 };
+	uint8_t present = obj->tag_encoded & 0x0f; /* b4 CLA, b3 INS, b2 P1, b1 P2 */
+	size_t n = 0, i;
+
+	for (i = 0; i < 4; i++)
+		n += (present >> (3 - i)) & 1;
+	if (obj->value_len != n)
+		return -1;
+	n = 0;
+	for (i = 0; i < 4; i++) {
+		uint8_t want;
+
+		if (!((present >> (3 - i)) & 1))
+			continue;
+		want = obj->value[n++];
+		if (i == 0)
+			want = ss_apdu_cla_strip(want);
+		if (want != cmd[i])
+			return 0;
+	}
+	return 1;
+}
+
+/* Key reference of a CRT SC_DO ('83' with one byte and a one-byte '95'), 0 if
+ * it is not understood */
+static uint8_t crt_key_ref(const struct ber_tlv_hdr *crt)
+{
+	struct ss_buf v = { .data = (uint8_t *)crt->value, .len = crt->value_len };
+	struct ber_tlv_hdr obj;
+	size_t pos = 0;
+	uint8_t key = 0;
+	bool usage = false;
+	int rc;
+
+	while ((rc = next_obj(&v, &pos, &obj)) == 1) {
+		if (obj.tag_encoded == SC_CRT_KEY_REF && obj.value_len == 1)
+			key = obj.value[0];
+		else if (obj.tag_encoded == SC_CRT_USAGE && obj.value_len == 1)
+			usage = true;
+		else
+			return 0;
+	}
+	return (rc == 0 && usage) ? key : 0;
+}
+
+static bool is_am(uint32_t tag)
+{
+	return tag == AM_BYTE || (tag >= AM_HEADER_FIRST && tag <= AM_HEADER_LAST) || tag == AM_PROPRIETARY;
+}
+
+static bool is_sc(uint32_t tag)
+{
+	switch (tag) {
+	case SC_ALWAYS:
+	case SC_NEVER:
+	case SC_BYTE:
+	case SC_CRT:
+	case SC_OR:
+	case SC_NOT:
+	case SC_AND:
+	case 0xb4: /* CRT for cryptographic checksum */
+	case 0xb6: /* CRT for digital signature */
+	case 0xb8: /* CRT for confidentiality */
+		return true;
+	default:
+		return false;
+	}
+}
+
+static int sc_satisfied(const struct ss_apdu *apdu, const struct ber_tlv_hdr *obj, unsigned int depth);
+
+/* Evaluate the SC_DOs inside a logic template: counts those that hold and
+ * those present. Returns -1 if the content is malformed or not an SC_DO. */
+static int template_counts(const struct ss_apdu *apdu, const struct ber_tlv_hdr *tmpl, unsigned int depth,
+			   unsigned int *n_true, unsigned int *n_all)
+{
+	struct ss_buf v = { .data = (uint8_t *)tmpl->value, .len = tmpl->value_len };
+	struct ber_tlv_hdr obj;
+	size_t pos = 0;
+	int rc;
+
+	*n_true = 0;
+	*n_all = 0;
+	while ((rc = next_obj(&v, &pos, &obj)) == 1) {
+		if (!is_sc(obj.tag_encoded))
+			return -1;
+		(*n_all)++;
+		if (sc_satisfied(apdu, &obj, depth + 1))
+			(*n_true)++;
+	}
+	return rc;
+}
+
+/* Evaluate one SC_DO: 1 satisfied, 0 not */
+static int sc_satisfied(const struct ss_apdu *apdu, const struct ber_tlv_hdr *obj, unsigned int depth)
+{
+	unsigned int n_true, n_all;
+	uint8_t key;
+
+	switch (obj->tag_encoded) {
+	case SC_ALWAYS:
+		return 1;
+	case SC_CRT:
+		key = crt_key_ref(obj);
+		if (!key) {
+			SS_LOGP(SACCESS, LERROR, "security condition not understood\n");
+			return 0;
+		}
+		if (!ss_uicc_pin_verified(key, apdu->lchan)) {
+			SS_LOGP(SACCESS, LDEBUG, "key reference %02x not verified\n", key);
+			return 0;
+		}
+		return 1;
+	case SC_OR:
+	case SC_AND:
+	case SC_NOT:
+		if (depth >= SC_NESTING_MAX || template_counts(apdu, obj, depth, &n_true, &n_all) < 0) {
+			SS_LOGP(SACCESS, LERROR, "malformed or too deep template %02x\n",
+				(unsigned int)obj->tag_encoded);
+			return 0;
+		}
+		if (obj->tag_encoded == SC_NOT)
+			return n_all >= 1 && n_true == 0;
+		/* OR and AND relations have at least two conditions */
+		if (n_all < 2) {
+			SS_LOGP(SACCESS, LERROR, "template %02x with fewer than two conditions\n",
+				(unsigned int)obj->tag_encoded);
+			return 0;
+		}
+		if (obj->tag_encoded == SC_OR)
+			return n_true >= 1;
+		return n_true == n_all;
+	default:
+		/* never, SC byte, secure messaging CRTs */
+		SS_LOGP(SACCESS, LDEBUG, "security condition %02x refuses access\n", (unsigned int)obj->tag_encoded);
+		return 0;
+	}
+}
+
+/* Evaluate the rule of a file for a command */
+static bool rule_allows(const struct ss_apdu *apdu, const struct ss_buf *rule, enum ss_access_intention intention)
+{
+	struct ber_tlv_hdr obj;
+	size_t pos = 0;
+	bool matched = false;
+	unsigned int n_sc = 0;
+	int rc;
+
+	while ((rc = next_obj(rule, &pos, &obj)) == 1) {
+		uint32_t tag = obj.tag_encoded;
+
+		if (!is_am(tag) && !is_sc(tag)) {
+			SS_LOGP(SACCESS, LERROR, "access rule with unknown data object %02x\n", (unsigned int)tag);
+			return false;
+		}
+		if (matched) {
+			/* the SC_DOs of the matching AM_DO end at the next AM_DO */
+			if (is_am(tag))
+				break;
+			if (!sc_satisfied(apdu, &obj, 0))
+				return false;
+			n_sc++;
+			continue;
+		}
+		/* looking for the AM_DO that covers the command; SC_DOs of other
+		 * AM_DOs are skipped */
+		if (tag == AM_BYTE) {
+			if (obj.value_len != 1) {
+				SS_LOGP(SACCESS, LERROR, "AM byte with %zu bytes\n", obj.value_len);
+				return false;
+			}
+			matched = am_byte_covers(intention, obj.value[0]);
+		} else if (tag >= AM_HEADER_FIRST && tag <= AM_HEADER_LAST) {
+			int m = am_header_covers(apdu, &obj);
+
+			if (m < 0) {
+				SS_LOGP(SACCESS, LERROR, "AM_DO %02x with %zu bytes\n", (unsigned int)tag,
+					obj.value_len);
+				return false;
+			}
+			matched = m == 1;
+		}
+		/* '9C' (proprietary state machine) never covers a command */
+	}
+	if (rc < 0 || !matched) {
+		SS_LOGP(SACCESS, LDEBUG, "no access mode covers the command\n");
+		return false;
+	}
+	/* an AM_DO without SC_DO does not grant access */
+	if (n_sc == 0) {
+		SS_LOGP(SACCESS, LERROR, "access mode without security condition\n");
+		return false;
+	}
+	return true;
+}
+
+/* True while the card is personalized: no MF yet, or an MF in the creation
+ * or initialization state (LCSI below '04'). In this state no access
+ * condition applies (TS 102 221 11.1.1.4.9). Fail closed on anything odd. */
+static bool personalization(const struct ss_list *path, bool *fail)
+{
+	struct ss_file *tip = ss_get_file_from_path(path);
+	struct ss_list probe;
+	struct ss_file *mf;
+	struct ss_buf lcsi;
+	bool mf_exists;
+
+	*fail = false;
+	if (!tip) {
+		/* an empty path is fine only if there is no MF at all */
+		ss_fs_init(&probe);
+		mf_exists = !ss_list_empty(&probe);
+		ss_path_reset(&probe);
+		if (mf_exists) {
+			SS_LOGP(SACCESS, LERROR, "no file selected although an MF exists\n");
+			*fail = true;
+			return false;
+		}
+		return true;
+	}
+
+	mf = SS_LIST_GET(path->next, struct ss_file, list);
+	if (mf->fid != FID_MF) {
+		SS_LOGP(SACCESS, LERROR, "path does not start at the MF\n");
+		*fail = true;
+		return false;
+	}
+	if (ss_fcp_get_tag_min_len(mf->fci, TS_102_221_IEI_FCP_LIFE_CYCLE_ST, 1, &lcsi) < 0 || lcsi.data[0] == 0) {
+		SS_LOGP(SACCESS, LERROR, "MF without life cycle status\n");
+		*fail = true;
+		return false;
+	}
+	return lcsi.data[0] < 0x04;
+}
+
+bool ss_access_check_command(struct ss_apdu *apdu, enum ss_access_intention intention)
+{
+	struct ss_file *file;
+	bool fail;
+
+	if (personalization(&apdu->lchan->fs_path, &fail)) {
+		SS_LOGP(SACCESS, LINFO, "card in personalization, no access conditions\n");
+		return true;
+	}
+	if (fail)
+		return false;
+
+	file = ss_get_file_from_path(&apdu->lchan->fs_path);
+	SS_LOGP(SACCESS, LDEBUG, "access to %s for %02x\n", ss_fs_utils_dump_path(&apdu->lchan->fs_path), intention);
+	if (!file->access) {
+		SS_LOGP(SACCESS, LERROR, "no access rule loaded, access refused\n");
+		return false;
+	}
+	return rule_allows(apdu, file->access, intention);
+}

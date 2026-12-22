@@ -1,0 +1,25 @@
+== padding counter
+  0 bytes: AES  0, none 0
+  1 bytes: AES 15, none 0
+ 15 bytes: AES  1, none 0
+ 16 bytes: AES  0, none 0
+ 17 bytes: AES 15, none 0
+ 31 bytes: AES  1, none 0
+ 32 bytes: AES  0, none 0
+ 33 bytes: AES 15, none 0
+ 47 bytes: AES  1, none 0
+ 48 bytes: AES  0, none 0
+255 bytes: AES  1, none 0
+== checksum
+RFC 4493,  0 bytes, split at every block: bb1d6929e9593728
+RFC 4493, 16 bytes, split at every block: 070a16b46b4d4144
+RFC 4493, 40 bytes, split at every block: dfa66747de9ae630
+RFC 4493, 64 bytes, split at every block: 51f0bebf7e3b9d92
+0..70 bytes: as one CMAC
+header of 15 bytes, or not CMAC: refused
+== incremental CMAC
+0..64 bytes in pieces of 16, 32, 48, 64 and the rest: as one CMAC
+inert padding, 1..64 bytes: as the zero padded blocks
+== COMPREHENSION-TLV
+short lengths: 22 bytes, same
+'81' length: 142 bytes, same

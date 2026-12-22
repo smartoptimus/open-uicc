@@ -1,0 +1,31 @@
+AUTHENTICATE at MF, no application selected: 6985
+SELECT ADF.USIM: 9000
+AUTHENTICATE in ADF.USIM, PIN1 disabled: 9000
+SELECT MF: 9000
+AUTHENTICATE with current directory outside ADF.USIM: 6985
+ENABLE PIN1: 9000
+SELECT ADF.USIM: 9000
+AUTHENTICATE in ADF.USIM, PIN1 enabled, not verified: 6982
+VERIFY PIN1: 9000
+AUTHENTICATE in ADF.USIM, PIN1 verified: 9000
+DISABLE PIN1: 9000
+DISABLE ADM1: 6a86
+ENABLE ADM1: 6a86
+SELECT OTA counter file: 9000
+READ RECORD OTA counter file without ADM1: 6982
+VERIFY ADM1: 9000
+SELECT PIN file: 9000
+UPDATE RECORD PIN file, ADM1 stored as disabled: 9000
+SELECT OTA counter file: 9000
+READ RECORD OTA counter file, stored-disabled ADM1 not verified: 6982
+VERIFY ADM1 stored as disabled: 9000
+READ RECORD OTA counter file, ADM1 verified: 9000
+SELECT ADF.USIM: 9000
+SEQ 10 IND 1, fresh: 9000 tag db
+SEQ 5 IND 2, out of order: 9000 tag db
+SEQ 5 IND 2, replayed: 9000 tag dc
+SEQ 3 IND 2, older than SEQ_MS(2): 9000 tag dc
+SEQ SEQ_MS+delta+1 IND 3, jump too far: 9000 tag dc
+SEQ SEQ_MS+delta IND 3, largest jump: 9000 tag db
+access with empty path, MF present: 0
+access with empty path, no MF: 1

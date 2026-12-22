@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+#
+# The application entry point of the library (ss_application_apdu_transact)
+# takes whole APDUs in the forms of ISO/IEC 7816-3 12.1.3: short and
+# extended Lc and Le, as a modem's AT+CSIM or a baseband sends them.
+needs sim
+
+# case 2 short
+>app 80F2 0000 00
+< 6229 8202782183023F00* 9000
+# case 4 extended: Lc '000002', Le '0168'
+>app 00A4 0804 000002 2FE2 0168
+< 6217 8202412183022FE2* 9000
+>app 00B0 0000 0A
+< 00112233445566778899 9000
+# case 3 short
+>app 00A4 000C 02 2F00
+< 9000
+>app 00B2 0104 26
+< 61194F10A0000000871002* 9000
+# case 2 extended: Le '000026'
+>app 00B2 0104 000026
+< 61194F10A0000000871002* 9000
+# a path that is not there
+>app 00A4 0804 000004 7F66 6FD2 0168
+< 6A82
+# case 4 extended with the AID
+>app 00A4 0404 000010 A0000000871002FFFFFFFF8907090000 0168
+< 6230 8202782183027FF0* 9000
+>app 00A4 0804 000004 7FFF 6F38 0168
+< * 9000
+>app 00B0 0000 0F
+< #15 9000
+# Lc that does not match the data: '6700'
+>app 00A4 0004 03 3F00
+< 6700
+>app 00A4 0004 000003 3F00
+< 6700

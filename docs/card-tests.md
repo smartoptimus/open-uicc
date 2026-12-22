@@ -1,0 +1,159 @@
+# Card tests
+
+`uicc-test` checks a UICC the way a terminal and the home network see it. The
+same tests run against this library and against a physical card in a PC/SC
+reader. The tests are in [`tests/card/`](../tests/card/).
+
+## Running
+
+Against this library, in the same process (the profile directory is changed
+by the tests, so use a copy):
+
+```
+$ cp -R files /tmp/card && cd /tmp/card
+$ build/tests/card/uicc-test --card sim:files --conf tests/card/profiles/softsim.conf
+```
+
+Against a card in a reader (the first reader, or the first whose name contains
+the text after `pcsc:`):
+
+```
+$ build/tests/card/uicc-test --card pcsc:Omnikey --conf mycard.conf
+```
+
+PC/SC support is built when `libpcsclite` is found (on Debian:
+`apt install libpcsclite-dev pcscd`).
+
+Options:
+
+| Option | Effect |
+|---|---|
+| `--card sim:<dir>` | this library with the profile in `<dir>` |
+| `--card pcsc[:<reader>]` | a card in a PC/SC reader, T=0 or T=1 |
+| `--conf <file>` | the card description (below) |
+| `--set key=value` | change one value of the description |
+| `--modify` | also run the tests that change the card and put it back |
+| `--destructive` | also run the tests that may not be undone (a blocked PIN that needs the PUK) |
+| `--log` | the library log of a `sim:` card on stderr |
+| `--list` | list the tests |
+| `suite` or `suite/test` | run only these |
+| `<file>.apdu` | run this APDU script (see Scripts); with only scripts given, no built-in test runs |
+
+The output is [TAP](https://testanything.org/tap-version-13-specification.html):
+`ok` / `not ok` for each test, each APDU and its response as a comment. The exit
+status is 0 when no test failed, 1 when one failed, 2 when the card or the
+description could not be read.
+
+Each test starts after a reset of the card. The runner does the terminal's
+part of T=0 (TS 102 221 7.3): GET RESPONSE after `61xx`, the command again after
+`6Cxx`, case 4 commands without Le.
+
+## What the tests change
+
+| Level | Tests | What happens to the card |
+|---|---|---|
+| safe (always) | all others | Nothing that a phone would not also do: the SQN of AKA and the OTA counter move forward; a SUSPEND is resumed |
+| `--modify` | `pin/pin_wrong_right`, `pin/pin_change`, `admin/create_delete` | One wrong PIN1 (the right one follows); PIN1 changed and changed back; PIN1 enabled for the test and disabled again if it was; an EF `2FFE` created and deleted |
+| `--destructive` | `pin/pin_block` | PIN1 blocked with wrong values, then unblocked with the PUK of the description. A wrong PUK in the description costs a PUK try |
+
+A safe test is skipped when PIN1 has fewer than 2 tries left. Check the PIN1
+and the PUK of the description before `--modify` or `--destructive`.
+
+## The tests
+
+| Suite | Checks | Specification |
+|---|---|---|
+| `atr` | TS, the interface bytes, TCK, the category indicator | ISO/IEC 7816-3 8 |
+| `files` | SELECT of the MF (FCP: descriptor, FID, life cycle, PIN status template), STATUS, EF.ICCID against the description, EF.DIR lists the USIM, error status words, EF.IMSI by FID and SFI, write protection, DF.5GS | TS 102 221 8, 11.1; TS 31.102 4.2, 4.4.11 |
+| `pin` | retry counter, wrong and right PIN, CHANGE, ENABLE/DISABLE, block and UNBLOCK | TS 102 221 11.1.9 to 11.1.13 |
+| `aka` | the SQN learned from a resynchronisation (AUTS and its MAC-S checked), RES, CK, IK of a fresh challenge, replay, wrong MAC (`9862`), GSM context (SRES, Kc), AUTHENTICATE outside the USIM | TS 31.102 7.1.2; TS 33.102 6.3, 6.8.1.2, C.3 |
+| `chan` | MANAGE CHANNEL, a current application and file on each channel, all channels, closing | TS 102 221 11.1.17 |
+| `suci` | GET IDENTITY, deconcealed with the home network private key (X25519 or P-256, X9.63 KDF, MAC tag, AES-CTR); the SUPI against the IMSI; a fresh ephemeral key each time | TS 31.102 7.5; TS 33.501 C.3; TS 24.501 9.11.3.4 |
+| `cat` | TERMINAL PROFILE, FETCH and TERMINAL RESPONSE until nothing is pending | TS 31.111 5, 6.6 |
+| `ota` | RFM over SMS-PP DOWNLOAD with AES ciphering and CMAC, PoR in the SMS-DELIVER-REPORT; wrong checksum; replayed counter | TS 102 225; TS 102 226; TS 31.115 |
+| `suspend` | SUSPEND UICC, reset, RESUME with the token; the token is used up | TS 102 221 11.1.22 |
+| `gp` | SCP03 INITIALIZE UPDATE (card cryptogram), EXTERNAL AUTHENTICATE with C-MAC, a command with C-MAC, a wrong C-MAC | GP Card Specification v2.3 Amendment D |
+| `admin` | CREATE FILE, UPDATE and READ BINARY, DELETE FILE with ADM; skipped when the MF does not allow it | TS 102 222 |
+
+The OTA counter is taken from the clock (seconds since 1970), so it is higher
+than in earlier runs. A card whose counter is already higher fails `ota`.
+
+## The card description
+
+A text file of `key = value` lines; `#` starts a comment. Hex values without
+spaces. Keys that the card does not need can be left out: tests that need them
+are skipped or fail. The description of the test profile in `files/` is
+[`tests/card/profiles/softsim.conf`](../tests/card/profiles/softsim.conf).
+
+| Key | Value |
+|---|---|
+| `name` | text for the output |
+| `adm` | ADM (key reference `0A`) as sent in VERIFY, 8 bytes |
+| `pin1`, `puk1` | PIN1 and its PUK, 8 bytes, digits in ASCII padded with `FF` |
+| `imsi` | digits; compared with EF.IMSI and the SUPI of the SUCI |
+| `iccid` | digits as on the card label (the start is compared) |
+| `features` | words, see below |
+| `aka` | `milenage` (default) or `tuak` |
+| `k` | K, 16 bytes (Tuak: 16 or 32) |
+| `opc`, `op` | OPc, or OP from which OPc is calculated (MILENAGE); TOPc for Tuak |
+| `res_len`, `tuak_iterations` | Tuak: RES length in bytes (4, 8, 16, 32), number of Keccak iterations |
+| `ota_tar` | TAR of the RFM application, 3 bytes |
+| `ota_kic`, `ota_kid` | AES keys, 16 bytes |
+| `ota_key_index` | key version number in KIc and KID |
+| `isd_aid` | AID of the issuer security domain |
+| `scp03_kvn`, `scp03_enc`, `scp03_mac` | SCP03 key version (hex) and keys |
+| `suci_priv_a`, `suci_priv_b` | home network private keys of protection schemes A and B, 32 bytes |
+| `lchans` | number of logical channels besides the basic one |
+| `create_arr` | EF.ARR file and record (3 bytes) for the EF that `admin` creates |
+
+`features` names what the card has; tests of other features are skipped:
+`usim`, `5gs` (DF.5GS), `suci` (SUCI calculation by the USIM, service n°125),
+`lchan`, `ota`, `suspend`, `gp`.
+
+## Through PC/SC with the softsim program
+
+[`tests/card/run-pcsc.sh`](../tests/card/run-pcsc.sh) runs the tests with the
+`softsim` program as the card in the virtual reader of vsmartcard: pcscd, the
+vpcd driver, softsim, then `uicc-test --card "pcsc:Virtual PCD 00 00"`. This is
+the path of a physical card, apart from the reader. It needs pcscd and
+vsmartcard-vpcd (on Debian: `apt install pcscd vsmartcard-vpcd`); pcscd is
+started with `--disable-polkit` when it is not running. ctest runs it as
+`card_test_pcsc` and skips it when these are missing.
+
+## Scripts
+
+An APDU script is a test written as the exchange with the card, one step per line.
+The scripts in [`tests/scripts`](../tests/scripts) run in ctest (`script_<name>`), each
+on a fresh copy of `files/`; those that only send APDUs (`needs usim`, not
+`needs sim`) also run against a physical card.
+
+| Step | Meaning |
+|---|---|
+| `> 00A4 0004 02 3F00 00` | an APDU; the runner does GET RESPONSE and the repeat after `6Cxx` |
+| `>> 00A4 0004 02 3F00` | one TPDU as it is |
+| `>app 00A4 0804 000002 2FE2 0000` | an APDU through `ss_application_apdu_transact()`, also with extended lengths (sim only) |
+| `< 6229 82027821* 9000` | the expected response: data (hex, `*` for any bytes, `#N` for N bytes) and the status word (`x` for any digit) |
+| `ota <APDUs>` | the remote APDUs in a secured SMS-PP packet for the TAR and keys of the description (`ota-sms`: PoR by SMS) |
+| `ota-hdr <spi1> <spi2> <kic> <kid> <APDUs>` | the same with these header bytes |
+| `smspp <udh> <ud>` | an ENVELOPE (SMS-PP DOWNLOAD) with an SMS-DELIVER: user data header IEs without UDHL in one word (`-` none, `=` empty) and the user data |
+| `save <name> <offset> <len>` | bytes of the last response, used later as `$name` |
+| `reset` | power cycle |
+| `restart` | a new context, as after a host restart without RAM (sim only) |
+| `poll [n]` | `ss_poll()`, as the host calls it (sim only) |
+| `put`, `patch`, `remove` `<file> ...` | write, overwrite part of or delete a file of the profile (sim only) |
+| `needs <feature>` or `needs sim` | skip the script without it |
+| `level modify` or `level destructive` | skip it without `--modify` / `--destructive` |
+
+`$adm`, `$pin1` and `$puk1` stand for the values of the card description. `#` starts
+a comment.
+
+## Adding a test
+
+A test is a `void t_<name>(void)` in one of the `tests/card/t_*.c` files and a
+line in [`suites.def`](../tests/card/suites.def) with its suite, level and the
+feature it needs. `tx("00A4 0004 02 3F00 00")` sends an APDU (format string,
+hex with spaces); the data is in `rsp[]`, `rsp_len`. `CHECK()` marks the test
+failed and goes on, `REQUIRE()` ends it, `skip()` ends it as skipped. Status
+words that the specifications leave open (for example `9000` or `63CX` for
+VERIFY without data) are accepted in each allowed form, so that cards of
+other makers pass.

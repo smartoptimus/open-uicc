@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+#
+# One check, as an error: a sizeof of the wrong expression gives the length
+# of a memcpy, snprintf, wipe or storage write, so it is a buffer bug. More
+# checks come once the code has been looked at for them. Headers are not
+# checked (no HeaderFilterRegex).
+Checks: '-*,bugprone-sizeof-expression'
+WarningsAsErrors: '*'

@@ -1,0 +1,262 @@
+/*
+ * SPDX-License-Identifier: CC-BY-SA-4.0
+ *
+ * Cards under test, see card.h.
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <open-uicc/softsim/softsim.h>
+#include <open-uicc/softsim/storage.h>
+#include "card.h"
+
+#ifdef HAVE_PCSC
+#include <winscard.h>
+#endif
+
+struct card {
+	bool sim;
+	struct ss_context *ctx;
+	char dir[256];
+#ifdef HAVE_PCSC
+	SCARDCONTEXT pcsc;
+	SCARDHANDLE handle;
+	DWORD protocol;
+#endif
+};
+
+bool card_is_sim(const struct card *card)
+{
+	return card->sim;
+}
+
+#ifdef HAVE_PCSC
+static struct card *open_pcsc(const char *name, char *err, size_t err_len)
+{
+	struct card *card = calloc(1, sizeof(*card));
+	char readers[2048], *r, *found = NULL;
+	DWORD len = sizeof(readers);
+
+	if (!card)
+		return NULL;
+	if (SCardEstablishContext(SCARD_SCOPE_SYSTEM, NULL, NULL, &card->pcsc) != SCARD_S_SUCCESS) {
+		snprintf(err, err_len, "no PC/SC service");
+		free(card);
+		return NULL;
+	}
+	if (SCardListReaders(card->pcsc, NULL, readers, &len) == SCARD_S_SUCCESS) {
+		for (r = readers; *r && !found; r += strlen(r) + 1) {
+			if (!name || !*name || strstr(r, name))
+				found = r;
+		}
+	}
+	if (!found || SCardConnect(card->pcsc, found, SCARD_SHARE_EXCLUSIVE, SCARD_PROTOCOL_T0 | SCARD_PROTOCOL_T1,
+				   &card->handle, &card->protocol) != SCARD_S_SUCCESS) {
+		snprintf(err, err_len, "no card in reader %s", found ? found : name ? name : "(none)");
+		SCardReleaseContext(card->pcsc);
+		free(card);
+		return NULL;
+	}
+	return card;
+}
+#endif
+
+struct card *card_open(const char *spec, char *err, size_t err_len)
+{
+	struct card *card;
+
+	if (strncmp(spec, "sim:", 4) == 0) {
+		card = calloc(1, sizeof(*card));
+		if (!card)
+			return NULL;
+		card->sim = true;
+		snprintf(card->dir, sizeof(card->dir), "%s", spec + 4);
+		ss_storage_set_path(spec + 4);
+		card->ctx = ss_new_ctx();
+		if (!card->ctx) {
+			free(card);
+			snprintf(err, err_len, "no memory");
+			return NULL;
+		}
+		return card;
+	}
+	if (strncmp(spec, "pcsc", 4) == 0 && (spec[4] == 0 || spec[4] == ':')) {
+#ifdef HAVE_PCSC
+		return open_pcsc(spec[4] ? spec + 5 : NULL, err, err_len);
+#else
+		snprintf(err, err_len, "built without PC/SC");
+		return NULL;
+#endif
+	}
+	snprintf(err, err_len, "unknown card %s (sim:<dir> or pcsc[:<reader>])", spec);
+	return NULL;
+}
+
+void card_close(struct card *card)
+{
+	if (!card)
+		return;
+	if (card->sim) {
+		ss_free_ctx(card->ctx);
+	} else {
+#ifdef HAVE_PCSC
+		SCardDisconnect(card->handle, SCARD_UNPOWER_CARD);
+		SCardReleaseContext(card->pcsc);
+#endif
+	}
+	free(card);
+}
+
+int card_reset(struct card *card, uint8_t *atr, size_t *atr_len)
+{
+	if (card->sim) {
+		ss_reset(card->ctx);
+		*atr_len = ss_atr(card->ctx, atr, *atr_len);
+		return 0;
+	}
+#ifdef HAVE_PCSC
+	{
+		char name[256];
+		DWORD name_len = sizeof(name), state, proto, len = (DWORD)*atr_len;
+
+		if (SCardReconnect(card->handle, SCARD_SHARE_EXCLUSIVE, SCARD_PROTOCOL_T0 | SCARD_PROTOCOL_T1,
+				   SCARD_UNPOWER_CARD, &card->protocol) != SCARD_S_SUCCESS ||
+		    SCardStatus(card->handle, name, &name_len, &state, &proto, atr, &len) != SCARD_S_SUCCESS)
+			return -1;
+		*atr_len = len;
+		return 0;
+	}
+#else
+	return -1;
+#endif
+}
+
+/* T=1 carries the APDU as it is (ISO/IEC 7816-3 12.1) */
+static bool is_t1(const struct card *card)
+{
+#ifdef HAVE_PCSC
+	return !card->sim && card->protocol == SCARD_PROTOCOL_T1;
+#else
+	(void)card;
+	return false;
+#endif
+}
+
+const char *card_protocol(const struct card *card)
+{
+	return is_t1(card) ? "T=1" : "T=0";
+}
+
+/* One TPDU; the response (data and SW) into out, its length */
+static size_t exchange(struct card *card, const uint8_t *tpdu, size_t len, uint8_t *out, size_t out_size)
+{
+	uint8_t buf[300];
+	size_t used = len;
+
+	if (card->sim) {
+		memcpy(buf, tpdu, len);
+		return ss_transact(card->ctx, out, out_size, buf, &used);
+	}
+#ifdef HAVE_PCSC
+	{
+		DWORD rl = (DWORD)out_size;
+		const SCARD_IO_REQUEST *pci = card->protocol == SCARD_PROTOCOL_T1 ? SCARD_PCI_T1 : SCARD_PCI_T0;
+
+		if (SCardTransmit(card->handle, pci, tpdu, (DWORD)len, NULL, out, &rl) != SCARD_S_SUCCESS)
+			return 0;
+		return rl;
+	}
+#else
+	return 0;
+#endif
+}
+
+size_t card_tpdu(struct card *card, const uint8_t *tpdu, size_t len, uint8_t *out, size_t out_size)
+{
+	return exchange(card, tpdu, len, out, out_size);
+}
+
+size_t card_sim_app_apdu(struct card *card, const uint8_t *apdu, size_t len, uint8_t *out, size_t out_size)
+{
+	uint8_t buf[300 + 16];
+
+	if (!card->sim || len > sizeof(buf))
+		return 0;
+	memcpy(buf, apdu, len);
+	return ss_application_apdu_transact(card->ctx, out, out_size, buf, &len);
+}
+
+int card_sim_restart(struct card *card)
+{
+	if (!card->sim)
+		return -1;
+	ss_free_ctx(card->ctx);
+	card->ctx = ss_new_ctx();
+	if (!card->ctx)
+		return -1;
+	ss_reset(card->ctx);
+	return 0;
+}
+
+void card_sim_poll(struct card *card)
+{
+	if (card->sim)
+		ss_poll(card->ctx);
+}
+
+const char *card_sim_dir(const struct card *card)
+{
+	return card->sim ? card->dir : NULL;
+}
+
+uint16_t card_apdu(struct card *card, const uint8_t *cmd, size_t len, uint8_t *rsp, size_t *rsp_len)
+{
+	uint8_t tpdu[300], out[300];
+	size_t n, got = 0, tlen;
+	uint16_t sw;
+	int rounds;
+
+	*rsp_len = 0;
+	if (len < 4 || len > 4 + 1 + 255 + 1)
+		return 0;
+	/* T=0: case 1 gets P3 = 0; case 4 is sent without Le, its data
+	 * comes with GET RESPONSE */
+	memcpy(tpdu, cmd, len);
+	tlen = len;
+	if (!is_t1(card)) {
+		if (len == 4)
+			tpdu[tlen++] = 0x00;
+		else if (len > 5 && len == 6u + cmd[4])
+			tlen = len - 1;
+	}
+
+	for (rounds = 0; rounds < 16; rounds++) {
+		n = exchange(card, tpdu, tlen, out, sizeof(out));
+		if (n < 2)
+			return 0;
+		sw = (uint16_t)(out[n - 2] << 8 | out[n - 1]);
+		if (n > 2 && got + n - 2 <= 256) {
+			memcpy(rsp + got, out, n - 2);
+			got += n - 2;
+		}
+		if ((sw >> 8) == 0x61) {
+			/* GET RESPONSE on the channel of the command */
+			tpdu[0] = (uint8_t)((cmd[0] & 0x40) ? (0x40 | (cmd[0] & 0x0F)) : (cmd[0] & 0x03));
+			tpdu[1] = 0xC0;
+			tpdu[2] = 0x00;
+			tpdu[3] = 0x00;
+			tpdu[4] = (uint8_t)sw;
+			tlen = 5;
+			continue;
+		}
+		if ((sw >> 8) == 0x6C && tlen == 5) {
+			/* the same command with the right Le */
+			tpdu[4] = (uint8_t)sw;
+			continue;
+		}
+		break;
+	}
+	*rsp_len = got;
+	return sw;
+}

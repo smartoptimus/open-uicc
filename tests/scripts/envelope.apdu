@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+#
+# SMS-PP DOWNLOAD (3GPP TS 31.111 7.1.1) carrying OTA command packets
+# (ETSI TS 102 225, 3GPP TS 31.115): what is refused on the header or the
+# SM itself, before any command runs, and command packets split over a
+# concatenated SM (TS 23.040 9.2.3.24.1, TS 31.115 4.2).
+needs ota
+needs sim
+
+> 8010 0000 14 FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+< 9000
+# 3DES (KIc or KID '35': DES family, 2-key 3DES) is not offered: '6200'
+ota-hdr 16 19 35 32 00A4000C023F00
+< 6200
+ota-hdr 16 19 32 35 00A4000C023F00
+< 6200
+# a header that ends inside the counter: refused for the MSL first, with
+# the MSL relaxed for the length
+smspp 7000 000A0D 0000 0000 B00011 0000
+< 6200
+patch 3f00/a004 6 00
+restart
+> 8010 0000 14 FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+< 9000
+smspp 7000 000A0D 0000 0000 B00011 0000
+< 6700
+# a template 'D1' of padding only
+> 80C2 0000 05 D103 FFFFFF
+< 6A80
+# an empty user data header: no command packet
+smspp = 00
+< 6F00
+
+# no security, PoR required ('0001'): SELECT MF in one SM
+smspp 7000 00150D 0001 0000 B00011 0000000001 00 00A4000C023F00
+< 027100000E0AB00011 0000000001 00 00 01 9000 9000
+# split in two: part 1 must carry the CPI, in either order of the IEs
+smspp 0003010201 00150D 0001 0000 B00011 0000000002 00
+< 6A80
+smspp 00030302017000 00150D 0001 0000 B00011 0000000003 00
+< 9000
+smspp 0003030202 00A4000C023F00
+< 027100000E0AB00011 0000000003 00 00 01 9000 9000
+smspp 70000003020201 00150D 0001 0000 B00011 0000000004 00
+< 9000
+smspp 0003020202 00A4000C023F00
+< 027100000E0AB00011 0000000004 00 00 01 9000 9000
+
+# PoR by SMS-SUBMIT ('0021'): SEND SHORT MESSAGE to the originator
+smspp 7000 00150D 0021 0000 B00011 0000000005 00 00A4000C023F00
+< * 91xx
+> 8012 0000 00
+< D0* 8103011300 82028183 * 9000
+> 8014 0000 0C 8103011300 82028281 830100
+< 9000

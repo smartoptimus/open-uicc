@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+#
+# SUSPEND UICC and RESUME UICC (ETSI TS 102 221 11.1.22): parameters,
+# the token, which commands are allowed while suspended, and that a token
+# works once. Without a reset in between: the host kept its RAM.
+needs suspend
+
+# wrong lengths, P2, time unit
+> 8076 0000 00
+< 6700
+> 8076 0000 03 000100
+< 6700
+> 8076 0000 05 000100FF00
+< 6700
+> 8076 0001 04 000100FF
+< 6B00
+> 8076 0000 04 050100FF
+< 6A80
+# RESUME with nothing suspended, and with a token of the wrong length
+> 8076 0100 08 0011223344556677
+< 6985
+> 8076 0100 07 00112233445566
+< 6700
+> 8076 0100 09 001122334455667788
+< 6700
+
+# suspended for at most 255 minutes: duration and an 8 byte token
+> 8076 0000 04 000100FF
+
+< * 9000
+save first 2 8
+# a second SUSPEND replaces it, with another token
+> 8076 0000 04 000100FF
+< 00FF* 9000
+save token 2 8
+# the old token: refused ('6982'), and the suspension is gone
+> 8076 0100 08 $first
+< 6982
+> 8076 0100 08 $token
+< 6985
+
+# a wrong token ends it too: no second try
+> 8076 0000 04 000100FF
+< * 9000
+save token 2 8
+> 8076 0100 08 FFFFFFFFFFFFFFFF
+< 6982
+> 8076 0100 08 $token
+< 6985
+
+# until RESUME only SELECT by FID or path, READ BINARY, READ RECORD,
+# TERMINAL CAPABILITY and GET RESPONSE keep the stored state (11.1.22.3.2)
+> 8076 0000 04 000100FF
+< * 9000
+save token 2 8
+> 00A4 0004 02 2FE2 00
+< * 9000
+> 00B0 0000 0A
+< #10 9000
+> 00A4 0004 02 2F00 00
+< * 9000
+> 00B2 0104 26
+< #38 9000
+> 80AA 0000 05 A903 830107
+< 9000
+> 8076 0100 08 $token
+< 9000
+> 8076 0100 08 $token
+< 6985
+
+# any other command ends it: STATUS, SELECT by DF name
+> 8076 0000 04 000100FF
+< * 9000
+save token 2 8
+> 80F2 0000 00
+< * 9000
+> 8076 0100 08 $token
+< 6985
+> 8076 0000 04 000100FF
+< * 9000
+save token 2 8
+> 00A4 0404 07 A0000000871002 00
+< * 9000
+> 8076 0100 08 $token
+< 6985

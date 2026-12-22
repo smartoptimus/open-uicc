@@ -1,0 +1,247 @@
+/*
+ * SPDX-License-Identifier: CC-BY-SA-4.0
+ *
+ * Known answer tests of the crypto library:
+ *
+ * - AES-128/192/256 encryption and decryption: NIST FIPS 197 Appendix C,
+ * - ECB and CBC: NIST SP 800-38A F.1.1, F.2.1,
+ * - AES-CMAC: RFC 4493 4 (also split over two buffers),
+ * - MILENAGE: 3GPP TS 35.208 4.3 test sets 1, 3, 4, 5 and 6 (OPc, f1, f1*,
+ *   f2, f3, f4, f5, f5*), and the GSM conversion of TS 33.102 6.8.1.2,
+ * - the constant time comparison.
+ */
+
+#undef NDEBUG
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <open-uicc/softsim/utils.h>
+#include "crypto/ss_aes.h"
+#include "milenage/ss_milenage.h"
+
+#define h2b(out, hex) ss_binary_from_hexstr(out, sizeof(out), hex)
+
+static void test_aes(void)
+{
+	static const char *ct[3] = {
+		"69c4e0d86a7b0430d8cdb78070b4c55a",
+		"dda97ca4864cdfe06eaf70a0ec0d7191",
+		"8ea2b7ca516745bfeafc49904b496089",
+	};
+	struct ss_aes_ctx ctx;
+	uint8_t key[32], pt[16], out[16], exp[16], iv[16], buf[64];
+	unsigned int i;
+
+	for (i = 0; i < 32; i++)
+		key[i] = i;
+	h2b(pt, "00112233445566778899aabbccddeeff");
+	for (i = 0; i < 3; i++) {
+		assert(ss_aes_setkey(&ctx, key, 16 + 8 * i) == 0);
+		ss_aes_encrypt_block(&ctx, pt, out);
+		h2b(exp, ct[i]);
+		assert(memcmp(out, exp, 16) == 0);
+		ss_aes_decrypt_block(&ctx, out, out);
+		assert(memcmp(out, pt, 16) == 0);
+		printf("FIPS 197 AES-%u: ok\n", 128 + 64 * i);
+	}
+	assert(ss_aes_setkey(&ctx, key, 20) != 0);
+
+	/* SP 800-38A: ECB-AES128 and CBC-AES128, four blocks */
+	h2b(key, "2b7e151628aed2a6abf7158809cf4f3c");
+	h2b(buf, "6bc1bee22e409f96e93d7e117393172a"
+		 "ae2d8a571e03ac9c9eb76fac45af8e51"
+		 "30c81c46a35ce411e5fbc1191a0a52ef"
+		 "f69f2445df4f9b17ad2b417be66c3710");
+	ss_aes_setkey(&ctx, key, 16);
+	ss_aes_encrypt_block(&ctx, buf, out);
+	h2b(exp, "3ad77bb40d7a3660a89ecaf32466ef97");
+	assert(memcmp(out, exp, 16) == 0);
+	for (i = 0; i < 16; i++)
+		iv[i] = i;
+	ss_aes_cbc_encrypt(&ctx, iv, buf, 64);
+	{
+		uint8_t exp64[64];
+
+		h2b(exp64, "7649abac8119b246cee98e9b12e9197d"
+			   "5086cb9b507219ee95db113a917678b2"
+			   "73bed6b8e3c1743b7116e69e22229516"
+			   "3ff1caa1681fac09120eca307586e1a7");
+		assert(memcmp(buf, exp64, 64) == 0);
+		ss_aes_cbc_decrypt(&ctx, iv, buf, 64);
+		assert(buf[0] == 0x6b && buf[63] == 0x10);
+	}
+	ss_aes_clear(&ctx);
+	printf("SP 800-38A ECB, CBC: ok\n");
+}
+
+static void test_cmac(void)
+{
+	static const char *macs[] = {
+		"bb1d6929e95937287fa37d129b756746",
+		"070a16b46b4d4144f79bdd9dd04a287c",
+		"dfa66747de9ae63030ca32611497c827",
+		"51f0bebf7e3b9d92fc49741779363cfe",
+	};
+	static const size_t lens[] = { 0, 16, 40, 64 };
+	uint8_t key[16], msg[64], mac[16], exp[16];
+	unsigned int i;
+
+	h2b(key, "2b7e151628aed2a6abf7158809cf4f3c");
+	h2b(msg, "6bc1bee22e409f96e93d7e117393172a"
+		 "ae2d8a571e03ac9c9eb76fac45af8e51"
+		 "30c81c46a35ce411e5fbc1191a0a52ef"
+		 "f69f2445df4f9b17ad2b417be66c3710");
+	for (i = 0; i < 4; i++) {
+		h2b(exp, macs[i]);
+		ss_aes_cmac(mac, key, 16, msg, lens[i], NULL, 0);
+		assert(memcmp(mac, exp, 16) == 0);
+		ss_aes_cmac(mac, key, 16, msg, lens[i] / 2, msg + lens[i] / 2, lens[i] - lens[i] / 2);
+		assert(memcmp(mac, exp, 16) == 0);
+	}
+	printf("RFC 4493 AES-CMAC: ok\n");
+}
+
+struct milenage_set {
+	const char *k, *rand, *sqn, *amf, *op, *opc, *f1, *f1s, *f2, *f5, *f3, *f4, *f5s;
+};
+
+/* 3GPP TS 35.208 4.3 */
+static const struct milenage_set sets[] = {
+	{ "465b5ce8b199b49faa5f0a2ee238a6bc", "23553cbe9637a89d218ae64dae47bf35", "ff9bb4d0b607", "b9b9",
+	  "cdc202d5123e20f62b6d676ac72cb318", "cd63cb71954a9f4e48a5994e37a02baf", "4a9ffac354dfafb3",
+	  "01cfaf9ec4e871e9", "a54211d5e3ba50bf", "aa689c648370", "b40ba9a3c58b2a05bbf0d987b21bf8cb",
+	  "f769bcd751044604127672711c6d3441", "451e8beca43b" },
+	{ "fec86ba6eb707ed08905757b1bb44b8f", "9f7c8d021accf4db213ccff0c7f71a6a", "9d0277595ffc", "725c",
+	  "dbc59adcb6f9a0ef735477b7fadf8374", "1006020f0a478bf6b699f15c062e42b3", "9cabc3e99baf7281",
+	  "95814ba2b3044324", "8011c48c0c214ed2", "33484dc2136b", "5dbdbb2954e8f3cde665b046179a5098",
+	  "59a92d3b476a0443487055cf88b2307b", "deacdd848cc6" },
+	{ "9e5944aea94b81165c82fbf9f32db751", "ce83dbc54ac0274a157c17f80d017bd6", "0b604a81eca8", "9e09",
+	  "223014c5806694c007ca1eeef57f004f", "a64a507ae1a2a98bb88eb4210135dc87", "74a58220cba84c49",
+	  "ac2cc74a96871837", "f365cd683cd92e96", "f0b9c08ad02e", "e203edb3971574f5a94b0d61b816345d",
+	  "0c4524adeac041c4dd830d20854fc46b", "6085a86c6f63" },
+	{ "4ab1deb05ca6ceb051fc98e77d026a84", "74b0cd6031a1c8339b2b6ce2b8c4a186", "e880a1b580b6", "9f07",
+	  "2d16c5cd1fdf6b22383584e3bef2a8d8", "dcf07cbd51855290b92a07a9891e523e", "49e785dd12626ef2",
+	  "9e85790336bb3fa2", "5860fc1bce351e7e", "31e11a609118", "7657766b373d1c2138f307e3de9242f9",
+	  "1c42e960d89b8fa99f2744e0708ccb53", "fe2555e54aa9" },
+	{ "6c38a116ac280c454f59332ee35c8c4f", "ee6466bc96202c5a557abbeff8babf63", "414b98222181", "4464",
+	  "1ba00a1a7c6700ac8c3ff3e96ad08725", "3803ef5363b947c6aaa225e58fae3934", "078adfb488241a57",
+	  "80246b8d0186bcf1", "16c8233f05a0ac28", "45b0f69ab06c", "3f8c7587fe8e4b233af676aede30ba3b",
+	  "a7466cc1e6b2a1337d49d3b66e95d7b4", "1f53cd2b1113" },
+};
+
+#define CHECK(hex, buf)                                         \
+	do {                                                    \
+		uint8_t e_[16];                                 \
+		size_t n_ = ss_binary_from_hexstr(e_, 16, hex); \
+		assert(memcmp(buf, e_, n_) == 0);               \
+	} while (0)
+
+static void test_milenage(void)
+{
+	static const unsigned int numbers[] = { 1, 3, 4, 5, 6 };
+	uint8_t k[16], rand[16], sqn[6], amf[2], op[16], opc[16];
+	uint8_t mac_a[8], mac_s[8], res[8], ck[16], ik[16], ak[6], ak_s[6], sres[4], kc[8];
+	unsigned int i, j;
+
+	for (i = 0; i < sizeof(sets) / sizeof(sets[0]); i++) {
+		const struct milenage_set *t = &sets[i];
+
+		h2b(k, t->k);
+		h2b(rand, t->rand);
+		h2b(sqn, t->sqn);
+		h2b(amf, t->amf);
+		h2b(op, t->op);
+		assert(ss_milenage_opc(opc, k, op) == 0);
+		CHECK(t->opc, opc);
+		ss_milenage_f1(opc, k, rand, sqn, amf, mac_a, mac_s);
+		CHECK(t->f1, mac_a);
+		CHECK(t->f1s, mac_s);
+		ss_milenage_f2345(opc, k, rand, res, ck, ik, ak, ak_s);
+		CHECK(t->f2, res);
+		CHECK(t->f3, ck);
+		CHECK(t->f4, ik);
+		CHECK(t->f5, ak);
+		CHECK(t->f5s, ak_s);
+		/* GSM: SRES = c2(RES), Kc = c3(CK, IK) */
+		ss_milenage_gsm(opc, k, rand, sres, kc);
+		for (j = 0; j < 4; j++)
+			assert(sres[j] == (res[j] ^ res[j + 4]));
+		for (j = 0; j < 8; j++)
+			assert(kc[j] == (ck[j] ^ ck[j + 8] ^ ik[j] ^ ik[j + 8]));
+		printf("TS 35.208 test set %u: ok\n", numbers[i]);
+	}
+}
+
+/* USIM side: AUTN of test set 1, success, replay (AUTS) and wrong MAC */
+static void test_usim_check(void)
+{
+	const struct milenage_set *t = &sets[0];
+	struct ss_milenage_key key;
+	struct ss_milenage_seq seq;
+	struct ss_milenage_result res;
+	uint8_t rand[16], sqn[6], amf[2], ak[6], mac[8], autn[16], ak_s[6], mac_s[8], sqn_ms[6];
+	static const uint8_t amf0[2] = { 0, 0 };
+	unsigned int i;
+	uint64_t s = 0, seq_rx;
+
+	memset(&key, 0, sizeof(key));
+	memset(&seq, 0, sizeof(seq));
+	seq.delta = 1ULL << 28;
+	h2b(key.k, t->k);
+	h2b(key.opc, t->op);
+	key.opc_is_op = 1;
+	h2b(rand, t->rand);
+	/* SQN close to the stored state so that it passes C.2.1 */
+	h2b(sqn, "000000000065");
+	for (i = 0; i < 6; i++)
+		s = (s << 8) | sqn[i];
+	seq_rx = s >> SS_MILENAGE_IND_LEN;
+	h2b(amf, t->amf);
+	{
+		uint8_t opc[16];
+
+		h2b(opc, t->opc);
+		ss_milenage_f2345(opc, key.k, rand, NULL, NULL, NULL, ak, ak_s);
+		ss_milenage_f1(opc, key.k, rand, sqn, amf, mac, NULL);
+		for (i = 0; i < 6; i++)
+			autn[i] = sqn[i] ^ ak[i];
+		memcpy(autn + 6, amf, 2);
+		memcpy(autn + 8, mac, 8);
+
+		assert(ss_milenage_usim_check(&key, &seq, &res, rand, autn) == SS_MILENAGE_OK);
+		assert(seq.dirty_ind == (int)(s & 0x1f) && seq.seq[s & 0x1f] == seq_rx);
+		CHECK(t->f2, res.res);
+
+		/* the same AUTN again: synchronisation failure with AUTS */
+		assert(ss_milenage_usim_check(&key, &seq, &res, rand, autn) == SS_MILENAGE_SYNC_FAILURE);
+		assert(seq.dirty_ind == -1);
+		for (i = 0; i < 6; i++)
+			sqn_ms[i] = res.auts[i] ^ ak_s[i];
+		assert(memcmp(sqn_ms, sqn, 6) == 0);
+		ss_milenage_f1(opc, key.k, rand, sqn_ms, amf0, NULL, mac_s);
+		assert(memcmp(res.auts + 6, mac_s, 8) == 0);
+
+		/* a wrong MAC */
+		autn[15] ^= 0x01;
+		assert(ss_milenage_usim_check(&key, &seq, &res, rand, autn) == SS_MILENAGE_MAC_FAILURE);
+	}
+	printf("USIM check (TS 33.102 Annex C): ok\n");
+}
+
+int main(void)
+{
+	uint8_t a[4] = { 1, 2, 3, 4 }, b[4] = { 1, 2, 3, 4 };
+
+	setvbuf(stdout, NULL, _IONBF, 0);
+	test_aes();
+	test_cmac();
+	test_milenage();
+	test_usim_check();
+	assert(ss_ct_memcmp(a, b, 4) == 0);
+	b[3] = 5;
+	assert(ss_ct_memcmp(a, b, 4) == 1);
+	assert(ss_ct_memcmp(a, b, 0) == 0);
+	printf("constant time comparison: ok\n");
+	return 0;
+}

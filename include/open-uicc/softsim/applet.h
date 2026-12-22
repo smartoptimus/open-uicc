@@ -1,0 +1,112 @@
+/*
+ * SPDX-License-Identifier: CC-BY-SA-4.0
+ */
+
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/*! \file applet.h
+ *  Card applications ("applets") next to the file system.
+ *
+ *  An applet is an instance of an executable module that is part of an
+ *  executable load file (GlobalPlatform Card Specification v2.3, chapter 5).
+ *  The integrator registers native modules written in C with
+ *  ss_applet_register_module(). The Issuer Security Domain installs
+ *  instances of them with INSTALL [for install] (over SCP03), lists them with
+ *  GET STATUS and deletes them with DELETE. The registry of instances is kept
+ *  in the file system and survives a reset.
+ *
+ *  A virtual machine for Java Card or another byte code (not part of this
+ *  library) plugs in through the same interface: it registers a load file
+ *  handler with ss_applet_register_loader() to receive INSTALL [for load]
+ *  and LOAD, and registers one module for each executable module of a load
+ *  file it has linked. Its process() callback then runs the byte code.
+ *
+ *  A selected applet receives all commands of its logical channel, except
+ *  SELECT, MANAGE CHANNEL and GET RESPONSE, and the commands of the whole
+ *  card with CLA '80': TERMINAL PROFILE ('10'), FETCH ('12'), TERMINAL
+ *  RESPONSE ('14'), ENVELOPE ('C2'), SUSPEND UICC ('76') and TERMINAL
+ *  CAPABILITY ('AA'). These stay with the card. */
+
+#define SS_APPLET_AID_MAX 16
+
+/*! A command for an applet. */
+struct ss_applet_cmd {
+	/*! command header; the logical channel and secure messaging bits of
+	 *  CLA are as received */
+	uint8_t cla;
+	uint8_t ins;
+	uint8_t p1;
+	uint8_t p2;
+	/*! logical channel number */
+	uint8_t channel;
+	/*! command data field (Nc bytes) */
+	const uint8_t *data;
+	size_t lc;
+	/*! expected response length (Ne), 0 if absent or not known */
+	size_t le;
+	/*! response data field, at most rsp_max bytes */
+	uint8_t *rsp;
+	size_t rsp_max;
+	size_t rsp_len;
+};
+
+/*! Callbacks of an executable module. All of them are optional except
+ *  process(). The ones that return a status word return 0x9000 on success. */
+struct ss_applet_ops {
+	/*! A new instance with the given AID is being installed, with the
+	 *  application specific parameters (contents of tag 'C9') of INSTALL. */
+	uint16_t (*install)(const uint8_t *aid, size_t aid_len, const uint8_t *params, size_t params_len);
+	/*! The instance is selected on a logical channel. *priv is NULL on entry
+	 *  and is handed to the other callbacks of this selection. The response
+	 *  to SELECT (e.g. an FCI) goes to rsp, at most *rsp_len bytes; *rsp_len
+	 *  is set to the length used. */
+	uint16_t (*select)(void **priv, const uint8_t *aid, size_t aid_len, uint8_t *rsp, size_t *rsp_len);
+	/*! The selection ends (other SELECT, channel closed, reset). */
+	void (*deselect)(void *priv);
+	/*! Process a command; returns the status word. */
+	uint16_t (*process)(void *priv, struct ss_applet_cmd *cmd);
+	/*! The instance is deleted. */
+	void (*uninstall)(const uint8_t *aid, size_t aid_len);
+};
+
+/*! An executable module. */
+struct ss_applet_module {
+	const char *name;
+	/*! AID of the executable load file the module belongs to */
+	uint8_t elf_aid[SS_APPLET_AID_MAX];
+	uint8_t elf_aid_len;
+	/*! AID of the executable module */
+	uint8_t module_aid[SS_APPLET_AID_MAX];
+	uint8_t module_aid_len;
+	const struct ss_applet_ops *ops;
+	/*! The module processes commands with secure messaging (CLA b3/b4 or
+	 *  b6) itself. Commands with secure messaging for other modules are
+	 *  rejected with '6882'. */
+	bool secure_messaging;
+	/*! The module belongs to a load file that was loaded with LOAD (as
+	 *  opposed to one built into the firmware); DELETE of its load file is
+	 *  passed to the loader. */
+	bool loaded;
+};
+
+/*! Handler of executable load files for INSTALL [for load] and LOAD
+ *  (GlobalPlatform Card Specification v2.3, 11.5.2.3.1, 11.6). Each
+ *  callback returns a status word. */
+struct ss_applet_loader {
+	/*! INSTALL [for load]: a load file with the given AID follows. */
+	uint16_t (*load_begin)(const uint8_t *elf_aid, size_t elf_aid_len, const uint8_t *params, size_t params_len);
+	/*! LOAD: one block of the load file data block. With last set, the
+	 *  loader links the load file and registers its modules. */
+	uint16_t (*load_block)(uint8_t block_nr, bool last, const uint8_t *data, size_t len);
+	/*! DELETE of a loaded load file (its instances are already deleted).
+	 *  The loader unregisters its modules. */
+	uint16_t (*delete_elf)(const uint8_t *elf_aid, size_t elf_aid_len);
+};
+
+int ss_applet_register_module(const struct ss_applet_module *module);
+void ss_applet_unregister_module(const struct ss_applet_module *module);
+void ss_applet_register_loader(const struct ss_applet_loader *loader);

@@ -1,0 +1,12 @@
+FIPS 197 AES-128: ok
+FIPS 197 AES-192: ok
+FIPS 197 AES-256: ok
+SP 800-38A ECB, CBC: ok
+RFC 4493 AES-CMAC: ok
+TS 35.208 test set 1: ok
+TS 35.208 test set 3: ok
+TS 35.208 test set 4: ok
+TS 35.208 test set 5: ok
+TS 35.208 test set 6: ok
+USIM check (TS 33.102 Annex C): ok
+constant time comparison: ok

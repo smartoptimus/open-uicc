@@ -1,0 +1,126 @@
+/*
+ * SPDX-License-Identifier: CC-BY-SA-4.0
+ */
+
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <open-uicc/softsim/applet.h>
+
+struct ss_apdu;
+struct ss_lchan;
+struct ss_context;
+
+#define SS_APPLET_MODULES_MAX 8
+
+/* Proprietary EFs under the MF */
+#define SS_GP_CARD_FID 0xA006 /* card life cycle state */
+#define SS_GP_REGISTRY_FID 0xA007 /* installed applications */
+#define SS_GP_KEYS_FID 0xA008 /* SCP03 key sets */
+
+/* Application life cycle coding (GlobalPlatform Card Specification v2.3
+ * table 11-5) */
+#define SS_GP_APP_INSTALLED 0x03
+#define SS_GP_APP_SELECTABLE 0x07
+#define SS_GP_APP_LOCKED 0x80
+
+/* Card life cycle coding (table 11-3) */
+#define SS_GP_CARD_OP_READY 0x01
+#define SS_GP_CARD_INITIALIZED 0x07
+#define SS_GP_CARD_SECURED 0x0F
+#define SS_GP_CARD_LOCKED 0x7F
+#define SS_GP_CARD_TERMINATED 0xFF
+
+/* Executable load file life cycle (table 11-4) */
+#define SS_GP_ELF_LOADED 0x01
+
+/*! Record of the registry EF (SS_GP_REGISTRY_FID): an installed
+ *  application. A record with aid_len 0 or 0xFF is free. */
+struct ss_applet_instance {
+	uint8_t aid_len;
+	uint8_t aid[SS_APPLET_AID_MAX];
+	uint8_t module_aid_len;
+	uint8_t module_aid[SS_APPLET_AID_MAX];
+	uint8_t lifecycle;
+	uint8_t privileges[3];
+	uint8_t rfu[2];
+} __attribute__((packed));
+
+#define SS_APPLET_INSTANCE_REC_LEN 40
+
+/*! The application selected on a logical channel */
+struct ss_applet_session {
+	/* the Issuer Security Domain (built in) or a module instance */
+	bool is_isd;
+	const struct ss_applet_module *module;
+	uint8_t aid[SS_APPLET_AID_MAX];
+	uint8_t aid_len;
+	void *priv;
+	struct ss_context *ctx;
+	struct ss_lchan *lchan;
+};
+
+extern const uint8_t ss_gp_isd_aid[8];
+
+#ifndef CONFIG_DISABLE_GP
+/* whether an SCP03 session is open on a logical channel (gp_isd.c) */
+bool ss_gp_secure_channel_open(struct ss_context *ctx);
+
+/* selection and dispatch */
+int ss_applet_select(struct ss_apdu *apdu);
+void ss_applet_deselect(struct ss_lchan *lchan);
+bool ss_applet_routes(const struct ss_apdu *apdu);
+bool ss_applet_accepts_sm(const struct ss_lchan *lchan);
+int ss_applet_dispatch(struct ss_apdu *apdu);
+#else
+/* Compiled out: no application is ever selected */
+static inline bool ss_gp_secure_channel_open(struct ss_context *ctx)
+{
+	(void)ctx;
+	return false;
+}
+static inline int ss_applet_select(struct ss_apdu *apdu)
+{
+	(void)apdu;
+	return -1;
+}
+static inline void ss_applet_deselect(struct ss_lchan *lchan)
+{
+	(void)lchan;
+}
+static inline bool ss_applet_routes(const struct ss_apdu *apdu)
+{
+	(void)apdu;
+	return false;
+}
+static inline bool ss_applet_accepts_sm(const struct ss_lchan *lchan)
+{
+	(void)lchan;
+	return false;
+}
+static inline int ss_applet_dispatch(struct ss_apdu *apdu)
+{
+	(void)apdu;
+	return -1;
+}
+#endif
+
+/* registry of modules and instances, for the security domain */
+const struct ss_applet_module *ss_applet_module_get(unsigned int idx);
+const struct ss_applet_module *ss_applet_module_find(const uint8_t *elf_aid, size_t elf_aid_len,
+						     const uint8_t *module_aid, size_t module_aid_len);
+const struct ss_applet_loader *ss_applet_loader_get(void);
+int ss_applet_registry_count(void);
+int ss_applet_registry_read(unsigned int idx, struct ss_applet_instance *inst);
+int ss_applet_registry_write(unsigned int idx, const struct ss_applet_instance *inst);
+int ss_applet_registry_find(const uint8_t *aid, size_t aid_len, struct ss_applet_instance *inst);
+bool ss_applet_is_selected(struct ss_context *ctx, const uint8_t *aid, size_t aid_len);
+bool ss_applet_instance_selectable(const struct ss_applet_instance *inst);
+
+/* Issuer Security Domain (gp_isd.c) */
+uint8_t ss_gp_card_lifecycle(void);
+uint16_t ss_gp_isd_select(struct ss_applet_session *s, uint8_t *rsp, size_t *rsp_len);
+void ss_gp_isd_deselect(struct ss_applet_session *s);
+uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cmd);

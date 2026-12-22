@@ -1,0 +1,98 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+#
+# Build and test in the configurations that change what is compiled, check
+# the formatting, the profile and the ROM arrays, replay the fuzz corpus.
+name: ci
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+        config:
+          - ""
+          - "-DCONFIG_USE_UTILS=y"
+          - "-DCONFIG_DISABLE_SMS=y"
+          - "-DCONFIG_DISABLE_SMS=y -DCONFIG_DISABLE_GP=y"
+          - "-DCONFIG_DISABLE_SUSPEND=y"
+          - "-DCONFIG_EXTERNAL_KEY_LOAD=y"
+          - "-DCONFIG_SS_LCHAN_MAX=1"
+          - "-DCONFIG_SS_LCHAN_MAX=20"
+          - "-DCMAKE_BUILD_TYPE=Release"
+    steps:
+      - uses: actions/checkout@v4
+      - name: tools
+        run: sudo apt-get update && sudo apt-get install -y cmake clang libpcsclite-dev pcscd vsmartcard-vpcd
+      - name: build
+        env:
+          CC: ${{ matrix.cc }}
+        run: |
+          cmake -S . -B build -DBUILD_TESTING=y -DCONFIG_USE_SYSTEM_HEAP=y -DCONFIG_ENABLE_SANITIZE=y ${{ matrix.config }}
+          cmake --build build -j
+      - name: test
+        run: cd build && ctest --output-on-failure -j2
+
+  embedded:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        config:
+          - "-DCONFIG_NO_DEFAULT_IMPL=y -DCONFIG_COMPACT_STORAGE=y -DCONFIG_EXTERNAL_CRYPTO_IMPL=y"
+          - "-DCONFIG_NO_DEFAULT_IMPL=y -DCONFIG_USE_UTILS=y -DCONFIG_USE_LOGS=y"
+    steps:
+      - uses: actions/checkout@v4
+      - name: library only, -Os, warnings are errors
+        run: |
+          cmake -S . -B build -DCONFIG_BUILD_LIB_ONLY=y ${{ matrix.config }} "-DCMAKE_C_FLAGS=-Os -Wextra -Werror"
+          cmake --build build -j
+
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: tools
+        run: sudo apt-get update && sudo apt-get install -y clang-format-18
+      - name: formatting
+        run: |
+          find src tests utils include \( -name '*.c' -o -name '*.h' \) ! -path 'utils/files-c-array/ss_static_files_*.c' \
+            | xargs clang-format-18 --dry-run -Werror
+      - name: profile tree
+        run: python3 utils/tree.py check
+      - name: ROM arrays made from files/
+        run: |
+          for m in bin hex; do
+            python3 utils/tree.py c-array --mode $m --out /tmp/ss_static_files_$m.c
+            cmp /tmp/ss_static_files_$m.c utils/files-c-array/ss_static_files_$m.c
+          done
+
+  fuzz-corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: tools
+        run: sudo apt-get update && sudo apt-get install -y cmake clang
+      - name: build the fuzz targets, replay the seeds
+        env:
+          CC: clang
+        run: |
+          cmake -S . -B build -DBUILD_TESTING=y -DCONFIG_BUILD_FUZZERS=y -DCONFIG_USE_UTILS=y -DCONFIG_USE_SYSTEM_HEAP=y
+          cmake --build build -j
+          cd build && ctest --output-on-failure -R '_corpus$'

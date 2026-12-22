@@ -1,0 +1,107 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+
+# Tests: unit tests (one program each, checked against a transcript), the
+# card tests (tests/card, also for physical cards), the APDU scripts and the
+# fuzz targets.
+
+enable_testing()
+
+# ss_add_test(<name> [FILES] [STDERR] [NO_OK] [SECRET_LOCKED] [LIBS <lib>...]
+#             [SOURCES <file>...])
+#
+# Builds <name>.c (and SOURCES) and runs it in its own directory <name>.run,
+# with a fresh copy of files/ there if FILES is given. What it prints (with
+# STDERR also its error output) must be <name>.ok, unless NO_OK; the checks
+# in the program are assert()s, which stay on (-UNDEBUG). SECRET_LOCKED adds
+# <name>_locked, built with SS_TEST_SECRET_READ_NEVER: the program then makes
+# the secret files unreadable first (secret_lock.h) and must print the same.
+function(ss_add_test name)
+	cmake_parse_arguments(ARG "FILES;STDERR;NO_OK;SECRET_LOCKED" "" "LIBS;SOURCES" ${ARGN})
+	ss_test_program(${name} ${name} ${ARGN})
+	if(ARG_SECRET_LOCKED)
+		ss_test_program(${name}_locked ${name} ${ARGN})
+		target_compile_definitions(${name}_locked PRIVATE SS_TEST_SECRET_READ_NEVER)
+		target_include_directories(${name}_locked PRIVATE ${PROJECT_SOURCE_DIR}/src/softsim)
+	endif()
+endfunction()
+
+# One program <target> from <source>.c, compared with <source>.ok
+function(ss_test_program target source)
+	cmake_parse_arguments(ARG "FILES;STDERR;NO_OK;SECRET_LOCKED" "" "LIBS;SOURCES" ${ARGN})
+	add_executable(${target} ${source}.c ${ARG_SOURCES})
+	target_include_directories(${target} PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/include)
+	target_link_libraries(${target} PRIVATE ${ARG_LIBS})
+	target_compile_options(${target} PRIVATE -UNDEBUG)
+	set(run "rm -rf ${target}.run && mkdir ${target}.run && cd ${target}.run")
+	if(ARG_FILES)
+		string(APPEND run " && cp -R '${PROJECT_SOURCE_DIR}/files' .")
+	endif()
+	string(APPEND run " && '$<TARGET_FILE:${target}>' > ${target}.out")
+	if(ARG_STDERR)
+		string(APPEND run " 2>&1")
+	endif()
+	string(APPEND run " || { cat ${target}.out; exit 1; }")
+	if(NOT ARG_NO_OK)
+		string(APPEND run " && diff -u --strip-trailing-cr '${CMAKE_CURRENT_SOURCE_DIR}/${source}.ok' ${target}.out")
+	endif()
+	add_test(NAME ${target} COMMAND sh -c "${run}")
+endfunction()
+
+# Codecs and layers below the commands
+foreach(dir base core crypto ct ecies tuak fs_unit storage_rw storage_faults cat_core refresh_soak)
+	add_subdirectory(${dir})
+endforeach()
+
+# Commands and applications
+foreach(dir admin applet auth_tuak auth_ust btlv_file cyclic dispatch get_identity isim lchan lifecycle
+	    pin_tearing scp03 secret_access secret_scrub security suspend_state term_cap)
+	add_subdirectory(${dir})
+endforeach()
+
+# SMS and OTA, or the build without them
+if(NOT CONFIG_DISABLE_SMS)
+	foreach(dir ota_crypto ota_security ota_spi sms_codec)
+		add_subdirectory(${dir})
+	endforeach()
+else()
+	add_subdirectory(sms_off)
+endif()
+
+# Personalization (utils)
+add_subdirectory(profile)
+
+# The card tests and the APDU scripts
+add_subdirectory(card)
+add_subdirectory(scripts)
+
+# The test profile: files/ is what profile/perso.apdu makes of the blank
+# card, in the process and (with pcscd and vpcd) over PC/SC
+if(TARGET uicc-test)
+	set(perso "rm -rf perso.out && sh '${PROJECT_SOURCE_DIR}/profile/build.sh' '${PROJECT_BINARY_DIR}' perso.out")
+	string(APPEND perso " > perso.log && diff -r perso.out '${PROJECT_SOURCE_DIR}/files'")
+	add_test(NAME profile_perso COMMAND sh -c "${perso}")
+	if(SS_HAVE_PCSC AND TARGET softsim)
+		set(perso "rm -rf perso_pcsc.out && sh '${PROJECT_SOURCE_DIR}/profile/build.sh' --pcsc")
+		string(APPEND perso " '${PROJECT_BINARY_DIR}' perso_pcsc.out > perso_pcsc.log")
+		string(APPEND perso " && diff -r perso_pcsc.out '${PROJECT_SOURCE_DIR}/files'")
+		add_test(NAME profile_perso_pcsc COMMAND sh -c "${perso}; rc=$?; [ $rc = 77 ] && exit 77; exit $rc")
+		set_tests_properties(profile_perso_pcsc PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+	endif()
+endif()
+
+# The profile tree: FCPs, sizes, SFI tables, access rule references
+find_package(Python3 COMPONENTS Interpreter)
+
+# Master image and the cards made from it (utils/image.py, profile/README.md)
+if(TARGET uicc-test AND Python3_FOUND)
+	add_test(NAME profile_clone COMMAND sh ${PROJECT_SOURCE_DIR}/tests/clone/clone_test.sh
+		${PROJECT_SOURCE_DIR} ${PROJECT_BINARY_DIR}
+		--set "lchans=${SS_CARD_LCHANS}" --set "features=${SS_CARD_FEATURES}")
+endif()
+if(Python3_FOUND)
+	add_test(NAME profile_tree_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/utils/tree.py check)
+endif()
+
+if(CONFIG_BUILD_FUZZERS)
+	add_subdirectory(fuzz)
+endif()

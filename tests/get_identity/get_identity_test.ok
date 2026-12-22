@@ -1,0 +1,43 @@
+== conditions
+GET IDENTITY at the MF: 6985
+SELECT USIM: 9000
+P1 01: 6b00
+context 03: 6a86
+context 5G NSWO: 6985
+== profile A (first in the list)
+GET IDENTITY: 9000
+  type 01 PLMN 00f110 RI f0ff scheme 1 key 1
+  MAC ok, MSIN 0000000010
+GET IDENTITY again: 9000
+  type 01 PLMN 00f110 RI f0ff scheme 1 key 1
+  MAC ok, MSIN 0000000010
+VERIFY ADM: 9000
+== profile B first
+SELECT MF: 9000
+SELECT A00A: 9000
+UPDATE BINARY: schemes 02/02, 01/01: 9000
+SELECT USIM: 9000
+GET IDENTITY: 9000
+  type 01 PLMN 00f110 RI f0ff scheme 2 key 2
+  MAC ok, MSIN 0000000010
+== null scheme first
+SELECT MF: 9000
+SELECT A00A: 9000
+UPDATE BINARY: schemes 00/00, 01/01: 9000
+SELECT USIM: 9000
+GET IDENTITY: 9000
+  type 01 PLMN 00f110 RI f0ff scheme 0 key 0
+  MSIN 0000000010
+== profile A with a key index that does not exist: next entry
+SELECT MF: 9000
+SELECT A00A: 9000
+UPDATE BINARY: schemes 01/05, 02/02: 9000
+SELECT USIM: 9000
+GET IDENTITY: 9000
+  type 01 PLMN 00f110 RI f0ff scheme 2 key 2
+  MAC ok, MSIN 0000000010
+== service 125 off: the ME calculates the SUCI
+SELECT EF.UST: 9000
+UPDATE BINARY byte 16 = 2e: 9000
+GET IDENTITY: 6985
+done

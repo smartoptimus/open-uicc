@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+#
+# Access conditions of the USIM files that need PIN1 (ETSI TS 102 221 9.2,
+# 9.5.1; 3GPP TS 31.102 4.2): EF.LOCI and EF.EPSNSC are read and written with
+# PIN1 disabled, refused with '6982' while PIN1 is enabled and not verified,
+# and allowed again after VERIFY. PIN1 is disabled again at the end. Runs
+# on any card whose PIN1 is disabled at the start.
+needs usim
+level modify
+
+> 00A4 0404 07 A0000000871002 00
+< * 9000
+> 00A4 000C 02 6F7E
+< 9000
+> 00B0 0000 0B
+< #11 9000
+# ENABLE PIN1 (11.1.12): from now on its files need it
+> 0028 0001 08 $pin1
+< 9000
+reset
+> 00A4 0404 07 A0000000871002 00
+< * 9000
+> 00A4 000C 02 6F7E
+< 9000
+> 00B0 0000 0B
+< 6982
+> 00D6 0000 01 FF
+< 6982
+> 00A4 000C 02 6FE4
+< 9000
+> 00B2 0104 36
+< 6982
+> 00DC 0104 36 FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+< 6982
+> 00A2 0104 01 FF 00
+< 6982
+# VERIFY: allowed again, on this and the other file
+> 0020 0001 08 $pin1
+< 9000
+> 00B2 0104 36
+< #54 9000
+> 00A4 000C 02 6F7E
+< 9000
+> 00B0 0000 0B
+< #11 9000
+# DISABLE PIN1 again (11.1.11)
+> 0026 0001 08 $pin1
+< 9000

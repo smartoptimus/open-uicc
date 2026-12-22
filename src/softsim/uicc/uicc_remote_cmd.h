@@ -1,0 +1,25 @@
+/*
+ * SPDX-License-Identifier: CC-BY-SA-4.0
+ *
+ * Command packets of ETSI TS 102 225 / 3GPP TS 31.115 with remote APDUs of
+ * ETSI TS 102 226 (compact format).
+ */
+
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+#include <open-uicc/softsim/utils.h>
+
+/* Verify and run a command packet: the user data (without its header) of
+ * an SM whose header has the command packet identifier. The packet is
+ * deciphered in place.
+ * response, *response_len: on entry the room for the response packet that
+ * goes back with the envelope's response, on return its length (0: none).
+ * *sms_response: set to a response packet that has to be sent by
+ * SMS-SUBMIT (user data header length, header, data), else left alone.
+ * main_ctx_filelist: REFRESH file list of the main context, which learns
+ * the files the commands changed.
+ * Returns 0 or the status word for the envelope. */
+int ss_uicc_remote_cmd_receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_len, uint8_t *response,
+			       struct ss_buf **sms_response, uint8_t *main_ctx_filelist);

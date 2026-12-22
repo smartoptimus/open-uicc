@@ -1,0 +1,28 @@
+== COMPREHENSION-TLV
+tags 0080, 7E (CR), 1234 (CR), 256 bytes: 7f0080020102fe007f923401050d820100a5...
+padding after the objects: accepted
+length form '84': refused
+truncated object: refused
+== proactive channel
+FETCH before TERMINAL PROFILE: 6a81 
+TERMINAL PROFILE: 9000 
+252 bytes: 255 bytes to fetch, starting d0 81 fc
+TERMINAL RESPONSE before FETCH (ignored): 91ff 
+FETCH: 9000 (long)
+TERMINAL RESPONSE: 9000 
+== ENVELOPE
+template longer than the data: 6a80 
+event download, no handler: 6a81 
+SMS-PP download without SMS TPDU: 6a80 
+== EF.IMSI changed remotely: location files reset
+SELECT USIM: 9000 
+SELECT DF.5GS: 9000 621e8202782183025fc08a01058b032f060fc60c90012083010183018183010a
+SELECT EF.5GS3GPPLOCI: 9000 62178202412183024f018a01058b036f060480020014880108
+UPDATE BINARY: a 5G-GUTI: 9000 
+SELECT USIM: 9000 
+SELECT DF.5GS: 9000 621e8202782183025fc08a01058b032f060fc60c90012083010183018183010a
+READ EF.5GS3GPPLOCI: 9000 ffffffffffffffffffffffffffffffff00000001
+READ EF.5GSN3GPPLOCI: 9000 ffffffffffffffffffffffffffffffff00000001
+SELECT USIM: 9000 
+READ EF.LOCI: 9000 ffffffffffffff0000ff01
+done

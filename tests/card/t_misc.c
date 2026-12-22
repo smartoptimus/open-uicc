@@ -1,0 +1,220 @@
+/*
+ * SPDX-License-Identifier: CC-BY-SA-4.0
+ *
+ * Card application toolkit start-up (3GPP TS 31.111 5, 6.6), SUSPEND UICC
+ * (ETSI TS 102 221 11.1.22), GlobalPlatform SCP03 (GP Card Specification
+ * v2.3 Amendment D) and CREATE FILE / DELETE FILE (ETSI TS 102 222).
+ */
+
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include "crypto/ss_aes.h"
+#include "test.h"
+
+/* --------------------------------------------------------------- CAT */
+
+/* TERMINAL RESPONSE to the proactive command in rsp: command details
+ * echoed, device identities ME to UICC, result '00' or '30' (beyond the
+ * terminal's capabilities) for commands that need more than a result */
+static uint16_t terminal_response(void)
+{
+	const uint8_t *cmd, *det;
+	uint8_t tr[5 + 16] = { 0x80, 0x14, 0x00, 0x00, 12 };
+	size_t n, dn;
+	uint8_t type;
+
+	REQUIRE((cmd = tlv_find(rsp, rsp_len, 0xD0, &n)) != NULL);
+	det = tlv_find(cmd, n, 0x81, &dn);
+	if (!det)
+		det = tlv_find(cmd, n, 0x01, &dn);
+	REQUIRE(det && dn == 3);
+	type = det[1];
+	note("proactive command %02x", type);
+	tr[5] = 0x81;
+	tr[6] = 3;
+	memcpy(tr + 7, det, 3);
+	memcpy(tr + 10, "\x82\x02\x82\x81\x83\x01", 6);
+	switch (type) {
+	case 0x05: /* SET UP EVENT LIST */
+	case 0x03: /* POLL INTERVAL... answered with the interval below */
+	case 0x04: /* POLLING OFF */
+	case 0x21: /* DISPLAY TEXT */
+	case 0x25: /* SET UP MENU */
+	case 0x28: /* SET UP IDLE MODE TEXT */
+	case 0x01: /* REFRESH */
+		tr[16] = 0x00;
+		break;
+	default:
+		tr[16] = 0x30;
+		break;
+	}
+	if (type == 0x03) {
+		const uint8_t *d = tlv_find(cmd, n, 0x84, &dn);
+
+		if (d && dn == 2) {
+			tr[4] = 16;
+			tr[17] = 0x84;
+			tr[18] = 2;
+			tr[19] = d[0];
+			tr[20] = d[1];
+			return tx_bin(tr, 21);
+		}
+	}
+	return tx_bin(tr, 17);
+}
+
+void t_cat_profile(void)
+{
+	uint16_t sw = tx("8010 0000 14 FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF");
+	int rounds = 0;
+
+	REQUIRE(sw == 0x9000 || (sw >> 8) == 0x91);
+	while ((sw >> 8) == 0x91 && rounds++ < 16) {
+		REQUIRE(tx("8012 0000 %02X", sw & 0xFF) == 0x9000);
+		CHECK(rsp_len == (sw & 0xFF));
+		sw = terminal_response();
+		CHECK(sw == 0x9000 || (sw >> 8) == 0x91);
+	}
+	CHECK(sw == 0x9000);
+	/* STATUS still answers: no proactive command left */
+	CHECK_SW(tx("80F2 0000 00"), 0x9000);
+}
+
+/* ------------------------------------------------------------ SUSPEND */
+
+void t_suspend(void)
+{
+	uint8_t token[8], atr[40];
+	size_t l = sizeof(atr);
+	uint16_t sw;
+
+	/* minimum 1 minute, maximum 255 minutes (time unit '01') */
+	sw = tx("8076 0000 04 0101 01FF");
+	if (sw == 0x6D00 || sw == 0x6E00)
+		skip("no SUSPEND UICC");
+	REQUIRE(sw == 0x9000 && rsp_len == 10);
+	memcpy(token, rsp + 2, 8);
+	note("suspended for %02x %02x", rsp[0], rsp[1]);
+	/* power off, power on, RESUME with the token */
+	REQUIRE(card_reset(the_card, atr, &l) == 0);
+	CHECK_SW(tx("8076 0100 08 %02X%02X%02X%02X%02X%02X%02X%02X", token[0], token[1], token[2], token[3], token[4],
+		    token[5], token[6], token[7]),
+		 0x9000);
+	/* the token is used up */
+	REQUIRE(card_reset(the_card, atr, &l) == 0);
+	CHECK(tx("8076 0100 08 %02X%02X%02X%02X%02X%02X%02X%02X", token[0], token[1], token[2], token[3], token[4],
+		 token[5], token[6], token[7]) != 0x9000);
+}
+
+/* ------------------------------------------------------------- SCP03 */
+
+/* KDF of SCP03 (Amendment D 6.2.1, NIST SP 800-108 counter mode with CMAC) */
+static void scp03_kdf(uint8_t *out, size_t out_bits, const uint8_t key[16], uint8_t constant, const uint8_t ctx[16])
+{
+	uint8_t data[32], block[16];
+	size_t done = 0;
+	uint8_t i;
+
+	for (i = 1; done < out_bits / 8; i++) {
+		memset(data, 0, 11);
+		data[11] = constant;
+		data[12] = 0x00;
+		data[13] = (uint8_t)(out_bits >> 8);
+		data[14] = (uint8_t)out_bits;
+		data[15] = i;
+		memcpy(data + 16, ctx, 16);
+		ss_aes_cmac(block, key, 16, data, sizeof(data), NULL, 0);
+		memcpy(out + done, block, out_bits / 8 - done < 16 ? out_bits / 8 - done : 16);
+		done += 16;
+	}
+}
+
+void t_scp03(void)
+{
+	uint8_t host[8], ctx[16], s_enc[16], s_mac[16], crypt[8], chain[16], mac_in[16 + 5 + 8 + 2], ea[13];
+	uint8_t cmd[5 + 16];
+	unsigned int seed = (unsigned int)time(NULL);
+	int i;
+
+	for (i = 0; i < 8; i++)
+		host[i] = (uint8_t)rand_r(&seed);
+	/* the ISD */
+	{
+		uint8_t sel[5 + 16] = { 0x00, 0xA4, 0x04, 0x00, (uint8_t)conf.isd_aid_len };
+
+		memcpy(sel + 5, conf.isd_aid, conf.isd_aid_len);
+		sel[5 + conf.isd_aid_len] = 0x00;
+		REQUIRE(tx_bin(sel, 6 + conf.isd_aid_len) == 0x9000);
+	}
+	/* INITIALIZE UPDATE */
+	memcpy(cmd, "\x80\x50\x00\x00\x08", 5);
+	cmd[2] = conf.scp03_kvn;
+	memcpy(cmd + 5, host, 8);
+	cmd[13] = 0x00;
+	REQUIRE(tx_bin(cmd, 14) == 0x9000);
+	REQUIRE(rsp_len >= 29 && rsp[10] == conf.scp03_kvn && rsp[11] == 0x03);
+	memcpy(ctx, host, 8);
+	memcpy(ctx + 8, rsp + 13, 8);
+	scp03_kdf(s_enc, 128, conf.scp03_enc, 0x04, ctx);
+	scp03_kdf(s_mac, 128, conf.scp03_mac, 0x06, ctx);
+	/* card cryptogram, then the host's */
+	scp03_kdf(crypt, 64, s_mac, 0x00, ctx);
+	CHECK(memcmp(crypt, rsp + 21, 8) == 0);
+	scp03_kdf(crypt, 64, s_mac, 0x01, ctx);
+
+	/* EXTERNAL AUTHENTICATE at security level '01' (C-MAC) */
+	memset(chain, 0, 16);
+	memcpy(ea, "\x84\x82\x01\x00\x10", 5);
+	memcpy(ea + 5, crypt, 8);
+	memcpy(mac_in, chain, 16);
+	memcpy(mac_in + 16, ea, 13);
+	ss_aes_cmac(chain, s_mac, 16, mac_in, 16 + 13, NULL, 0);
+	memcpy(cmd, ea, 13);
+	memcpy(cmd + 13, chain, 8);
+	CHECK_SW(tx_bin(cmd, 21), 0x9000);
+
+	/* GET STATUS of the ISD with C-MAC */
+	memcpy(ea, "\x84\xF2\x80\x02\x0A\x4F\x00", 7);
+	memcpy(mac_in, chain, 16);
+	memcpy(mac_in + 16, ea, 7);
+	ss_aes_cmac(chain, s_mac, 16, mac_in, 16 + 7, NULL, 0);
+	memcpy(cmd, ea, 7);
+	memcpy(cmd + 7, chain, 8);
+	cmd[15] = 0x00;
+	CHECK_SW(tx_bin(cmd, 16), 0x9000);
+	/* a wrong C-MAC ends the session */
+	cmd[14] ^= 1;
+	CHECK(tx_bin(cmd, 16) != 0x9000);
+	(void)s_enc;
+}
+
+/* -------------------------------------------------- CREATE / DELETE */
+
+void t_create_delete(void)
+{
+	uint16_t sw;
+
+	if (!conf.have_create_arr)
+		skip("no create_arr in the description");
+	select_mf();
+	verify_adm();
+	/* a transparent EF '2FFE' of 16 bytes, access rules by reference to
+	 * EF.ARR record of the description */
+	if (tx("00A4 0004 02 2FFE 00") == 0x9000)
+		CHECK_SW(tx("00E4 0000 02 2FFE"), 0x9000);
+	select_mf();
+	sw = tx("00E0 0000 %02X 62 %02X 8202 4121 83022FFE 8A0105 8B03%02X%02X%02X 800200 10 8800", 0x18, 0x16,
+		conf.create_arr[0], conf.create_arr[1], conf.create_arr[2]);
+	/* the access rules of the MF decide whether ADM may create */
+	if (sw == 0x6982)
+		skip("CREATE FILE in the MF not allowed with ADM");
+	CHECK_SW(sw, 0x9000);
+	REQUIRE(tx("00A4 0004 02 2FFE 00") == 0x9000);
+	CHECK_SW(tx("00D6 0000 04 01020304"), 0x9000);
+	CHECK_SW(tx("00B0 0000 04"), 0x9000);
+	CHECK(rsp_len == 4 && !memcmp(rsp, "\x01\x02\x03\x04", 4));
+	select_mf();
+	CHECK_SW(tx("00E4 0000 02 2FFE"), 0x9000);
+	CHECK_SW(tx("00A4 0004 02 2FFE 00"), 0x6A82);
+}

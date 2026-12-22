@@ -1,0 +1,16 @@
+== REFRESH file list
+2 files: 023f003f206f073f002fe2
+paths up to 9 FIDs accepted
+a list with no terminator: refused
+== long lists
+ 1 files: mode 01, 20 bytes
+38 files: mode 01, 244 bytes
+39 files: mode 01, 250 bytes
+40 files: mode 00, 11 bytes
+60 files: mode 00, 11 bytes
+99 files: mode 00, 11 bytes
+== soak
+seed 1: 2000 steps, settled every 100
+seed 24301: 2000 steps, settled every 100
+seed 2026: 2000 steps, settled every 100
+done

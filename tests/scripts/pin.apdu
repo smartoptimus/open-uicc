@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+#
+# PIN state as the FCP shows it (ETSI TS 102 221 9.5.2, PS_DO '90' in the
+# PIN status template 'C6'): bit b8 of the first byte is PIN1, b7 PIN2,
+# b6 ADM, in the order of the key references. ENABLE, a wrong CHANGE that
+# costs a try, a right one that gives the tries back, DISABLE.
+needs sim
+
+> 0020 0001
+< 63C3
+> 0020 0081
+< 63C3
+> 0020 000A
+< 63C3
+# PIN1 and PIN2 disabled, ADM enabled: PS_DO '20'
+> 80F2 0000 00
+< 6229 8202782183023F00A5098001F18701018801008A01058B032F060F C60C 900120 830101 830181 83010A 9000
+> 0028 0001 08 $pin1
+< 9000
+# PIN1 enabled: PS_DO 'A0'
+> 80F2 0000 00
+< 6229*C60C9001A0830101830181 83010A 9000
+> 00A4 0004 02 3F00 00
+< 6229*C60C9001A0830101830181 83010A 9000
+# CHANGE PIN with a wrong old value: one try less
+> 0024 0001 10 3939393939393939 $pin1
+< 63C2
+# with the right one: tries back to 3
+> 0024 0001 10 $pin1 $pin1
+< 9000
+> 0020 0001
+< 63C3
+# ADM verified does not change the bitmap
+> 0020 000A 08 $adm
+< 9000
+> 0026 0001 08 $pin1
+< 9000
+> 80F2 0000 00
+< 6229*C60C900120830101830181 83010A 9000
+# ADM cannot be disabled (key reference '0A', 9.5.1)
+> 0026 000A 08 $adm
+< 6A86

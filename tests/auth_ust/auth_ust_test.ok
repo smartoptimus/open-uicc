@@ -1,0 +1,12 @@
+VERIFY ADM: 9000, 0 bytes
+SELECT USIM: 9000, 0 bytes
+== service 27 available
+AUTHENTICATE GSM: 9000, 14 bytes tag 04
+AUTHENTICATE 3G: 9000, 53 bytes tag db
+AUTHENTICATE 3G, same SQN: 9000, 16 bytes tag dc
+AUTHENTICATE 3G, wrong MAC: 9862, 0 bytes
+== service 27 not available
+SELECT EF.UST: 9000, 24 bytes tag 62
+UPDATE BINARY byte 4 = 08: 9000, 0 bytes
+AUTHENTICATE GSM: 6b00, 0 bytes
+AUTHENTICATE 3G: 9000, 44 bytes tag db
