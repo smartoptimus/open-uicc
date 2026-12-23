@@ -276,6 +276,7 @@ NAMES = {
     "a00e": "RFM bindings, TAR to file system (internal)",
     "a00f": "OTA key sets of the ISD (internal)",
     "a010": "Script Chaining context kept across a reset (internal)",
+    "a011": "service identifiers of toolkit applications (internal)",
     "a120": "SQN: largest accepted jump, delta (internal)",
 }
 USIM_NAMES = {

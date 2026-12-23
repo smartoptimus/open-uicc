@@ -8,7 +8,10 @@
  * gen_vectors.py: formatted and unformatted SMS-PP, Cell Broadcast of one
  * and two pages, a secured Cell Broadcast message, MO SHORT MESSAGE
  * CONTROL, and short messages stored in EF.SMS of the USIM by UPDATE
- * RECORD. What the applications get is printed and compared with the
+ * RECORD. Service identifiers: allocation within the maximum of INSTALL,
+ * DECLARE SERVICE only for an allocated one, the local connection event for
+ * the application that declared the service, SET UP EVENT LIST with it
+ * (TS 102 241 6.2, 6.4). What the applications get is printed and compared with the
  * expected output.
  *
  * The ISD takes INSTALL as from remote application management
@@ -58,6 +61,20 @@ static uint16_t send(const char *name, const char *hex)
 	return sw;
 }
 
+/* FETCH what '91xx' announced, TERMINAL RESPONSE 'performed successfully' */
+static uint16_t fetch_answer(uint16_t sw)
+{
+	char cmd[64];
+	size_t o;
+
+	snprintf(cmd, sizeof(cmd), "80120000%02x", sw & 0xFF);
+	assert(send("  FETCH", cmd) == 0x9000);
+	o = rsp[1] == 0x81 ? 1 : 0;
+	assert(rsp_len >= 8 && rsp[0] == 0xD0);
+	snprintf(cmd, sizeof(cmd), "801400000c8103%02x%02x%02x82028281830100", rsp[4 + o], rsp[5 + o], rsp[6 + o]);
+	return send("  TERMINAL RESPONSE", cmd);
+}
+
 static void hex(const char *what, const uint8_t *d, size_t len)
 {
 	printf("    %s %s\n", what, ss_hexdump(d, len));
@@ -82,8 +99,15 @@ static uint16_t a_process(const uint8_t *aid, size_t aid_len, struct ss_toolkit 
 	static const uint8_t cafe[] = { 0xca, 0xfe };
 	static const uint8_t ack[] = { 0x01, 0x02 };
 	static const uint8_t allowed[] = { 0x00 };
+	/* DECLARE SERVICE (add): command details, device identities, service
+	 * record (technology independent, service 0 or 5, no record) */
+	static const uint8_t declare0[] = { 0x81, 0x03, 0x01, 0x47, 0x00, 0x82, 0x02,
+					    0x81, 0x82, 0x41, 0x03, 0x00, 0x00, 0x00 };
+	static const uint8_t declare5[] = { 0x81, 0x03, 0x01, 0x47, 0x00, 0x82, 0x02,
+					    0x81, 0x82, 0x41, 0x03, 0x00, 0x05, 0x00 };
 	const uint8_t *data;
 	size_t len;
+	int s0, s1, s2;
 
 	(void)aid;
 	(void)aid_len;
@@ -96,6 +120,13 @@ static uint16_t a_process(const uint8_t *aid, size_t aid_len, struct ss_toolkit 
 		       ss_tk_set_event(tk, SS_TK_EVENT_FORMATTED_SMS_CB),
 		       ss_tk_set_event(tk, SS_TK_EVENT_MO_SHORT_MESSAGE_CONTROL_BY_NAA),
 		       ss_tk_set_event(tk, SS_TK_EVENT_FORMATTED_SMS_PP_UPD));
+		/* two services at most (INSTALL) */
+		s0 = ss_tk_allocate_service_identifier(tk);
+		s1 = ss_tk_allocate_service_identifier(tk);
+		s2 = ss_tk_allocate_service_identifier(tk);
+		printf("    A: services %d %d %d\n", s0, s1, s2);
+		assert(ss_tk_set_event(tk, SS_TK_EVENT_EVENT_DOWNLOAD_LOCAL_CONNECTION) == -EPERM);
+		assert(ss_tk_set_event(tk, SS_TK_EVENT_EVENT_DOWNLOAD_USER_ACTIVITY) == 0);
 		break;
 	case SS_TK_EVENT_FORMATTED_SMS_PP_ENV:
 	case SS_TK_EVENT_FORMATTED_SMS_PP_UPD:
@@ -115,6 +146,17 @@ static uint16_t a_process(const uint8_t *aid, size_t aid_len, struct ss_toolkit 
 		break;
 	case SS_TK_EVENT_UNFORMATTED_SMS_CB:
 		show_env("A", tk);
+		break;
+	case SS_TK_EVENT_EVENT_DOWNLOAD_USER_ACTIVITY:
+		/* service 5 is not A's (TS 102 241 6.4) */
+		assert(ss_tk_send(tk, declare5, sizeof(declare5), NULL) == -EPERM);
+		printf("    A: DECLARE SERVICE %d\n", ss_tk_send(tk, declare0, sizeof(declare0), NULL));
+		break;
+	case SS_TK_EVENT_EVENT_DOWNLOAD_LOCAL_CONNECTION:
+		show_env("A", tk);
+		/* service 1 was never declared; 5 is not A's */
+		printf("    A: release %d %d\n", ss_tk_release_service_identifier(tk, 1),
+		       ss_tk_release_service_identifier(tk, 5));
 		break;
 	case SS_TK_EVENT_MO_SHORT_MESSAGE_CONTROL_BY_NAA:
 		show_env("A", tk);
@@ -144,6 +186,8 @@ static uint16_t b_process(const uint8_t *aid, size_t aid_len, struct ss_toolkit 
 		assert(ss_tk_set_event(tk, SS_TK_EVENT_FORMATTED_SMS_PP_UPD) == -ENOENT);
 		assert(ss_tk_set_event(tk, SS_TK_EVENT_UNFORMATTED_SMS_PP_ENV) == 0);
 		assert(ss_tk_set_event(tk, SS_TK_EVENT_UNFORMATTED_SMS_PP_UPD) == 0);
+		/* no services at installation */
+		assert(ss_tk_allocate_service_identifier(tk) == -ENOSPC);
 		break;
 	case SS_TK_EVENT_UNFORMATTED_SMS_PP_UPD:
 		show_env("B", tk);
@@ -211,8 +255,9 @@ int main(void)
 	assert(send("SELECT ISD", "00a4040008a000000151000000") == 0x9000);
 	/* UICC toolkit parameters: priority 1, no timer, text 16, no menu
 	 * entry, no channel, MSL '06', TAR 'C00001' */
-	assert(send("INSTALL A", "80e60c002d06a00000099930 07a0000009993001 08a000000999300101 0100"
-				 "11c900ea0d800b0100100000 0106 03c00001 00 00") == 0x9000);
+	/* ... and at most 2 services */
+	assert(send("INSTALL A", "80e60c002e06a00000099930 07a0000009993001 08a000000999300101 0100"
+				 "12c900ea0e800c0100100000 0106 03c00001 02 00 00") == 0x9000);
 	/* priority 2, no TAR */
 	assert(send("INSTALL B", "80e60c002706a00000099940 07a0000009994001 08a000000999400101 0100"
 				 "0bc900ea0780050200100000 00 00") == 0x9000);
@@ -222,7 +267,10 @@ int main(void)
 	printf("== a new card session\n");
 	ss_reset(ctx);
 	sw = send("TERMINAL PROFILE", "8010000014ffffffffffffffffffffffffffffffffffffffff");
-	assert(sw == 0x9000 || (sw >> 8) == 0x91);
+	/* SET UP EVENT LIST for A */
+	while ((sw >> 8) == 0x91)
+		sw = fetch_answer(sw);
+	assert(sw == 0x9000);
 
 	for (size_t i = 0; i < sizeof(vectors) / sizeof(vectors[0]); i++) {
 		const struct vector *v = &vectors[i];
@@ -238,6 +286,18 @@ int main(void)
 			assert(0);
 		}
 	}
+	printf("== service identifiers\n");
+	sw = send("EVENT DOWNLOAD user activity", "80c2000009d607990104820282 81");
+	/* DECLARE SERVICE, then SET UP EVENT LIST with local connection */
+	while ((sw >> 8) == 0x91)
+		sw = fetch_answer(sw);
+	assert(sw == 0x9000);
+	assert(send("EVENT DOWNLOAD local connection, service 0", "80c200000ed60c99010d82028281c103000000") == 0x9000);
+	assert(send("EVENT DOWNLOAD local connection, service 1 (not declared)",
+		    "80c200000ed60c99010d82028281c103000100") == 0x9000);
+	assert(send("EVENT DOWNLOAD local connection without a service record", "80c2000009d60799010d82028281") ==
+	       0x6a80);
+
 	ss_free_ctx(ctx);
 	ss_applet_unregister_module(&a_module);
 	ss_applet_unregister_module(&b_module);

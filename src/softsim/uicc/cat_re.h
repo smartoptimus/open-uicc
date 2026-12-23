@@ -23,6 +23,13 @@ struct ss_lchan;
  * (SS_GP_REGISTRY_FID) */
 #define SS_TK_REGISTRY_FID 0xA00C
 #define SS_TK_RECORD_LEN 255
+/* The service identifiers (TS 102 241 6.2, TS 102 223 8.63): one record
+ * of 2 bytes per record of the registry, the maximum number of services of
+ * the application (INSTALL) and the identifiers 0..7 allocated to it, one
+ * bit each */
+#define SS_TK_SERVICES_FID 0xA011
+#define SS_TK_SERVICES_LEN 2
+#define SS_TK_SERVICES 8
 
 /* Files updated by a remote command string, kept for
  * EVENT_REMOTE_FILE_UPDATE */
@@ -68,7 +75,10 @@ struct ss_cat_re {
 	int cmd_owner;
 	ss_tk_response_cb cmd_cb;
 	int cmd_event;
-	uint8_t cmd_type, cmd_qualifier, cmd_channel;
+	uint8_t cmd_type, cmd_qualifier, cmd_channel, cmd_service;
+	/* services declared by DECLARE SERVICE (add) in this card session:
+	 * registry record + 1 of the application, 0 none */
+	uint8_t service_owner[SS_TK_SERVICES];
 	/* owner of channels 1 to 7: registry record + 1, 0 free */
 	uint8_t channel_owner[8];
 	/* the last application triggered on PROACTIVE_HANDLER_AVAILABLE */

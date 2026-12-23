@@ -133,6 +133,8 @@ static const char f_3f00_a00f[] = "060510d1d2d3d4d5d6d7d8e1e2e3e4e5e6e7e8fffffff
 static const char f_3f00_a00f_def[] = "6219820542210067048302a00f8a01058b032f06078002019c8800";
 static const char f_3f00_a010[] = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
 static const char f_3f00_a010_def[] = "6216820241218302a0108a01058b032f0606800200808800";
+static const char f_3f00_a011[] = "ffffffffffffffffffffffffffffffff";
+static const char f_3f00_a011_def[] = "6219820542210002088302a0118a01058b032f0606800200108800";
 static const char f_3f00_a100[] = "0000000000000000";
 static const char f_3f00_a100_def[] = "6216820241218302a1008a01058b032f0606800200088800";
 static const char f_3f00_a101[] = "0000000000000000";
@@ -295,6 +297,8 @@ const ss_file_t ss_files_arr[] = {
 	{ .name = "/3f00/a00f.def", .data = (const uint8_t *)f_3f00_a00f_def, .size = 54 },
 	{ .name = "/3f00/a010", .data = (const uint8_t *)f_3f00_a010, .size = 256 },
 	{ .name = "/3f00/a010.def", .data = (const uint8_t *)f_3f00_a010_def, .size = 48 },
+	{ .name = "/3f00/a011", .data = (const uint8_t *)f_3f00_a011, .size = 32 },
+	{ .name = "/3f00/a011.def", .data = (const uint8_t *)f_3f00_a011_def, .size = 54 },
 	{ .name = "/3f00/a100", .data = (const uint8_t *)f_3f00_a100, .size = 16 },
 	{ .name = "/3f00/a100.def", .data = (const uint8_t *)f_3f00_a100_def, .size = 48 },
 	{ .name = "/3f00/a101", .data = (const uint8_t *)f_3f00_a101, .size = 16 },
@@ -332,7 +336,7 @@ const ss_file_t ss_files_arr[] = {
 	{ .name = "/3f00/a1df1d01", .data = (const uint8_t *)f_3f00_a1df1d01, .size = 576 },
 	{ .name = "/3f00/a1df1d01.def", .data = (const uint8_t *)f_3f00_a1df1d01_def, .size = 38 },
 };
-const uint32_t ss_files_len = 161;
+const uint32_t ss_files_len = 163;
 const uint32_t ss_dirs_len = 5;
 const ss_file_t *ss_files = ss_files_arr;
 const ss_dir_t *ss_dirs = ss_dirs_arr;

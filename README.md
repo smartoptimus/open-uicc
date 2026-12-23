@@ -40,6 +40,7 @@ What the card does
   registry from the INSTALL parameters (menu entries, events, timers, channels, poll
   interval, file events), triggering by priority on menu selection, timer expiration,
   event download, call control, STATUS, file updates by the terminal or over the air,
+  local connections of the services an application declared (service identifiers),
   the first command after the ATR and others; the proactive and envelope response
   handlers; SET UP MENU (title from EF.SUME), SET UP EVENT LIST and POLL INTERVAL sent
   by the card.

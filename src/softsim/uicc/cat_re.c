@@ -142,6 +142,9 @@ _Static_assert(sizeof(struct tk_record) == SS_TK_RECORD_LEN, "toolkit record len
 #define TOC_RECEIVE_DATA 0x42
 #define TOC_SEND_DATA 0x43
 #define TOC_DECLARE_SERVICE 0x47
+/* Service record (TS 102 223 8.63) */
+#define TAG_SERVICE_RECORD 0x41
+#define DECLARE_DELETE 0x01
 #define TOC_LSI_COMMAND 0x79
 
 /* DF.TELECOM/EF.SUME (TS 102 222 7.1) */
@@ -409,6 +412,98 @@ static void tk_finish(struct ss_toolkit *tk)
 	tk->rec_changed = false;
 }
 
+/* -------- service identifiers (EF A011) */
+
+static bool svc_rec(int idx, uint8_t rec[SS_TK_SERVICES_LEN])
+{
+	struct ss_list path;
+	struct ss_buf *buf = NULL;
+	struct ss_file *file;
+	bool ok = false;
+
+	ss_fs_init(&path);
+	if (ss_fs_select(&path, SS_TK_SERVICES_FID) == 0 && (file = ss_get_file_from_path(&path)) &&
+	    file->fcp_file_descr && file->fcp_file_descr->record_len == SS_TK_SERVICES_LEN &&
+	    idx < file->fcp_file_descr->number_of_records)
+		buf = ss_fs_read_file_record(&path, (size_t)idx + 1);
+	if (buf && buf->len == SS_TK_SERVICES_LEN) {
+		memcpy(rec, buf->data, SS_TK_SERVICES_LEN);
+		/* an erased record */
+		if (rec[0] > SS_TK_SERVICES)
+			rec[0] = rec[1] = 0;
+		ok = true;
+	}
+	ss_buf_free(buf);
+	ss_path_reset(&path);
+	return ok;
+}
+
+static int svc_write(int idx, const uint8_t rec[SS_TK_SERVICES_LEN])
+{
+	struct ss_list path;
+	int rc = -ENOENT;
+
+	ss_fs_init(&path);
+	if (ss_fs_select(&path, SS_TK_SERVICES_FID) == 0)
+		rc = ss_fs_write_file_record(&path, (size_t)idx + 1, rec, SS_TK_SERVICES_LEN) < 0 ? -EIO : 0;
+	ss_path_reset(&path);
+	return rc;
+}
+
+/* Identifiers allocated to the application of record idx */
+static uint8_t svc_allocated(int idx)
+{
+	uint8_t rec[SS_TK_SERVICES_LEN];
+
+	return svc_rec(idx, rec) ? rec[1] : 0;
+}
+
+/* Identifiers allocated to any application */
+static uint8_t svc_all(void)
+{
+	uint8_t all = 0;
+	int i, n = rec_count();
+
+	for (i = 0; i < n; i++)
+		all |= svc_allocated(i);
+	return all;
+}
+
+int ss_tk_allocate_service_identifier(struct ss_toolkit *tk)
+{
+	uint8_t rec[SS_TK_SERVICES_LEN], all = svc_all();
+	unsigned int i, mine = 0;
+
+	if (!svc_rec(tk->idx, rec))
+		return -ENOSPC;
+	for (i = 0; i < SS_TK_SERVICES; i++)
+		mine += (rec[1] >> i) & 1;
+	if (mine >= rec[0])
+		return -ENOSPC;
+	for (i = 0; i < SS_TK_SERVICES; i++) {
+		if (!(all & (1u << i))) {
+			rec[1] |= (uint8_t)(1u << i);
+			return svc_write(tk->idx, rec) < 0 ? -ENOSPC : (int)i;
+		}
+	}
+	return -ENOSPC;
+}
+
+int ss_tk_release_service_identifier(struct ss_toolkit *tk, uint8_t id)
+{
+	struct ss_context *ctx = main_ctx(tk->ctx);
+	uint8_t rec[SS_TK_SERVICES_LEN];
+
+	if (id >= SS_TK_SERVICES || !svc_rec(tk->idx, rec) || !(rec[1] & (1u << id)))
+		return -EINVAL;
+	rec[1] &= (uint8_t) ~(1u << id);
+	if (ctx && ctx->cat_re.service_owner[id] == tk->idx + 1) {
+		ctx->cat_re.service_owner[id] = 0;
+		ctx->cat_re.events_dirty = true;
+	}
+	return svc_write(tk->idx, rec) < 0 ? -EIO : 0;
+}
+
 /* Call one application */
 static uint16_t call_app(struct ss_toolkit *tk)
 {
@@ -459,7 +554,8 @@ static int trigger(struct ss_context *ctx, int event, const uint8_t *env, size_t
 		if (!rec_read(i, &rec) || !app_get(i, &inst))
 			continue;
 		if (!rec_event(&rec, event) && event != SS_TK_EVENT_MENU_SELECTION &&
-		    event != SS_TK_EVENT_MENU_SELECTION_HELP_REQUEST && event != SS_TK_EVENT_TIMER_EXPIRATION)
+		    event != SS_TK_EVENT_MENU_SELECTION_HELP_REQUEST && event != SS_TK_EVENT_TIMER_EXPIRATION &&
+		    event != SS_TK_EVENT_EVENT_DOWNLOAD_LOCAL_CONNECTION)
 			continue;
 		if (filter && !filter(&rec, i, arg))
 			continue;
@@ -1044,7 +1140,7 @@ int ss_tk_send(struct ss_toolkit *tk, const uint8_t *tlvs, size_t len, ss_tk_res
 	struct ss_cat_re *re = &ctx->cat_re;
 	const uint8_t *v;
 	size_t l;
-	uint8_t type, owned = 0;
+	uint8_t type, owned = 0, service = 0xFF;
 	int ch, rc;
 	unsigned int i;
 
@@ -1067,8 +1163,13 @@ int ss_tk_send(struct ss_toolkit *tk, const uint8_t *tlvs, size_t len, ss_tk_res
 			return -EPERM;
 		break;
 	case TOC_DECLARE_SERVICE:
-		/* no service identifiers are allocated to applications */
-		return -EPERM;
+		/* only a service identifier allocated to the application
+		 * (TS 102 241 6.4) */
+		if (!ss_tk_find_tlv(tlvs, len, TAG_SERVICE_RECORD, &v, &l) || l < 2 || v[1] >= SS_TK_SERVICES ||
+		    !(svc_allocated(tk->idx) & (1u << v[1])))
+			return -EPERM;
+		service = v[1];
+		break;
 	case TOC_SEND_DATA:
 	case TOC_RECEIVE_DATA:
 	case TOC_CLOSE_CHANNEL:
@@ -1095,6 +1196,7 @@ int ss_tk_send(struct ss_toolkit *tk, const uint8_t *tlvs, size_t len, ss_tk_res
 	re->cmd_qualifier = tlvs[4];
 	ch = command_channel(tlvs, len);
 	re->cmd_channel = ch > 0 ? (uint8_t)ch : 0;
+	re->cmd_service = service;
 	tk->proactive = false;
 	/* the envelope response handler is gone with the first command */
 	if (tk->rsp_apdu)
@@ -1132,6 +1234,12 @@ static void term_resp(struct ss_context *ctx, uint8_t *data, uint8_t len)
 	if (data && ok && re->cmd_type == TOC_OPEN_CHANNEL && ss_tk_find_tlv(data, len, TAG_CHANNEL_STATUS, &v, &l) &&
 	    l >= 1 && (v[0] & 0x07) >= 1)
 		re->channel_owner[v[0] & 0x07] = (uint8_t)(owner + 1);
+	/* services declared: EVENT_DOWNLOAD_LOCAL_CONNECTION for them
+	 * (TS 102 241 6.2) */
+	if (data && ok && re->cmd_type == TOC_DECLARE_SERVICE && re->cmd_service < SS_TK_SERVICES) {
+		re->service_owner[re->cmd_service] = (re->cmd_qualifier & DECLARE_DELETE) ? 0 : (uint8_t)(owner + 1);
+		re->events_dirty = true;
+	}
 	if (data && ok && re->cmd_type == TOC_CLOSE_CHANNEL && !(re->cmd_qualifier & 0x01)) {
 		unsigned int i;
 
@@ -1315,6 +1423,13 @@ static size_t event_list(struct ss_context *ctx, uint8_t *list)
 		for (k = 0; k < SS_ARRAY_SIZE(event_download); k++)
 			want[k] |= event_download[k].event == SS_TK_EVENT_EVENT_DOWNLOAD_DATA_AVAILABLE ||
 				   event_download[k].event == SS_TK_EVENT_EVENT_DOWNLOAD_CHANNEL_STATUS;
+	}
+	/* local connection comes with a declared service */
+	for (i = 0; i < SS_TK_SERVICES; i++) {
+		if (!ctx->cat_re.service_owner[i])
+			continue;
+		for (k = 0; k < SS_ARRAY_SIZE(event_download); k++)
+			want[k] |= event_download[k].event == SS_TK_EVENT_EVENT_DOWNLOAD_LOCAL_CONNECTION;
 	}
 	for (k = 0; k < SS_ARRAY_SIZE(event_download); k++) {
 		if (want[k])
@@ -1522,6 +1637,12 @@ static bool owns_menu_help(const struct tk_record *rec, int idx, const void *arg
 	return false;
 }
 
+static bool owns_index(const struct tk_record *rec, int idx, const void *arg)
+{
+	(void)rec;
+	return idx == *(const int *)arg;
+}
+
 static bool owns_timer(const struct tk_record *rec, int idx, const void *arg)
 {
 	uint8_t t = *(const uint8_t *)arg;
@@ -1639,6 +1760,16 @@ int ss_cat_re_envelope(struct ss_apdu *apdu, uint8_t tag, const uint8_t *value, 
 		if (event == SS_TK_EVENT_EVENT_DOWNLOAD_DATA_AVAILABLE ||
 		    event == SS_TK_EVENT_EVENT_DOWNLOAD_CHANNEL_STATUS) {
 			n = trigger_channel_event(ctx, event, value, value_len, &busy);
+		} else if (event == SS_TK_EVENT_EVENT_DOWNLOAD_LOCAL_CONNECTION) {
+			/* the application that declared the service */
+			if (!ss_tk_find_tlv(value, value_len, TAG_SERVICE_RECORD, &v, &l) || l < 2)
+				return SS_SW_ERR_DATA;
+			if (v[1] < SS_TK_SERVICES && ctx->cat_re.service_owner[v[1]]) {
+				int owner = ctx->cat_re.service_owner[v[1]] - 1;
+
+				n = trigger(ctx, event, value, value_len, AV_ENVELOPE | AV_PROACTIVE | AV_BUSY,
+					    owns_index, &owner, apdu, &busy);
+			}
 		} else if (event == SS_TK_EVENT_POLL_INTERVAL_NEGOTIATION) {
 			/* no proactive handler for this event; the interval
 			 * the applications ask for goes out with POLL
@@ -2154,7 +2285,7 @@ void ss_cat_re_after_apdu(struct ss_context *ctx, struct ss_apdu *apdu, const ui
 /* Toolkit parameters: tag '80' in 'EA' (UICC), or 'CA' in 'EF' (SIM, with
  * the access domain first) */
 struct tk_params {
-	uint8_t priority, timers, text, menus, channels, msl, tar_count;
+	uint8_t priority, timers, text, menus, channels, msl, tar_count, services;
 	uint8_t slots[TK_MENU_MAX][2];
 	uint8_t tars[TK_TARS_MAX][3];
 };
@@ -2266,10 +2397,12 @@ static uint16_t parse_params(const uint8_t *params, size_t len, struct tk_params
 		memcpy(p->tars, v + pos, l);
 		pos += l;
 	}
-	/* services: none are given to applications here, but at most 8 may
-	 * be asked for */
-	if (pos < vlen && v[pos] > 8)
-		return SS_SW_ERR_DATA;
+	/* maximum number of services (TS 102 226 8.2.1.3.2.3: at most 8) */
+	if (pos < vlen) {
+		if (v[pos] > SS_TK_SERVICES)
+			return SS_SW_ERR_DATA;
+		p->services = v[pos];
+	}
 	*found = true;
 	return SS_SW_OK;
 }
@@ -2343,6 +2476,7 @@ uint16_t ss_cat_re_install(int idx, const uint8_t *params, size_t len)
 {
 	struct tk_params p;
 	struct tk_record rec, other;
+	uint8_t svc[SS_TK_SERVICES_LEN];
 	uint16_t seq = 0, s;
 	bool found;
 	int i, n = rec_count();
@@ -2372,6 +2506,11 @@ uint16_t ss_cat_re_install(int idx, const uint8_t *params, size_t len)
 	rec.msl = p.msl;
 	rec.tar_count = p.tar_count;
 	memcpy(rec.tars, p.tars, sizeof(rec.tars));
+	/* services need EF A011 */
+	svc[0] = p.services;
+	svc[1] = 0;
+	if (svc_write(idx, svc) < 0 && p.services)
+		return SS_SW_ERR_NO_SPACE;
 	return rec_write(idx, &rec) < 0 ? SS_SW_ERR_MEMORY : SS_SW_OK;
 }
 
@@ -2403,10 +2542,20 @@ void ss_cat_re_uninstall(struct ss_context *ctx, int idx)
 			if (mc->cat_re.channel_owner[i] == idx + 1)
 				mc->cat_re.channel_owner[i] = 0;
 		}
+		for (j = 0; j < SS_TK_SERVICES; j++) {
+			if (mc->cat_re.service_owner[j] == idx + 1)
+				mc->cat_re.service_owner[j] = 0;
+		}
 		mc->cat_re.events_dirty = true;
 		mc->cat_re.poll_dirty = true;
 		if (mc->cat_re.cmd_owner == idx)
 			mc->cat_re.cmd_cb = NULL;
+	}
+	/* its service identifiers are free again */
+	{
+		static const uint8_t none[SS_TK_SERVICES_LEN] = { 0 };
+
+		svc_write(idx, none);
 	}
 	rec_write(idx, NULL);
 }

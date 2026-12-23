@@ -164,6 +164,11 @@
 # of a007, free ('FF') until an application with access parameters is installed
 > 00E0 0000 1B 6219820542210058088302A00D8A01058B032F0606800202C08800
 < 9000
+# /3f00/a011  service identifiers (internal): one record of 2 bytes for each
+# record of a007 (maximum number of services, identifiers allocated), free
+# ('FF') until a toolkit application with services is installed
+> 00E0 0000 1B 6219820542210002088302A0118A01058B032F0606800200108800
+< 9000
 # /3f00/a100  SQN: SEQ_MS of IND 0 (internal)
 > 00E0 0000 18 6216820241218302A1008A01058B032F0606800200088800
 < 9000

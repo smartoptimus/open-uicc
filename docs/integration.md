@@ -60,7 +60,10 @@ given with it, with the ProactiveHandler available again. An application that fi
 the handler busy registers to `SS_TK_EVENT_PROACTIVE_HANDLER_AVAILABLE`. The card
 refuses the system proactive commands, TIMER MANAGEMENT of another application's timer,
 channel commands for another application's channel, OPEN CHANNEL beyond the
-application's channels and DECLARE SERVICE (`-EPERM`). It sends SET UP MENU, SET UP
+application's channels and DECLARE SERVICE for a service identifier the application
+did not get from `ss_tk_allocate_service_identifier()` (`-EPERM`). An application gets
+the formatted (U)SAT events of TS 31.130 for its TARs with the application data from
+`ss_tk_secured_data()`. It sends SET UP MENU, SET UP
 EVENT LIST and POLL INTERVAL/POLLING OFF itself at the start of a CAT session and when
 the registrations change.
 

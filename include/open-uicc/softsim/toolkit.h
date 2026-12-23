@@ -140,6 +140,14 @@ int ss_tk_register_file_event(struct ss_toolkit *tk, int event, const uint8_t *a
 int ss_tk_deregister_file_event(struct ss_toolkit *tk, int event, const uint8_t *aid, size_t aid_len,
 				const uint8_t *path, size_t path_len);
 
+/*! A service identifier (0 to 7, TS 102 223 8.63) for DECLARE SERVICE;
+ *  at most the number of services given at installation, each identifier
+ *  for one application of the card. The application is triggered on
+ *  SS_TK_EVENT_EVENT_DOWNLOAD_LOCAL_CONNECTION for a service it declared
+ *  with DECLARE SERVICE (add) in this card session (TS 102 241 6.2). */
+int ss_tk_allocate_service_identifier(struct ss_toolkit *tk);
+int ss_tk_release_service_identifier(struct ss_toolkit *tk, uint8_t id);
+
 /* -------------------------------------------------- system handlers */
 
 /*! EnvelopeHandler: the COMPREHENSION-TLVs */

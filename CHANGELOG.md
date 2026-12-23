@@ -52,6 +52,12 @@ CC BY-SA 4.0.
   SIM toolkit parameters of INSTALL, kept in EF `a00d`; SELECT confined to the view's
   file system, READ/UPDATE BINARY and RECORD, SEARCH RECORD, INCREASE, STATUS,
   ACTIVATE/DEACTIVATE, and CREATE/DELETE/RESIZE FILE for an AdminFileView.
+- Service identifiers of toolkit applications (TS 102 241 §6.2, §6.4): the maximum
+  number of services of INSTALL and the identifiers allocated in the optional EF
+  `a011`, `ss_tk_allocate_service_identifier()` and `_release_`, DECLARE SERVICE only
+  for an identifier of the application, the local connection event in SET UP EVENT
+  LIST once a service is declared and EVENT DOWNLOAD (local connection) for the
+  application that declared it.
 - The (U)SAT events of TS 31.130 for toolkit applications: FORMATTED_SMS_PP_ENV (a
   packet for the application's TAR, its MSL, the data deciphered,
   `ss_tk_secured_data()`, the posted data in the response packet),

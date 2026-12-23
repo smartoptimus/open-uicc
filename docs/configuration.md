@@ -100,6 +100,13 @@ none) and its 3 data bytes (TS 102 226 §8.2.1.3.2.5). INSTALL writes it from th
 access (`EA`/`81`) and administrative access (`EA`/`82`) parameters or the access
 domain of the SIM toolkit parameters (`EF`/`CA`). EF.ARR record 6.
 
+#### `3f00/a011`: service identifiers (optional)
+
+Linear fixed, one record of 2 bytes for each record of `a007`: the maximum number of
+services of the toolkit application (INSTALL, TS 102 226 §8.2.1.3.2.2.1, at most 8)
+and the service identifiers 0–7 allocated to it, one bit each (`FF FF`: free record).
+Without the file INSTALL with services is refused (`6A84`). EF.ARR record 6.
+
 #### `3f00/a00e`: RFM bindings (optional)
 
 Linear fixed, records of 20 bytes: TAR (3), length of an AID (1), AID (16, padded
@@ -361,14 +368,14 @@ ISIM → `7FF1`. See [`df_name.c`](../src/softsim/uicc/df_name.c).
 
 ### 1.4 Access to the secret files
 
-The 16-bit proprietary files (`a001`–`a010`, `a100`–`a120`) can be selected with
+The 16-bit proprietary files (`a001`–`a011`, `a100`–`a120`) can be selected with
 SELECT by FID, like other EFs. Only the 32-bit files (`5f100001`, `a1df1d01`) are
 unreachable by SELECT. The access rules come from EF.ARR (`3f00/2f06`):
 
 | EF.ARR record | Files | Test profile | Production profile |
 |---|---|---|---|
 | 7 | Secret files: `a001` (K, OPc), `a003` (PIN, PUK, ADM values), `a004` (OTA keys), `a008` (SCP03 keys), `a00b` (Tuak keys), `a00f` (OTA key sets) | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | READ: NEVER, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM |
-| 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a00d`, `a00e`, `a010`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
+| 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a00d`, `a00e`, `a010`, `a011`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
 
 The card reads its own keys without an access check: AUTHENTICATE, VERIFY and the
 other PIN commands, OTA and SCP03 work with READ: NEVER. Remote commands (RFM) run
