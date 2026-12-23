@@ -520,14 +520,18 @@ int main(void)
 	ss_log_mask = 0;
 
 	printf("== ISD without a secure channel\n");
-	expect("SELECT ISD", "00a4040008" ISD_AID "00", "6f418408" ISD_AID "a535732f06072a864886fc6b01", 0x9000);
+	expect("SELECT ISD", "00a4040008" ISD_AID "00", "6f4e8408" ISD_AID "a542733c06072a864886fc6b01", 0x9000);
 	expect("GET DATA card data", "80ca006600",
-	       "6631732f06072a864886fc6b01600c060a2a864886fc6b02020301630906072a864886fc6b03640b06092a864886fc6b040370",
+	       "663e733c06072a864886fc6b01600c060a2a864886fc6b02020301630906072a864886fc6b03640b06092a864886fc6b040370"
+	       "640b06092a864886fc6b040215",
 	       0x9000);
 	expect("GET DATA key information", "80ca00e000",
-	       "e012c004013088"
+	       "e024c004013088"
 	       "10c004023088"
 	       "10c004033088"
+	       "10c004012080"
+	       "10c004022080"
+	       "10c004032080"
 	       "10",
 	       0x9000);
 	expect("GET DATA sequence counter", "00ca00c100", "c103000000", 0x9000);
@@ -542,11 +546,11 @@ int main(void)
 	expect("INITIALIZE UPDATE unknown KVN", "805031000811223344556677880000", NULL, 0x6a88);
 
 	printf("== ISD over T=0\n");
-	expect_t0("SELECT ISD", "00a4040008" ISD_AID, NULL, 0x6143);
-	expect_t0("GET RESPONSE", "00c0000043", "6f418408" ISD_AID, 0x9000);
-	expect_t0("GET DATA, Le too short", "80ca006610", NULL, 0x6c33);
-	expect_t0("GET DATA, right Le", "80ca006633", "6631732f", 0x9000);
-	expect_t0("GET DATA, Le 00", "80ca006600", "6631732f", 0x9000);
+	expect_t0("SELECT ISD", "00a4040008" ISD_AID, NULL, 0x6150);
+	expect_t0("GET RESPONSE", "00c0000050", "6f4e8408" ISD_AID, 0x9000);
+	expect_t0("GET DATA, Le too short", "80ca006610", NULL, 0x6c40);
+	expect_t0("GET DATA, right Le", "80ca006640", "663e733c", 0x9000);
+	expect_t0("GET DATA, Le 00", "80ca006600", "663e733c", 0x9000);
 	expect_t0("INITIALIZE UPDATE, unknown KVN", "80503100081122334455667788", NULL, 0x6a88);
 	expect_t0("data shorter than P3", "8050000008112233", NULL, 0x6700);
 
@@ -680,9 +684,13 @@ int main(void)
 	ss_log_mask = 0;
 	expect("SELECT ISD", "00a4040008" ISD_AID "00", NULL, 0x9000);
 	expect("GET DATA key information", "80ca00e000",
-	       "e036c004013088"
+	       "e048c004013088"
 	       "10c004023088"
 	       "10c004033088"
+	       "10"
+	       "c004012080"
+	       "10c004022080"
+	       "10c004032080"
 	       "10"
 	       "c004013188"
 	       "20c004023188"

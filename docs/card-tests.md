@@ -72,7 +72,7 @@ and the PUK of the description before `--modify` or `--destructive`.
 | `cat` | TERMINAL PROFILE, FETCH and TERMINAL RESPONSE until nothing is pending | TS 31.111 5, 6.6 |
 | `ota` | RFM over SMS-PP DOWNLOAD with AES ciphering and CMAC, PoR in the SMS-DELIVER-REPORT; wrong checksum; replayed counter; the same with Triple DES ciphering and CBC MAC (feature `ota3des`) | TS 102 225; TS 102 226; TS 31.115 |
 | `suspend` | SUSPEND UICC, reset, RESUME with the token; the token is used up | TS 102 221 11.1.22 |
-| `gp` | SCP03 INITIALIZE UPDATE (card cryptogram), EXTERNAL AUTHENTICATE with C-MAC, a command with C-MAC, a wrong C-MAC | GP Card Specification v2.3 Amendment D |
+| `gp` | SCP03 and SCP02: INITIALIZE UPDATE (card cryptogram), EXTERNAL AUTHENTICATE with C-MAC, a command with C-MAC, a wrong C-MAC | GP Card Specification v2.3 Amendment D, v2.3.1 annex E |
 | `admin` | CREATE FILE, UPDATE and READ BINARY, DELETE FILE with ADM; skipped when the MF does not allow it | TS 102 222 |
 
 The OTA counter is taken from the clock (seconds since 1970), so it is higher
@@ -103,6 +103,7 @@ are skipped or fail. The description of the test profile in `files/` is
 | `ota_des_kic`, `ota_des_kid`, `ota_des_key_index` | Triple DES keys (24 bytes for three keys, 16 for two) and their key version, same TAR (feature `ota3des`) |
 | `isd_aid` | AID of the issuer security domain |
 | `scp03_kvn`, `scp03_enc`, `scp03_mac` | SCP03 key version (hex) and keys |
+| `scp02_kvn`, `scp02_enc`, `scp02_mac`, `scp02_dek` | SCP02 key version (hex) and DES keys of 16 bytes; without `scp02_kvn` the SCP02 test is skipped |
 | `suci_priv_a`, `suci_priv_b` | home network private keys of protection schemes A and B, 32 bytes |
 | `lchans` | number of logical channels besides the basic one |
 | `create_arr` | EF.ARR file and record (3 bytes) for the EF that `admin` creates |

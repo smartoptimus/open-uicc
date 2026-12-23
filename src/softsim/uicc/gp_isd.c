@@ -2,17 +2,21 @@
  * SPDX-License-Identifier: CC-BY-SA-4.0
  *
  * Issuer Security Domain (GlobalPlatform Card Specification v2.3, chapters
- * 7, 9 and 11) with Secure Channel Protocol '03' (Amendment D):
+ * 7, 9 and 11) with Secure Channel Protocol '03' (Amendment D) and '02'
+ * (annex E, option '15'):
  *
- * - INITIALIZE UPDATE / EXTERNAL AUTHENTICATE open a secure channel session
- *   at security level '00', '01', '03', '11', '13' or '33'; the session
- *   belongs to the logical channel. Once a level with C-MAC is set, every
- *   command must carry secure messaging; a missing or wrong C-MAC closes the
- *   session ('6982').
+ * - INITIALIZE UPDATE / EXTERNAL AUTHENTICATE open a secure channel session;
+ *   the key set named by P1 decides the protocol: an AES key set SCP03 at
+ *   security level '00', '01', '03', '11', '13' or '33', a DES key set SCP02
+ *   at '00', '01' or '03'. The session belongs to the logical channel. Once
+ *   a level with C-MAC is set, every command must carry secure messaging; a
+ *   missing or wrong C-MAC closes the session ('6982').
  * - GET DATA: card recognition data ('66'), key information template
  *   ('E0'), sequence counter ('C1').
  * - Card content management, only in a session with C-MAC: GET STATUS (TLV
- *   format), PUT KEY (AES key sets, keys encrypted with the DEK), INSTALL
+ *   format), PUT KEY (AES key sets for SCP03 with KVN '30'..'3F', DES key
+ *   sets for SCP02 with KVN '20'..'2F'; keys encrypted with the DEK of
+ *   SCP03 or the DEK session key of SCP02), INSTALL
  *   [for load], [for install], [for make selectable], LOAD (passed to the
  *   load file handler, see applet.h), DELETE and SET STATUS.
  *
@@ -22,6 +26,7 @@
  */
 
 #include <string.h>
+#include <open-uicc/softsim/crypto.h>
 #include <open-uicc/softsim/storage.h>
 #include <open-uicc/softsim/log.h>
 #include <open-uicc/softsim/mem.h>
@@ -34,6 +39,7 @@
 #include "uicc_lchan.h"
 #include "apdu.h"
 #include "fs.h"
+#include "scp02.h"
 #include "scp03.h"
 #include "sw.h"
 #include "utils.h"
@@ -54,13 +60,20 @@
 #define SW_ALGORITHM_NOT_SUPPORTED 0x9484
 #define SW_INVALID_KCV 0x9485
 
-/* Key type AES (table 11-16) and the key identifiers of an SCP03 key set */
+/* Key types AES and DES (table 11-16) and the key identifiers of a key set */
 #define KEY_TYPE_AES 0x88
+#define KEY_TYPE_DES 0x80
 #define KID_ENC 0x01
 
-/* Key version numbers of SCP03 key sets (Amendment D 7.2.2) */
+/* Key version numbers of SCP03 key sets (Amendment D 7.2.2) and of SCP02
+ * key sets (GlobalPlatform UICC Configuration) */
 #define KVN_MIN 0x30
 #define KVN_MAX 0x3F
+#define KVN_SCP02_MIN 0x20
+#define KVN_SCP02_MAX 0x2F
+
+/* key_len of a DES key set for SCP02: this bit and the key length */
+#define KEYSET_DES 0x80
 
 /* Plain response data is kept short enough to fit the response buffer after
  * R-ENCRYPTION padding (up to 16 bytes) and the R-MAC (8 bytes). */
@@ -77,7 +90,7 @@ static const uint8_t isd_privileges[3] = { 0x9E, 0xFE, 0x80 };
  * 2.3.1, card identification scheme, SCP03 with i = '70' */
 static const uint8_t card_recognition_data[] = {
 	0x73,
-	0x2F,
+	0x3C,
 	/* OID of the card recognition data */
 	0x06,
 	0x07,
@@ -129,6 +142,19 @@ static const uint8_t card_recognition_data[] = {
 	0x04,
 	0x03,
 	SCP03_I_PARAM,
+	0x64,
+	0x0B,
+	0x06,
+	0x09,
+	0x2A,
+	0x86,
+	0x48,
+	0x86,
+	0xFC,
+	0x6B,
+	0x04,
+	0x02,
+	SCP02_I,
 };
 
 /*! Record of the key set EF (SS_GP_KEYS_FID). A record with key_len 0 or
@@ -145,6 +171,7 @@ struct keyset_rec {
 /*! State of the ISD on one logical channel */
 struct isd_session {
 	struct ss_scp03_session scp;
+	struct ss_scp02_session scp02;
 	/* key set record of the session */
 	int key_rec;
 	/* GET STATUS [next occurrence] */
@@ -241,8 +268,15 @@ static int card_lifecycle_set(uint8_t state)
 	return ef_write(SS_GP_CARD_FID, 0, rec, sizeof(rec));
 }
 
+static bool keyset_des(const struct keyset_rec *ks)
+{
+	return ks->key_len == (KEYSET_DES | SCP02_KEY_LEN);
+}
+
 static bool keyset_valid(const struct keyset_rec *ks)
 {
+	if (keyset_des(ks))
+		return ks->kvn >= KVN_SCP02_MIN && ks->kvn <= KVN_SCP02_MAX;
 	return ss_scp03_key_len_valid(ks->key_len) && ks->kvn >= KVN_MIN && ks->kvn <= KVN_MAX;
 }
 
@@ -322,7 +356,8 @@ bool ss_gp_secure_channel_open(struct ss_context *ctx)
 	for (i = 0; i < SS_LCHAN_MAX; i++) {
 		lchan = i == 0 ? &ctx->lchan : ctx->lchan_ext[i - 1];
 		if (lchan && lchan->applet && lchan->applet->is_isd && lchan->applet->priv &&
-		    ((struct isd_session *)lchan->applet->priv)->scp.state != SS_SCP03_NONE)
+		    (((struct isd_session *)lchan->applet->priv)->scp.state != SS_SCP03_NONE ||
+		     ((struct isd_session *)lchan->applet->priv)->scp02.state != SS_SCP02_NONE))
 			return true;
 	}
 	return false;
@@ -345,9 +380,87 @@ void ss_gp_isd_deselect(struct ss_applet_session *s)
 static void session_abort(struct isd_session *isd)
 {
 	ss_scp03_session_clear(&isd->scp);
+	ss_scp02_session_clear(&isd->scp02);
 	isd->key_rec = -1;
 	isd->status_pending = false;
 	isd->load_pending = false;
+}
+
+/* INITIALIZE UPDATE with a DES key set (annex E.5.1): session keys from
+ * the sequence counter as it is; it counts up when EXTERNAL AUTHENTICATE
+ * succeeds (E.1.2). Response: key diversification data (10), key
+ * information (KVN, SCP '02'), sequence counter (2), card challenge (6),
+ * card cryptogram (8). */
+static uint16_t initialize_update_scp02(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data,
+					struct keyset_rec *ks, int rec)
+{
+	struct ss_scp02_keys keys;
+	uint8_t challenge[SCP02_CHALLENGE];
+	uint8_t *rsp = cmd->rsp;
+
+	if (ks->seq[1] == 0xFF && ks->seq[2] == 0xFF) {
+		ss_memzero(ks, sizeof(*ks));
+		return SS_SW_ERR_CONDITIONS;
+	}
+	if (ss_utils_random(challenge, sizeof(challenge)) < 0) {
+		ss_memzero(ks, sizeof(*ks));
+		return SS_SW_ERR_MEMORY;
+	}
+	memcpy(keys.enc, ks->enc, SCP02_KEY_LEN);
+	memcpy(keys.mac, ks->mac, SCP02_KEY_LEN);
+	memcpy(keys.dek, ks->dek, SCP02_KEY_LEN);
+	ss_scp02_session_init(&isd->scp02, &keys, ks->seq + 1, data, challenge);
+	isd->key_rec = rec;
+
+	memset(rsp, 0x00, 10);
+	rsp[10] = ks->kvn;
+	rsp[11] = 0x02;
+	memcpy(rsp + 12, ks->seq + 1, 2);
+	memcpy(rsp + 14, challenge, SCP02_CHALLENGE);
+	ss_scp02_card_cryptogram(rsp + 20, &isd->scp02);
+	cmd->rsp_len = 28;
+
+	ss_memzero(ks, sizeof(*ks));
+	ss_memzero(&keys, sizeof(keys));
+	return SS_SW_OK;
+}
+
+/* EXTERNAL AUTHENTICATE of SCP02 (E.5.2): security level '00', '01' or
+ * '03'; the sequence counter of the key set counts the session */
+static uint16_t external_authenticate_scp02(struct isd_session *isd, struct ss_applet_cmd *cmd)
+{
+	struct keyset_rec ks;
+	uint8_t sl = cmd->p1;
+	unsigned int seq;
+
+	if (cmd->p2 != 0x00 || !(sl == 0x00 || sl == 0x01 || sl == 0x03)) {
+		session_abort(isd);
+		return SS_SW_ERR_P1P2_INCORRECT;
+	}
+	if (cmd->lc != 2 * SCP02_BLOCK) {
+		session_abort(isd);
+		return SS_SW_ERR_LENGTH;
+	}
+	if (ss_scp02_external_authenticate(&isd->scp02, cmd->cla, sl, cmd->data, cmd->lc) < 0) {
+		SS_LOGP(SADMIN, LERROR, "EXTERNAL AUTHENTICATE failed\n");
+		session_abort(isd);
+		return SW_AUTH_FAILED;
+	}
+	if (ef_read(SS_GP_KEYS_FID, isd->key_rec, &ks, sizeof(ks)) < 0) {
+		session_abort(isd);
+		return SS_SW_ERR_MEMORY;
+	}
+	seq = ((unsigned int)ks.seq[1] << 8 | ks.seq[2]) + 1;
+	ks.seq[1] = (uint8_t)(seq >> 8);
+	ks.seq[2] = (uint8_t)seq;
+	if (ef_write(SS_GP_KEYS_FID, isd->key_rec, &ks, sizeof(ks)) < 0) {
+		ss_memzero(&ks, sizeof(ks));
+		session_abort(isd);
+		return SS_SW_ERR_MEMORY;
+	}
+	ss_memzero(&ks, sizeof(ks));
+	SS_LOGP(SADMIN, LINFO, "SCP02 session open, security level %02x\n", sl);
+	return SS_SW_OK;
 }
 
 /* INITIALIZE UPDATE (Amendment D 7.1.1) */
@@ -369,6 +482,8 @@ static uint16_t initialize_update(struct isd_session *isd, struct ss_applet_cmd 
 	rec = keyset_find(cmd->p1, &ks);
 	if (rec < 0)
 		return SS_SW_ERR_REF_NOT_FOUND;
+	if (keyset_des(&ks))
+		return initialize_update_scp02(isd, cmd, data, &ks, rec);
 
 	/* The sequence counter of the key set counts the sessions; the card
 	 * challenge is derived from its new value (6.2.2.1). It never wraps. */
@@ -412,6 +527,8 @@ static uint16_t external_authenticate(struct isd_session *isd, struct ss_applet_
 {
 	uint8_t sl = cmd->p1;
 
+	if (isd->scp02.state == SS_SCP02_INITIATED)
+		return external_authenticate_scp02(isd, cmd);
 	if (isd->scp.state != SS_SCP03_INITIATED) {
 		session_abort(isd);
 		return SS_SW_ERR_CONDITIONS;
@@ -468,8 +585,8 @@ static uint16_t get_data(struct ss_applet_cmd *cmd, size_t lc)
 				rsp[len++] = 0x04;
 				rsp[len++] = kid;
 				rsp[len++] = ks.kvn;
-				rsp[len++] = KEY_TYPE_AES;
-				rsp[len++] = ks.key_len;
+				rsp[len++] = keyset_des(&ks) ? KEY_TYPE_DES : KEY_TYPE_AES;
+				rsp[len++] = keyset_des(&ks) ? SCP02_KEY_LEN : ks.key_len;
 			}
 		}
 		ss_memzero(&ks, sizeof(ks));
@@ -674,20 +791,40 @@ static uint16_t get_status(struct isd_session *isd, struct ss_applet_cmd *cmd, c
  * PUT KEY (11.8, Amendment D 7.2)
  * ---------------------------------------------------------------------- */
 
-/* Parse and decrypt one key data field in the basic format (table 11-68).
+/* Decrypt key data with the DEK of the session: SCP02 its DEK session key
+ * (Triple DES ECB, blocks of 8), SCP03 the static DEK of its key set (AES
+ * CBC, blocks of 16). Returns the block size, 0 on failure. */
+static size_t dek_decrypt(const struct isd_session *isd, const struct ss_scp03_keys *session_keys, uint8_t *data,
+			  size_t len, bool check_only)
+{
+	if (isd->scp02.state == SS_SCP02_AUTHENTICATED) {
+		if (len % SCP02_BLOCK || (!check_only && ss_scp02_dek_decrypt(&isd->scp02, data, len) < 0))
+			return 0;
+		return SCP02_BLOCK;
+	}
+	if (len % SCP03_BLOCK)
+		return 0;
+	if (!check_only)
+		ss_scp03_dek_decrypt(session_keys, data, len);
+	return SCP03_BLOCK;
+}
+
+/* Parse and decrypt one key data field in the basic format (table 11-68):
+ * an AES key (type '88') of 16, 24 or 32 bytes or a DES key ('80') of 16.
  * Returns the number of bytes used, or 0 with *sw set. */
-static size_t key_data_parse(const struct ss_scp03_keys *session_keys, const uint8_t *in, size_t avail, uint8_t *key,
-			     uint8_t *key_len, uint16_t *sw)
+static size_t key_data_parse(const struct isd_session *isd, const struct ss_scp03_keys *session_keys, const uint8_t *in,
+			     size_t avail, uint8_t *key, uint8_t *key_len, uint8_t *key_type, uint16_t *sw)
 {
 	uint8_t block[SCP03_KEY_MAX + SCP03_BLOCK];
 	uint8_t kcv[3];
-	size_t pos = 0, kcb_len, clear_len;
+	size_t pos = 0, kcb_len, clear_len, bs = isd->scp02.state == SS_SCP02_AUTHENTICATED ? SCP02_BLOCK : SCP03_BLOCK;
 	const uint8_t *kcb;
 
 	*sw = SS_SW_ERR_DATA;
 	if (avail < 2)
 		return 0;
-	if (in[pos++] != KEY_TYPE_AES) {
+	*key_type = in[pos++];
+	if (*key_type != KEY_TYPE_AES && *key_type != KEY_TYPE_DES) {
 		*sw = SW_ALGORITHM_NOT_SUPPORTED;
 		return 0;
 	}
@@ -699,19 +836,23 @@ static size_t key_data_parse(const struct ss_scp03_keys *session_keys, const uin
 
 	/* A key whose length is not a multiple of the block size is padded and
 	 * preceded by its length (table 11-70) */
-	if (kcb_len % SCP03_BLOCK) {
+	if (kcb_len % bs) {
 		clear_len = kcb[0];
 		kcb++;
 		kcb_len--;
-		if (kcb_len % SCP03_BLOCK || clear_len > kcb_len || kcb_len - clear_len >= SCP03_BLOCK)
+		if (kcb_len % bs || clear_len > kcb_len || kcb_len - clear_len >= bs)
 			return 0;
 	} else {
 		clear_len = kcb_len;
 	}
-	if (!ss_scp03_key_len_valid(clear_len) || kcb_len > sizeof(block))
+	if ((*key_type == KEY_TYPE_AES ? !ss_scp03_key_len_valid(clear_len) : clear_len != SCP02_KEY_LEN) ||
+	    kcb_len > sizeof(block))
 		return 0;
 	memcpy(block, kcb, kcb_len);
-	ss_scp03_dek_decrypt(session_keys, block, kcb_len);
+	if (!dek_decrypt(isd, session_keys, block, kcb_len, false)) {
+		ss_memzero(block, sizeof(block));
+		return 0;
+	}
 	memcpy(key, block, clear_len);
 	*key_len = clear_len;
 	ss_memzero(block, sizeof(block));
@@ -722,7 +863,10 @@ static size_t key_data_parse(const struct ss_scp03_keys *session_keys, const uin
 	if (in[pos] == 3) {
 		if (pos + 4 > avail)
 			return 0;
-		ss_scp03_kcv(kcv, key, clear_len);
+		if (*key_type == KEY_TYPE_DES)
+			ss_scp02_kcv(kcv, key, clear_len);
+		else
+			ss_scp03_kcv(kcv, key, clear_len);
 		if (memcmp(kcv, in + pos + 1, 3)) {
 			*sw = SW_INVALID_KCV;
 			return 0;
@@ -738,7 +882,7 @@ static uint16_t put_key(struct isd_session *isd, struct ss_applet_cmd *cmd, cons
 	struct keyset_rec ks, cur, other;
 	struct ss_scp03_keys session_keys;
 	uint8_t *keys[3];
-	uint8_t key_len[3];
+	uint8_t key_len[3], key_type[3];
 	uint8_t new_kvn;
 	size_t pos = 1, n;
 	uint16_t sw = SS_SW_OK;
@@ -751,7 +895,7 @@ static uint16_t put_key(struct isd_session *isd, struct ss_applet_cmd *cmd, cons
 	if (lc < 1)
 		return SS_SW_ERR_LENGTH;
 	new_kvn = data[0];
-	if (new_kvn < KVN_MIN || new_kvn > KVN_MAX)
+	if (!(new_kvn >= KVN_MIN && new_kvn <= KVN_MAX) && !(new_kvn >= KVN_SCP02_MIN && new_kvn <= KVN_SCP02_MAX))
 		return SS_SW_ERR_DATA;
 
 	/* the new KVN must not name another key set */
@@ -782,10 +926,13 @@ static uint16_t put_key(struct isd_session *isd, struct ss_applet_cmd *cmd, cons
 	ss_memzero(&cur, sizeof(cur));
 
 	/* the keys are encrypted with the DEK of the session's key set */
-	if (ef_read(SS_GP_KEYS_FID, isd->key_rec, &cur, sizeof(cur)) < 0)
-		return SS_SW_ERR_MEMORY;
-	keyset_to_keys(&session_keys, &cur);
-	ss_memzero(&cur, sizeof(cur));
+	memset(&session_keys, 0, sizeof(session_keys));
+	if (isd->scp02.state != SS_SCP02_AUTHENTICATED) {
+		if (ef_read(SS_GP_KEYS_FID, isd->key_rec, &cur, sizeof(cur)) < 0)
+			return SS_SW_ERR_MEMORY;
+		keyset_to_keys(&session_keys, &cur);
+		ss_memzero(&cur, sizeof(cur));
+	}
 
 	memset(&ks, 0, sizeof(ks));
 	ks.kvn = new_kvn;
@@ -793,16 +940,22 @@ static uint16_t put_key(struct isd_session *isd, struct ss_applet_cmd *cmd, cons
 	keys[1] = ks.mac;
 	keys[2] = ks.dek;
 	for (i = 0; i < 3; i++) {
-		n = key_data_parse(&session_keys, data + pos, lc - pos, keys[i], &key_len[i], &sw);
+		n = key_data_parse(isd, &session_keys, data + pos, lc - pos, keys[i], &key_len[i], &key_type[i], &sw);
 		if (!n)
 			goto out;
 		pos += n;
 	}
-	if (pos != lc || key_len[1] != key_len[0] || key_len[2] != key_len[0]) {
+	if (pos != lc || key_len[1] != key_len[0] || key_len[2] != key_len[0] || key_type[1] != key_type[0] ||
+	    key_type[2] != key_type[0]) {
 		sw = SS_SW_ERR_DATA;
 		goto out;
 	}
-	ks.key_len = key_len[0];
+	/* AES keys for SCP03 with KVN '3x', DES keys for SCP02 with KVN '2x' */
+	ks.key_len = key_type[0] == KEY_TYPE_DES ? (uint8_t)(KEYSET_DES | key_len[0]) : key_len[0];
+	if (!keyset_valid(&ks)) {
+		sw = SS_SW_ERR_DATA;
+		goto out;
+	}
 
 	if (ef_write(SS_GP_KEYS_FID, rec, &ks, sizeof(ks)) < 0) {
 		sw = SS_SW_ERR_MEMORY;
@@ -811,8 +964,12 @@ static uint16_t put_key(struct isd_session *isd, struct ss_applet_cmd *cmd, cons
 
 	/* response: the new KVN and the key check values */
 	cmd->rsp[0] = new_kvn;
-	for (i = 0; i < 3; i++)
-		ss_scp03_kcv(cmd->rsp + 1 + 3 * i, keys[i], ks.key_len);
+	for (i = 0; i < 3; i++) {
+		if (key_type[0] == KEY_TYPE_DES)
+			ss_scp02_kcv(cmd->rsp + 1 + 3 * i, keys[i], key_len[0]);
+		else
+			ss_scp03_kcv(cmd->rsp + 1 + 3 * i, keys[i], key_len[0]);
+	}
 	cmd->rsp_len = 10;
 	SS_LOGP(SADMIN, LINFO, "key set %02x stored\n", new_kvn);
 out:
@@ -1209,7 +1366,7 @@ uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cm
 		return external_authenticate(isd, cmd);
 
 	/* Only EXTERNAL AUTHENTICATE may follow INITIALIZE UPDATE */
-	if (isd->scp.state == SS_SCP03_INITIATED)
+	if (isd->scp.state == SS_SCP03_INITIATED || isd->scp02.state == SS_SCP02_INITIATED)
 		session_abort(isd);
 
 	if (lc > sizeof(data))
@@ -1219,6 +1376,19 @@ uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cm
 	if (isd->scp.state == SS_SCP03_AUTHENTICATED && cmd->ins != INS_INITIALIZE_UPDATE) {
 		if (isd->scp.security_level & SCP03_SL_CMAC) {
 			if (!sm || ss_scp03_unwrap(&isd->scp, cmd->cla, cmd->ins, cmd->p1, cmd->p2, data, &lc) < 0) {
+				SS_LOGP(SADMIN, LERROR, "secure messaging error, session closed\n");
+				session_abort(isd);
+				ss_memzero(data, sizeof(data));
+				return SS_SW_ERR_SECURITY_STATUS;
+			}
+			protected_cmd = true;
+		} else if (sm) {
+			session_abort(isd);
+			return SS_SW_ERR_SECURITY_STATUS;
+		}
+	} else if (isd->scp02.state == SS_SCP02_AUTHENTICATED && cmd->ins != INS_INITIALIZE_UPDATE) {
+		if (isd->scp02.security_level & SCP02_SL_CMAC) {
+			if (!sm || ss_scp02_unwrap(&isd->scp02, cmd->cla, cmd->ins, cmd->p1, cmd->p2, data, &lc) < 0) {
 				SS_LOGP(SADMIN, LERROR, "secure messaging error, session closed\n");
 				session_abort(isd);
 				ss_memzero(data, sizeof(data));

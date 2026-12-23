@@ -62,6 +62,12 @@ struct card_conf {
 	uint8_t scp03_kvn;
 	uint8_t scp03_enc[16];
 	uint8_t scp03_mac[16];
+	/* SCP02: KVN and the three DES keys of 16 bytes */
+	bool have_scp02;
+	uint8_t scp02_kvn;
+	uint8_t scp02_enc[16];
+	uint8_t scp02_mac[16];
+	uint8_t scp02_dek[16];
 	/* SUCI: home network private keys of profile A and B */
 	uint8_t suci_priv_a[32];
 	uint8_t suci_priv_b[32];

@@ -3,13 +3,15 @@
  *
  * Card application toolkit start-up (3GPP TS 31.111 5, 6.6), SUSPEND UICC
  * (ETSI TS 102 221 11.1.22), GlobalPlatform SCP03 (GP Card Specification
- * v2.3 Amendment D) and CREATE FILE / DELETE FILE (ETSI TS 102 222).
+ * v2.3 Amendment D) and SCP02 (annex E, option '15'), and CREATE FILE /
+ * DELETE FILE (ETSI TS 102 222).
  */
 
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include "crypto/ss_aes.h"
+#include "crypto/ss_des.h"
 #include "test.h"
 
 /* --------------------------------------------------------------- CAT */
@@ -181,6 +183,129 @@ void t_scp03(void)
 	ss_aes_cmac(chain, s_mac, 16, mac_in, 16 + 7, NULL, 0);
 	memcpy(cmd, ea, 7);
 	memcpy(cmd + 7, chain, 8);
+	cmd[15] = 0x00;
+	CHECK_SW(tx_bin(cmd, 16), 0x9000);
+	/* a wrong C-MAC ends the session */
+	cmd[14] ^= 1;
+	CHECK(tx_bin(cmd, 16) != 0x9000);
+	(void)s_enc;
+}
+
+/* ------------------------------------------------------------- SCP02 */
+
+/* Session key: Triple DES CBC of constant || sequence counter || '00'... */
+static void scp02_derive(uint8_t out[16], const uint8_t key[16], uint16_t constant, const uint8_t seq[2])
+{
+	struct ss_tdes_key ks;
+	uint8_t iv[8] = { 0 };
+
+	memset(out, 0, 16);
+	out[0] = (uint8_t)(constant >> 8);
+	out[1] = (uint8_t)constant;
+	memcpy(out + 2, seq, 2);
+	ss_tdes_setkey(&ks, key, 16);
+	ss_tdes_cbc(&ks, false, iv, out, 16);
+	ss_tdes_wipe(&ks);
+}
+
+/* Single DES plus final Triple DES MAC of msg padded with '80' '00'... */
+static void scp02_mac(uint8_t out[8], const uint8_t key[16], const uint8_t icv[8], const uint8_t *msg, size_t len)
+{
+	struct ss_des_key k1;
+	struct ss_tdes_key k12;
+	uint8_t m[64] = { 0 }, chain[8];
+	size_t padded = (len / 8 + 1) * 8, i, j;
+
+	REQUIRE(padded <= sizeof(m));
+	memcpy(m, msg, len);
+	m[len] = 0x80;
+	ss_des_setkey(&k1, key);
+	ss_tdes_setkey(&k12, key, 16);
+	memcpy(chain, icv, 8);
+	for (i = 0; i < padded; i += 8) {
+		for (j = 0; j < 8; j++)
+			chain[j] ^= m[i + j];
+		if (i + 8 < padded)
+			ss_des_block(&k1, false, chain, chain);
+		else
+			ss_tdes_block(&k12, false, chain, chain);
+	}
+	memcpy(out, chain, 8);
+	ss_tdes_wipe(&k12);
+}
+
+/* Full Triple DES MAC of 16 bytes padded with a block '80 00...' */
+static void scp02_cryptogram(uint8_t out[8], const uint8_t key[16], const uint8_t data[16])
+{
+	struct ss_tdes_key ks;
+	uint8_t buf[24] = { 0 }, iv[8] = { 0 };
+
+	memcpy(buf, data, 16);
+	buf[16] = 0x80;
+	ss_tdes_setkey(&ks, key, 16);
+	ss_tdes_cbc(&ks, false, iv, buf, 24);
+	memcpy(out, iv, 8);
+	ss_tdes_wipe(&ks);
+}
+
+void t_scp02(void)
+{
+	uint8_t host[8], s_enc[16], c_mac[16], block[16], crypt[8], icv[8], ea[13], cmd[32], seq[2], card[6];
+	unsigned int seed = (unsigned int)time(NULL) ^ 0x5a5a;
+	struct ss_des_key k1;
+	int i;
+
+	if (!conf.have_scp02)
+		skip("no SCP02 keys in the description");
+	for (i = 0; i < 8; i++)
+		host[i] = (uint8_t)rand_r(&seed);
+	{
+		uint8_t sel[5 + 16] = { 0x00, 0xA4, 0x04, 0x00, (uint8_t)conf.isd_aid_len };
+
+		memcpy(sel + 5, conf.isd_aid, conf.isd_aid_len);
+		sel[5 + conf.isd_aid_len] = 0x00;
+		REQUIRE(tx_bin(sel, 6 + conf.isd_aid_len) == 0x9000);
+	}
+	/* INITIALIZE UPDATE: diversification data, KVN, '02', sequence
+	 * counter, card challenge, card cryptogram */
+	memcpy(cmd, "\x80\x50\x00\x00\x08", 5);
+	cmd[2] = conf.scp02_kvn;
+	memcpy(cmd + 5, host, 8);
+	cmd[13] = 0x00;
+	REQUIRE(tx_bin(cmd, 14) == 0x9000);
+	REQUIRE(rsp_len >= 28 && rsp[11] == 0x02);
+	note("KVN %02x, sequence counter %02x%02x", rsp[10], rsp[12], rsp[13]);
+	memcpy(seq, rsp + 12, 2);
+	memcpy(card, rsp + 14, 6);
+	scp02_derive(s_enc, conf.scp02_enc, 0x0182, seq);
+	scp02_derive(c_mac, conf.scp02_mac, 0x0101, seq);
+	memcpy(block, host, 8);
+	memcpy(block + 8, seq, 2);
+	memcpy(block + 10, card, 6);
+	scp02_cryptogram(crypt, s_enc, block);
+	CHECK(memcmp(crypt, rsp + 20, 8) == 0);
+	memcpy(block, seq, 2);
+	memcpy(block + 2, card, 6);
+	memcpy(block + 8, host, 8);
+	scp02_cryptogram(crypt, s_enc, block);
+
+	/* EXTERNAL AUTHENTICATE at security level '01', C-MAC from a zero ICV */
+	memcpy(ea, "\x84\x82\x01\x00\x10", 5);
+	memcpy(ea + 5, crypt, 8);
+	memset(icv, 0, 8);
+	scp02_mac(icv, c_mac, icv, ea, 13);
+	memcpy(cmd, ea, 13);
+	memcpy(cmd + 13, icv, 8);
+	CHECK_SW(tx_bin(cmd, 21), 0x9000);
+
+	/* GET STATUS of the ISD with C-MAC; the ICV is the last C-MAC under
+	 * single DES with the first half of the C-MAC key */
+	ss_des_setkey(&k1, c_mac);
+	ss_des_block(&k1, false, icv, icv);
+	memcpy(ea, "\x84\xF2\x80\x02\x0A\x4F\x00", 7);
+	scp02_mac(icv, c_mac, icv, ea, 7);
+	memcpy(cmd, ea, 7);
+	memcpy(cmd + 7, icv, 8);
 	cmd[15] = 0x00;
 	CHECK_SW(tx_bin(cmd, 16), 0x9000);
 	/* a wrong C-MAC ends the session */

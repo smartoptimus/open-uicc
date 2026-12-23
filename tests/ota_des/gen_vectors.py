@@ -8,6 +8,7 @@ Python package 'cryptography'), so that the card's DES, its MAC and the
 packet layout are checked against another implementation.
 
     python3 tests/ota_des/gen_vectors.py > tests/ota_des/vectors.h
+    clang-format -i tests/ota_des/vectors.h
 
 Only needed when the vectors change; the test itself does not run Python.
 """

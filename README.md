@@ -45,13 +45,15 @@ What the card does
 
 **GlobalPlatform**
 - Issuer Security Domain (Card Specification v2.3): GET DATA, GET STATUS, INSTALL,
-  LOAD, DELETE, SET STATUS, PUT KEY; SCP03 with AES-128/192/256 and all security
+  LOAD, DELETE, SET STATUS, PUT KEY (AES and DES key sets); SCP02 (option `15`: C-MAC,
+  C-DECRYPTION) with DES key sets; SCP03 with AES-128/192/256 and all security
   levels.
 - Card applications in C next to the file system, selected by AID on any channel,
   and an interface for a virtual machine to load code.
 
-**Not there (yet)**: a Java Card virtual machine, CAT beyond OTA and REFRESH, secure
-messaging other than SCP03, supplementary security domains, BIP, eUICC (SGP.22/32).
+**Not there (yet)**: a Java Card virtual machine, CAT beyond OTA and REFRESH, remote
+applet management, R-MAC for SCP02 and SCP81, supplementary security domains, BIP,
+eUICC (SGP.22/32).
 
 Building
 --------
@@ -85,7 +87,7 @@ Tests
 -----
 
 - `uicc-test` checks a card as the terminal and the network see it: files, PINs, AKA,
-  channels, SUCI, CAT, OTA, SUSPEND, SCP03. The same tests and the APDU scripts of
+  channels, SUCI, CAT, OTA, SUSPEND, SCP03, SCP02. The same tests and the APDU scripts of
   [`tests/scripts`](tests/scripts) run against this library and against a physical
   card in a reader ([docs/card-tests.md](docs/card-tests.md)).
 - Unit tests for the layers below the commands, fuzz targets on command sessions

@@ -220,22 +220,24 @@ Linear fixed, 8 records of 40 bytes, `struct ss_applet_instance` in
 
 Default: empty.
 
-#### `3f00/a008`: SCP03 key sets of the ISD
+#### `3f00/a008`: key sets of the ISD (SCP03 and SCP02)
 
 Linear fixed, 4 records of 101 bytes, `struct keyset_rec` in `gp_isd.c`. Read by
-INITIALIZE UPDATE, written by PUT KEY.
+INITIALIZE UPDATE, written by PUT KEY. The key set named by INITIALIZE UPDATE decides
+the protocol: an AES key set SCP03, a DES key set SCP02.
 
 | Offset | Length | Field |
 |---|---|---|
-| 0 | 1 | KVN (`30`–`3F`; `FF` = free record) |
-| 1 | 1 | Key length: 16, 24 or 32 |
-| 2 | 3 | Sequence counter of the key set |
-| 5 | 32 | K-ENC (only the first `key length` bytes are used) |
+| 0 | 1 | KVN: `30`–`3F` for an AES key set, `20`–`2F` for a DES key set; `FF` = free record |
+| 1 | 1 | Keys: 16, 24 or 32 for AES (SCP03); `90` for DES keys of 16 bytes (SCP02: bit `80` and the length) |
+| 2 | 3 | Sequence counter of the key set: 3 bytes for SCP03; SCP02 uses the last 2, counted when EXTERNAL AUTHENTICATE succeeds |
+| 5 | 32 | K-ENC (only the first 16, 24 or 32 bytes are used) |
 | 37 | 32 | K-MAC |
 | 69 | 32 | K-DEK |
 
 Default: KVN `30`, AES-128, the public pySim test keys K-ENC `000102…0f`,
-K-MAC `101112…1f`, K-DEK `202122…2f`.
+K-MAC `101112…1f`, K-DEK `202122…2f`; KVN `20`, DES, the GlobalPlatform test keys
+`404142…4f` for all three.
 
 #### `3f00/a009`: state stored by SUSPEND UICC
 
@@ -355,8 +357,8 @@ To change one of these values, change the code and rebuild.
 | ATR | `ss_atr()` in [`softsim.c`](../src/softsim/uicc/softsim.c) | `3B 9F 01 80 1F 87 80 31 E0 73 FE 21 xx 67 4F 55 49 43 43 03 00` + TCK (see below) |
 | ISD AID | `ss_gp_isd_aid` in [`applet.c`](../src/softsim/uicc/applet.c) | `A000000151000000` |
 | ISD privileges | `isd_privileges` in `gp_isd.c` | `9E FE 80` |
-| Card recognition data (GET DATA `66`) | `card_recognition_data` in `gp_isd.c` | GP 2.3.1, SCP03 with i = `70` |
-| SCP03 KVN range | `KVN_MIN`, `KVN_MAX` in `gp_isd.c` | `30`–`3F` |
+| Card recognition data (GET DATA `66`) | `card_recognition_data` in `gp_isd.c` | GP 2.3.1, SCP03 with i = `70`, SCP02 with i = `15` |
+| KVN ranges | `KVN_MIN`, `KVN_MAX`, `KVN_SCP02_MIN`, `KVN_SCP02_MAX` in `gp_isd.c` | SCP03 `30`–`3F`, SCP02 `20`–`2F` |
 | AID prefixes of USIM and ISIM for AUTHENTICATE | `usim_aid_prefix`, `isim_aid_prefix` in `uicc_auth.c` | `A0000000871002`, `A0000000871004` |
 | IND length of SQN | `SS_MILENAGE_IND_LEN` in `ss_milenage.h` | 5 bits (32 files `a100`–`a11f`) |
 | AMF for re-synchronization | `amf_resync` in `ss_milenage_usim.c` | `0000` (TS 33.102 §6.3.3) |
@@ -391,7 +393,7 @@ Set with `cmake -D<option>=ON`. Full list in [`CMakeLists.txt`](../CMakeLists.tx
 | `CONFIG_SS_STORAGE_PATH_MAX` | Maximum length of a path (100) |
 | `CONFIG_SS_LCHAN_MAX` | Number of logical channels, basic channel included (4; 1–20). Also changes the ATR |
 | `CONFIG_DISABLE_SMS` | No SMS, OTA/RFM and REFRESH |
-| `CONFIG_DISABLE_GP` | No applications, ISD and SCP03 |
+| `CONFIG_DISABLE_GP` | No applications, ISD, SCP03 and SCP02 |
 | `CONFIG_DISABLE_SUSPEND` | No SUSPEND UICC |
 | `CONFIG_EXTERNAL_CRYPTO_IMPL` | AES comes from the integrator |
 | `CONFIG_EXTERNAL_KEY_LOAD` | Keys come from `ss_load_key_external()` (for example, a secure element); the files hold key identifiers |
@@ -411,7 +413,7 @@ Functions that the integrator can replace (details in
 
 | Function | Header | Default |
 |---|---|---|
-| `ss_utils_random()` | [`crypto.h`](../include/open-uicc/softsim/crypto.h) | `getrandom()`, then `/dev/urandom` ([`random.c`](../src/softsim/random.c)). On a microcontroller, connect it to the hardware RNG. The SUSPEND token and the SCP03 card challenge use it |
+| `ss_utils_random()` | [`crypto.h`](../include/open-uicc/softsim/crypto.h) | `getrandom()`, then `/dev/urandom` ([`random.c`](../src/softsim/random.c)). On a microcontroller, connect it to the hardware RNG. The SUSPEND token and the SCP02 card challenge use it |
 | `ss_utils_aes_*` | `crypto.h` | Own constant-time AES (`CONFIG_EXTERNAL_CRYPTO_IMPL` replaces it) |
 | `ss_load_key_external()` | [`ss_crypto_extension.h`](../include/open-uicc/utils/ss_crypto_extension.h) | Not used (`CONFIG_EXTERNAL_KEY_LOAD`) |
 | `ss_fopen()`, `ss_fread()`, …, `ss_truncate()` | [`fs.h`](../include/open-uicc/softsim/fs.h) | POSIX files ([`fs.c`](../src/softsim/fs.c)) |
@@ -426,7 +428,8 @@ Functions that the integrator can replace (details in
 3. `a004`: own KIc/KID for each TAR (and remove the test keys of other algorithms
    and the TAR `B00012` that needs only a redundancy check); MSL `16` or higher.
 4. `a005`: counters at 0.
-5. `a008`: own SCP03 keys (or PUT KEY at personalization), the test key set deleted.
+5. `a008`: own SCP03 or SCP02 keys (or PUT KEY at personalization), the test key sets
+   (KVN `30` and `20`) deleted.
 6. `a100`–`a11f` at 0, `a120` to suit the HSS/AuC.
 7. `2fe2`, `6f07`, `6f42`: ICCID, IMSI, SMSP of the card.
 8. `ss_utils_random()`: a true RNG on the target.

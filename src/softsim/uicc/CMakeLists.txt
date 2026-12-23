@@ -36,6 +36,7 @@ set(uicc_collection
 	proactive.c
 	uicc_suspend.c
 	scp03.c
+	scp02.c
 	applet.c
 	gp_isd.c
 )
@@ -50,7 +51,7 @@ endif()
 # Drop card applications, the GlobalPlatform ISD and SCP03; SELECT by DF name
 # then only finds ADFs, and applet.h of the public API has no implementation.
 if(CONFIG_DISABLE_GP)
-	list(REMOVE_ITEM uicc_collection applet.c gp_isd.c scp03.c)
+	list(REMOVE_ITEM uicc_collection applet.c gp_isd.c scp03.c scp02.c)
 endif()
 
 # Add log.c to get fcp_test working with CTest. It has otherwise been removed from the

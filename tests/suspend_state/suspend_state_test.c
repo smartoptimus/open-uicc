@@ -137,7 +137,7 @@ int main(void)
 			sprintf(hex + 10 + 2 * i, "%02x", token[i]);
 		assert(send(NULL, hex, NULL) == 0x9000);
 	}
-	assert(send(NULL, "80ca006600", "6631") == 0x9000);
+	assert(send(NULL, "80ca006600", "663e") == 0x9000);
 #endif
 
 	printf("== suspended on channel 1\n");

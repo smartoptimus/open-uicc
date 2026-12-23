@@ -30,6 +30,9 @@ CC BY-SA 4.0.
   cryptographic checksum, redundancy checks with CRC 16 and CRC 32, an algorithm
   taken from the key; OTA key records with the algorithm and length of each key
   (AES-192/256 too); DES and Triple DES in the crypto library.
+- SCP02 (GlobalPlatform annex E, option '15'): DES key sets with KVN '20'..'2F',
+  C-MAC with ICV encryption, C-DECRYPTION, PUT KEY of DES keys under the DEK session
+  key; the card recognition data name SCP02 too.
 - Master image and cards: the master card is packed as an image before it is locked;
   each card is made from it with its own ICCID, IMSI, K, OPc and PINs, then locked and
   tested with its own card description (`utils/image.py`).

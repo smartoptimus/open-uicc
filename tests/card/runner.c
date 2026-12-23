@@ -282,6 +282,9 @@ static bool conf_line(char *line, const char *where)
 	HEX("isd_aid", conf.isd_aid, &conf.isd_aid_len);
 	HEX("scp03_enc", conf.scp03_enc, NULL);
 	HEX("scp03_mac", conf.scp03_mac, NULL);
+	HEX("scp02_enc", conf.scp02_enc, NULL);
+	HEX("scp02_mac", conf.scp02_mac, NULL);
+	HEX("scp02_dek", conf.scp02_dek, NULL);
 #undef STR
 #undef HEX
 	if (!strcmp(k, "op")) {
@@ -295,6 +298,9 @@ static bool conf_line(char *line, const char *where)
 		conf.ota_key_index = (uint8_t)strtoul(v, NULL, 0);
 	} else if (!strcmp(k, "ota_des_key_index")) {
 		conf.ota_des_key_index = (uint8_t)strtoul(v, NULL, 0);
+	} else if (!strcmp(k, "scp02_kvn")) {
+		conf.scp02_kvn = (uint8_t)strtoul(v, NULL, 16);
+		conf.have_scp02 = true;
 	} else if (!strcmp(k, "scp03_kvn")) {
 		conf.scp03_kvn = (uint8_t)strtoul(v, NULL, 16);
 	} else if (!strcmp(k, "lchans")) {

@@ -6,7 +6,7 @@ The code view, for people changing this library.
 
 | Target | Sources | Role |
 |---|---|---|
-| `uicc` | [`src/softsim/uicc/`](../src/softsim/uicc) | The card: APDU codec + dispatch, filesystem, PIN, authentication glue, CAT, OTA, applications + GlobalPlatform ISD + SCP03 (`applet.c`, `gp_isd.c`, `scp03.c`) |
+| `uicc` | [`src/softsim/uicc/`](../src/softsim/uicc) | The card: APDU codec + dispatch, filesystem, PIN, authentication glue, CAT, OTA, applications + GlobalPlatform ISD + SCP03 and SCP02 (`applet.c`, `gp_isd.c`, `scp03.c`, `scp02.c`) |
 | `milenage` | [`src/softsim/milenage/`](../src/softsim/milenage) | MILENAGE f1–f5* (TS 35.206, `ss_milenage.c`) and the USIM side of AKA with the SQN check of TS 33.102 Annex C (`ss_milenage_usim.c`) |
 | `crypto` | [`src/softsim/crypto/`](../src/softsim/crypto) | AES-128/192/256 bit-sliced in constant time, CBC, CMAC; DES and Triple DES (S-box lookups that read every entry), CBC, ECB; constant time comparison |
 | `storage` | [`src/softsim/`](../src/softsim) | Persistence: `storage.c` (hex text, or raw bytes with `CONFIG_COMPACT_STORAGE`), plus the default POSIX port `fs.c` unless `CONFIG_NO_DEFAULT_IMPL` |
@@ -93,7 +93,7 @@ record 6, or record 7 for the secret files `a001`/`a003`/`a004`/`a008`; only `5f
 | `a005` | OTA counters: 5-byte CNTR per TAR | `get_cntr_from_tar()` in `uicc_remote_cmd.c` |
 | `a006` | GlobalPlatform card life cycle state (1 B) + 3 B RFU | `ss_gp_card_lifecycle()` in [`gp_isd.c`](../src/softsim/uicc/gp_isd.c) |
 | `a007` | application registry, 40-byte records: `AID-len AID(16) module-AID-len module-AID(16) life-cycle privileges(3) RFU(2)` | `struct ss_applet_instance` in [`applet.h`](../src/softsim/uicc/applet.h) |
-| `a008` | SCP03 key sets, 101-byte records: `KVN key-len seq-counter(3) K-ENC(32) K-MAC(32) K-DEK(32)` | `struct keyset_rec` in `gp_isd.c` |
+| `a008` | Key sets of the ISD, 101-byte records: `KVN keys seq-counter(3) K-ENC(32) K-MAC(32) K-DEK(32)`; keys 16/24/32 for AES (SCP03), `90` for DES (SCP02) | `struct keyset_rec` in `gp_isd.c` |
 | `a009` | optional, transparent: the state stored by SUSPEND UICC (channels, PIN status, applications, resume token) | `uicc_suspend.c` |
 | `a100`–`a11f`, `a120` | 32 SEQ buckets (8 B big-endian each) + delta | `get_seq_data()` in `uicc_auth.c` |
 | `a1df1d01` | DF name (AID) → FID table, 18-byte records | [`df_name.c`](../src/softsim/uicc/df_name.c) |
@@ -147,7 +147,7 @@ Tests never build when the repo is consumed via `add_subdirectory` (project-name
 
 | Suite(s) | Covers |
 |---|---|
-| `card` (`uicc-test`) | The card as a terminal and the home network see it: files, PINs, AKA with resynchronisation, logical channels, SUCI, CAT, OTA, SUSPEND, SCP03; in process and over PC/SC with the `softsim` program ([card-tests.md](card-tests.md)); also against physical cards |
+| `card` (`uicc-test`) | The card as a terminal and the home network see it: files, PINs, AKA with resynchronisation, logical channels, SUCI, CAT, OTA, SUSPEND, SCP03, SCP02; in process and over PC/SC with the `softsim` program ([card-tests.md](card-tests.md)); also against physical cards |
 | `scripts/*.apdu` | APDU scripts run by `uicc-test`, one ctest each (`script_<name>`): SELECT/STATUS, read and record limits, access conditions, GET RESPONSE on T=0, the application entry point with extended lengths, modem start-up, PIN state, CREATE FILE templates, SMS-PP and OTA headers, REFRESH flows, SUSPEND |
 | `core` | APDU parser cases, BER-TLV depth and random input, FCP helpers |
 | `base` | Lists, hex and integer helpers, status words, BER-TLV, TLV8 |
@@ -161,6 +161,7 @@ Tests never build when the repo is consumed via `add_subdirectory` (project-name
 | `sms_off` | Only with `CONFIG_DISABLE_SMS`: the card still works, SMS-PP DOWNLOAD answered `6F00` (TS 31.111 7.1.1.1), the reason in the log, no OTA AES linked |
 | `crypto`, `ecies`, `tuak` | Crypto, ECIES and Tuak known answer tests |
 | `scp03`, `applet` | SCP03 card side against RFC 4493 and pySim's `test_globalplatform.py` sessions; ISD and native applications (skipped with `CONFIG_DISABLE_GP`) |
+| `scp02` | An SCP02 session (levels `03` and `01`, C-MAC and C-DECRYPTION, PUT KEY of a DES key set and a session with it, the sequence counter, a wrong C-MAC, a wrong host cryptogram, R-MAC refused) against a host made by [`gen_vectors.py`](../tests/scp02/gen_vectors.py) with another DES implementation |
 | `suspend_state` | The state stored by SUSPEND UICC: restored after a reset (RAM kept) and from EF A009 after a new context (RAM lost) |
 | `pin_tearing` | PIN retry counter written before the comparison, with a simulated power cut (`--wrap=ss_fs_write_file_record`) |
 | `secret_scrub` | Linux only: wraps `free()`; no freed block holds K, OPc, the OTA keys or an SCP03 key, in bytes or as hex text |
