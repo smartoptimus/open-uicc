@@ -251,6 +251,7 @@ Tests never build when the repo is consumed via `add_subdirectory` (project-name
 | `scripts/*.apdu` | APDU scripts run by `uicc-test`, one ctest each (`script_<name>`): SELECT/STATUS, read and record limits, access conditions, GET RESPONSE on T=0, the application entry point with extended lengths, modem start-up, PIN state, CREATE FILE templates, SMS-PP and OTA headers, REFRESH flows, SUSPEND |
 | `core` | APDU parser cases, BER-TLV depth and random input, FCP helpers |
 | `base` | Lists, hex and integer helpers, status words, BER-TLV, TLV8 |
+| `auth_xor` | The test algorithm of TS 34.108 on the ISIM (RES of 8 bytes, the same vector twice, resynchronisation on AMF `FFFF`, a wrong MAC) and MILENAGE with the SQN unchecked on the USIM (a replay and a jump beyond the delta accepted); values from other implementations |
 | `isim_keys` | K and OPc of the ISIM in `a012` and its SQN in `a013`: test set 1 of TS 35.207 answered by the ISIM, the same vector again a synchronisation failure, the USIM (K of `a001`) refusing the MAC |
 | `se_access` | Access rules referenced by SE ID: EFs of ADF.USIM and the MF with different EF.ARR records for SE00 and SE01, the rule following ENABLE/DISABLE PIN while the file stays selected, an active application or none, an EF without a rule for SE00 |
 | `fs_unit` | Access rule evaluation, loading rules from EF.ARR, a path not rooted at the MF, CREATE FILE cleanup, the REFRESH file list |

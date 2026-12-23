@@ -78,7 +78,9 @@ without `a012`).
 | 0 | 16 | K (MILENAGE) |
 | 16 | 16 | OPc, or OP if the flag is `01` |
 | 32 | 1 | Flag: `00` = the field holds OPc, `01` = the field holds OP (the card calculates OPc for each AUTHENTICATE) |
-| 33 | 1 | Algorithm: `00` MILENAGE (3GPP TS 35.206), `01` Tuak (TS 35.231, keys in `a00b`) |
+| 33 | 1 | Algorithm: `00` MILENAGE (3GPP TS 35.206), `01` Tuak (TS 35.231, keys in `a00b`), `02` the test algorithm of TS 34.108 §8.1.2 ("XOR", for test equipment: K only, the SQN not checked, AMF `FFFF` asks for a resynchronisation) |
+| 34 | 1 | Options (optional): bit 1 = the SQN is not checked (a laboratory option: every SQN is accepted, SEQ_MS still follows the highest one) |
+| 35 | 1 | RES length of the test algorithm in bytes, 4 to 16 (optional; absent or `00`: 16) |
 
 Default: K = `000102…0f`, OPc = `101112…1f`, flag `00`, MILENAGE.
 

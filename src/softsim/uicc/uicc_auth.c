@@ -135,8 +135,13 @@ static int read_mf_file(uint16_t fid, uint8_t *out, size_t len)
 }
 
 /* Byte of 3F00/A001 after K, OPc and the OP flag that names the algorithm
- * (absent: MILENAGE) */
+ * (absent: MILENAGE), then options (bit 1: the SQN is not checked, a
+ * laboratory option) and the RES length of the test algorithm (absent or
+ * '00': 16 bytes) */
 #define KEY_FILE_ALG_OFFSET 33
+#define KEY_FILE_OPT_OFFSET 34
+#define KEY_FILE_RESLEN_OFFSET 35
+#define KEY_OPT_SQN_UNCHECKED 0x01
 #define TUAK_FILE_FID 0xA00B
 /* 3F00/A00B: flags (01: TOP, else TOPc), K length, RES length, iterations,
  * TOP or TOPc (32), K (32, the first K length bytes used) */
@@ -166,21 +171,27 @@ static bool isim_seq(enum app app)
 	return key_fid(app) == ISIM_KEY_FILE_FID && mf_file(ISIM_SEQ_FILE_FID);
 }
 
-/* The algorithm byte of the key file, MILENAGE when the file has none */
-static uint8_t key_algorithm(uint16_t fid)
+/* A byte of the key file after the keys, dflt when the file is shorter */
+static uint8_t key_byte(uint16_t fid, size_t offset, uint8_t dflt)
 {
 	struct ss_list path;
 	struct ss_buf *b = NULL;
-	uint8_t alg = SS_AKA_MILENAGE;
+	uint8_t v = dflt;
 
 	ss_fs_init(&path);
-	if (ss_fs_select(&path, fid) == 0 && ss_storage_get_file_len(&path) > KEY_FILE_ALG_OFFSET)
-		b = ss_storage_read_file(&path, KEY_FILE_ALG_OFFSET, 1);
+	if (ss_fs_select(&path, fid) == 0 && ss_storage_get_file_len(&path) > offset)
+		b = ss_storage_read_file(&path, offset, 1);
 	if (b && b->len == 1)
-		alg = b->data[0];
+		v = b->data[0];
 	ss_buf_free(b);
 	ss_path_reset(&path);
-	return alg;
+	return v;
+}
+
+/* The algorithm byte of the key file, MILENAGE when the file has none */
+static uint8_t key_algorithm(uint16_t fid)
+{
+	return key_byte(fid, KEY_FILE_ALG_OFFSET, SS_AKA_MILENAGE);
 }
 
 static int load_tuak_key(struct ss_milenage_key *key)
@@ -216,19 +227,35 @@ static int load_key(struct ss_milenage_key *key, enum app app)
 	int rc;
 
 	memset(key, 0, sizeof(*key));
-	if (alg == SS_AKA_TUAK)
-		return load_tuak_key(key);
-	if (alg != SS_AKA_MILENAGE) {
+	if (alg == SS_AKA_TUAK) {
+		rc = load_tuak_key(key);
+		goto options;
+	}
+	if (alg != SS_AKA_MILENAGE && alg != SS_AKA_XOR) {
 		SS_LOGP(SAUTH, LERROR, "unknown algorithm %02x in %04x\n", alg, fid);
 		return -EINVAL;
 	}
 	rc = read_mf_file(fid, raw, sizeof(raw));
 	if (rc == 0) {
+		key->alg = alg;
 		memcpy(key->k, raw, 16);
 		memcpy(key->opc, raw + 16, 16);
 		key->opc_is_op = raw[32] == 0x01;
+		/* the test algorithm of TS 34.108: K only, RES of n bytes */
+		if (alg == SS_AKA_XOR) {
+			key->xor_res_len = key_byte(fid, KEY_FILE_RESLEN_OFFSET, 16);
+			if (!key->xor_res_len)
+				key->xor_res_len = 16;
+			if (!ss_aka_key_valid(key)) {
+				SS_LOGP(SAUTH, LERROR, "RES length %u of the test algorithm\n", key->xor_res_len);
+				rc = -EINVAL;
+			}
+		}
 	}
 	ss_memzero(raw, sizeof(raw));
+options:
+	if (rc == 0)
+		key->sqn_unchecked = (key_byte(fid, KEY_FILE_OPT_OFFSET, 0) & KEY_OPT_SQN_UNCHECKED) != 0;
 	return rc;
 }
 
@@ -332,8 +359,9 @@ static int auth_3g(struct ss_apdu *apdu, const struct ss_milenage_key *key, cons
 			rc = -1;
 			break;
 		}
-		/* the SQN must be stored before the keys leave the card */
-		if (store_seq(&seq, app) < 0) {
+		/* the SQN must be stored before the keys leave the card (the
+		 * test algorithm keeps none) */
+		if (seq.dirty_ind >= 0 && store_seq(&seq, app) < 0) {
 			rc = -EINVAL;
 			break;
 		}

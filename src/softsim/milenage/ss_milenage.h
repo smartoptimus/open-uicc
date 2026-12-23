@@ -25,6 +25,8 @@ int ss_milenage_gsm(const uint8_t opc[16], const uint8_t k[16], const uint8_t ra
 /* Algorithm of a subscriber key */
 #define SS_AKA_MILENAGE 0
 #define SS_AKA_TUAK 1
+/* the test algorithm of 3GPP TS 34.108 8.1.2 ("XOR"), for test equipment */
+#define SS_AKA_XOR 2
 
 /*! Subscriber key material (EF A001, for Tuak also A00B). A zeroed key is
  *  a MILENAGE key. */
@@ -37,6 +39,10 @@ struct ss_milenage_key {
 	uint8_t alg;
 	/* Tuak lengths; for AKA the MAC is 8 bytes, CK and IK 16 */
 	struct ss_tuak_params tuak;
+	/* the test algorithm: RES length in bytes (4 to 16) */
+	uint8_t xor_res_len;
+	/* laboratory option: every SQN is accepted (no freshness check) */
+	int sqn_unchecked;
 };
 
 /*! SQN state of the USIM (TS 33.102 Annex C.1.2): SEQ_MS for each IND */

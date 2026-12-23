@@ -27,6 +27,8 @@ int ss_aka_key_valid(const struct ss_milenage_key *key)
 {
 	if (key->alg == SS_AKA_MILENAGE)
 		return 1;
+	if (key->alg == SS_AKA_XOR)
+		return key->xor_res_len >= 4 && key->xor_res_len <= 16;
 	return key->alg == SS_AKA_TUAK && ss_tuak_params_valid(&key->tuak) && key->tuak.mac_len == 8 &&
 	       key->tuak.res_len <= 16 && key->tuak.ck_len == 16 && key->tuak.ik_len == 16;
 }
@@ -36,6 +38,11 @@ static int derive_opc(const struct ss_milenage_key *key, uint8_t opc[32])
 {
 	if (!ss_aka_key_valid(key))
 		return -1;
+	/* the test algorithm has no OPc */
+	if (key->alg == SS_AKA_XOR) {
+		memset(opc, 0, 32);
+		return 0;
+	}
 	if (!key->opc_is_op) {
 		memcpy(opc, key->opc, 32);
 		return 0;
@@ -45,9 +52,61 @@ static int derive_opc(const struct ss_milenage_key *key, uint8_t opc[32])
 	return ss_milenage_opc(opc, key->k, key->opc);
 }
 
+/* The test algorithm (TS 34.108 8.1.2.1): XDOUT = K xor RAND; f1 = f1* =
+ * XDOUT[0..63] xor (SQN || AMF); RES = XDOUT[0..n-1]; CK and IK = XDOUT
+ * rotated left by 8 and 16 bits; AK = AK* = XDOUT[24..71] */
+static void xdout(uint8_t out[16], const uint8_t k[16], const uint8_t rand[16])
+{
+	unsigned int i;
+
+	for (i = 0; i < 16; i++)
+		out[i] = k[i] ^ rand[i];
+}
+
+static void xor_f1(const uint8_t k[16], const uint8_t rand[16], const uint8_t sqn[6], const uint8_t amf[2],
+		   uint8_t mac[8])
+{
+	uint8_t x[16];
+	unsigned int i;
+
+	xdout(x, k, rand);
+	for (i = 0; i < 8; i++)
+		mac[i] = x[i] ^ (i < 6 ? sqn[i] : amf[i - 6]);
+	ss_ct_memzero(x, sizeof(x));
+}
+
+static void xor_f2345(const struct ss_milenage_key *key, const uint8_t rand[16], uint8_t *res, uint8_t ck[16],
+		      uint8_t ik[16], uint8_t ak[6], uint8_t ak_s[6])
+{
+	uint8_t x[16];
+	unsigned int i;
+
+	xdout(x, key->k, rand);
+	if (res)
+		memcpy(res, x, key->xor_res_len);
+	for (i = 0; i < 16; i++) {
+		if (ck)
+			ck[i] = x[(i + 1) % 16];
+		if (ik)
+			ik[i] = x[(i + 2) % 16];
+	}
+	if (ak)
+		memcpy(ak, x + 3, 6);
+	if (ak_s)
+		memcpy(ak_s, x + 3, 6);
+	ss_ct_memzero(x, sizeof(x));
+}
+
 static int f1(const struct ss_milenage_key *key, const uint8_t *opc, const uint8_t rand[16], const uint8_t sqn[6],
 	      const uint8_t amf[2], uint8_t mac_a[8], uint8_t mac_s[8])
 {
+	if (key->alg == SS_AKA_XOR) {
+		if (mac_a)
+			xor_f1(key->k, rand, sqn, amf, mac_a);
+		if (mac_s)
+			xor_f1(key->k, rand, sqn, amf, mac_s);
+		return 0;
+	}
 	if (key->alg == SS_AKA_TUAK)
 		return ss_tuak_f1(opc, key->k, &key->tuak, rand, sqn, amf, mac_a, mac_s);
 	return ss_milenage_f1(opc, key->k, rand, sqn, amf, mac_a, mac_s);
@@ -58,7 +117,11 @@ static int f2345(const struct ss_milenage_key *key, const uint8_t *opc, const ui
 		 uint8_t *res_len, uint8_t ck[16], uint8_t ik[16], uint8_t ak[6], uint8_t ak_s[6])
 {
 	if (res_len)
-		*res_len = key->alg == SS_AKA_TUAK ? key->tuak.res_len : 8;
+		*res_len = key->alg == SS_AKA_TUAK ? key->tuak.res_len : key->alg == SS_AKA_XOR ? key->xor_res_len : 8;
+	if (key->alg == SS_AKA_XOR) {
+		xor_f2345(key, rand, res, ck, ik, ak, ak_s);
+		return 0;
+	}
 	if (key->alg == SS_AKA_TUAK)
 		return ss_tuak_f2345(opc, key->k, &key->tuak, rand, res, ck, ik, ak, ak_s);
 	return ss_milenage_f2345(opc, key->k, rand, res, ck, ik, ak, ak_s);
@@ -112,6 +175,26 @@ static void put48(uint8_t b[6], uint64_t v)
 	}
 }
 
+/* A synchronisation failure: AUTS = (SQN_MS xor AK*) || MAC-S with AMF
+ * '0000'; RES, CK and IK of a failed authentication are not handed out */
+static int auts(const struct ss_milenage_key *key, const uint8_t *opc, const uint8_t rand[16], const uint8_t sqn_ms[6],
+		struct ss_milenage_result *res)
+{
+	static const uint8_t amf_resync[2] = { 0x00, 0x00 };
+	uint8_t ak[6];
+	unsigned int i;
+
+	f2345(key, opc, rand, NULL, NULL, NULL, NULL, NULL, ak);
+	for (i = 0; i < 6; i++)
+		res->auts[i] = sqn_ms[i] ^ ak[i];
+	f1(key, opc, rand, sqn_ms, amf_resync, NULL, res->auts + 6);
+	ss_ct_memzero(res->res, sizeof(res->res));
+	ss_ct_memzero(res->ck, sizeof(res->ck));
+	ss_ct_memzero(res->ik, sizeof(res->ik));
+	ss_ct_memzero(ak, sizeof(ak));
+	return SS_MILENAGE_SYNC_FAILURE;
+}
+
 /*! Verify RAND and AUTN.
  *  \param[inout] seq SQN state; on success SEQ_MS of the IND is updated and
  *  seq->dirty_ind names it.
@@ -121,7 +204,6 @@ static void put48(uint8_t b[6], uint64_t v)
 int ss_milenage_usim_check(const struct ss_milenage_key *key, struct ss_milenage_seq *seq,
 			   struct ss_milenage_result *res, const uint8_t rand[16], const uint8_t autn[16])
 {
-	static const uint8_t amf_resync[2] = { 0x00, 0x00 };
 	uint8_t opc[32], ak[6], sqn[6], xmac[8], sqn_ms[6];
 	uint64_t seq_rx, seq_ms = 0;
 	unsigned int ind, i;
@@ -148,18 +230,30 @@ int ss_milenage_usim_check(const struct ss_milenage_key *key, struct ss_milenage
 	ind = get48(sqn) & IND_MASK;
 	seq_rx = get48(sqn) >> SS_MILENAGE_IND_LEN;
 
+	/* the test USIM (TS 34.108 8.1.2.2): SQN_MS is the received SQN and
+	 * not checked; AMF 'FFFF' asks for a resynchronisation */
+	if (key->alg == SS_AKA_XOR) {
+		if (autn[6] == 0xFF && autn[7] == 0xFF) {
+			rc = auts(key, opc, rand, sqn, res);
+			goto out;
+		}
+		rc = SS_MILENAGE_OK;
+		goto out;
+	}
+	/* laboratory option: any SQN, SEQ_MS kept up to date */
+	if (key->sqn_unchecked) {
+		if (seq_rx > seq->seq[ind]) {
+			seq->seq[ind] = seq_rx;
+			seq->dirty_ind = ind;
+		}
+		rc = SS_MILENAGE_OK;
+		goto out;
+	}
+
 	if ((seq_rx > seq_ms && seq_rx - seq_ms > seq->delta) || seq_rx <= seq->seq[ind]) {
 		/* synchronisation failure: AUTS */
 		put48(sqn_ms, (seq_ms << SS_MILENAGE_IND_LEN) | ind);
-		f2345(key, opc, rand, NULL, NULL, NULL, NULL, NULL, ak);
-		for (i = 0; i < 6; i++)
-			res->auts[i] = sqn_ms[i] ^ ak[i];
-		f1(key, opc, rand, sqn_ms, amf_resync, NULL, res->auts + 6);
-		/* RES, CK and IK of a failed authentication are not handed out */
-		ss_ct_memzero(res->res, sizeof(res->res));
-		ss_ct_memzero(res->ck, sizeof(res->ck));
-		ss_ct_memzero(res->ik, sizeof(res->ik));
-		rc = SS_MILENAGE_SYNC_FAILURE;
+		rc = auts(key, opc, rand, sqn_ms, res);
 		goto out;
 	}
 

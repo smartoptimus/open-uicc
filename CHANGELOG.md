@@ -53,6 +53,10 @@ CC BY-SA 4.0.
   file system, READ/UPDATE BINARY and RECORD, SEARCH RECORD, INCREASE, RETRIEVE DATA
   and SET DATA of BER-TLV EFs, STATUS, ACTIVATE/DEACTIVATE, and CREATE/DELETE/RESIZE
   FILE for an AdminFileView.
+- The test algorithm of TS 34.108 §8.1.2 ("XOR-3G") as algorithm `02` of `a001`/`a012`:
+  RES of a configurable length, CK, IK, AK, no SQN check, resynchronisation on AMF
+  `FFFF`; the GSM context gives c2/c3 of it. A laboratory option bit in the key file
+  leaves the SQN unchecked for MILENAGE and Tuak.
 - K and OPc of the ISIM apart from the USIM's in the optional EF `a012` (the layout of
   `a001`), and its SQN in the optional EF `a013`; without them the ISIM shares the
   USIM's.

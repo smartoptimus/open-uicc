@@ -28,7 +28,8 @@ What the card does
   reset).
 
 **USIM and ISIM, 3GPP TS 31.102 and TS 31.103 (Release 17)**
-- AUTHENTICATE with MILENAGE or Tuak (all lengths), resynchronisation, the GSM context
+- AUTHENTICATE with MILENAGE or Tuak (all lengths) or the test algorithm of TS 34.108
+  (XOR, for test equipment), resynchronisation, the GSM context
   and the IMS AKA context; SQN handling of TS 33.102 Annex C; the ISIM with keys and SQN
   of its own or the USIM's.
 - DF.5GS and SUCI calculation by the USIM: GET IDENTITY with the null scheme and the
