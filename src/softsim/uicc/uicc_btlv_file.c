@@ -36,12 +36,6 @@
 #include "uicc_btlv_file.h"
 #include "uicc_lchan.h"
 
-enum btlv_op {
-	SS_BTLV_OP_NONE = 0,
-	SS_BTLV_OP_RETRIEVE,
-	SS_BTLV_OP_SET,
-};
-
 /* P2 b8-b7 (TS 102 221 table 11.35) */
 enum btlv_block {
 	BLOCK_NEXT = 0,
@@ -342,7 +336,7 @@ static bool object_busy(struct ss_context *ctx, const struct ss_lchan *lchan, ui
 }
 
 /* Remember the current EF in the tag pointer */
-static int tp_start(struct ss_lchan *lchan, enum btlv_op op, uint32_t tag)
+static int tp_start(struct ss_lchan *lchan, enum ss_btlv_op op, uint32_t tag)
 {
 	struct ss_btlv_tag_pointer *tp = &lchan->btlv;
 

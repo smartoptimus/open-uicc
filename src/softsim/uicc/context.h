@@ -58,6 +58,9 @@ struct ss_context {
 	 * commands kept for the next script of the TAR, NULL for none */
 	struct ss_context *remote_chain;
 	uint8_t remote_chain_tar[3];
+	/* the chain began with '11': its context is also in EF A010 and
+	 * survives a reset */
+	bool remote_chain_reset;
 
 	/* the context of the card when this one runs remote commands */
 	struct ss_context *remote_parent;

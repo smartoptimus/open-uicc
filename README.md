@@ -54,7 +54,8 @@ What the card does
   `000000`: INSTALL, LOAD over several scripts, DELETE, GET STATUS, PUT KEY under the
   static DEK, PUT KEY of the OTA key sets: new KIc/KID/KIK or a new key set, AES or
   Triple DES); Immediate and Error Actions (DISPLAY TEXT, PLAY TONE, REFRESH, also from
-  EF.RMA), early response, Script Chaining with the file context and PIN status kept.
+  EF.RMA), early response, Script Chaining with the file context and PIN status kept, for RFM
+  also across a card reset (`11`).
 
 **GlobalPlatform**
 - Issuer Security Domain (Card Specification v2.3): GET DATA, GET STATUS, INSTALL,
@@ -68,8 +69,7 @@ What the card does
   ALWAYS, no access), independent of the PIN states at the terminal interface.
 
 **Not there (yet)**: a Java Card virtual machine, the 3GPP toolkit events of TS 31.130,
-Script Chaining kept over a reset, R-MAC for SCP02 and SCP81,
-supplementary security domains, BIP, eUICC (SGP.22/32).
+R-MAC for SCP02 and SCP81, supplementary security domains, BIP, eUICC (SGP.22/32).
 
 Building
 --------

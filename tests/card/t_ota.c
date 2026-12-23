@@ -11,7 +11,8 @@
  * format with definite and indefinite length coding (feature expanded),
  * and remote application management on the ISD: GET STATUS in the
  * expanded and the compact format (feature ram). With feature ota_usim the
- * RFM TAR is bound to ADF.USIM.
+ * RFM TAR is bound to ADF.USIM. Script Chaining '11' with card resets
+ * between the scripts (feature chain_reset).
  */
 
 #include <stdio.h>
@@ -411,6 +412,69 @@ void t_ota_expanded(void)
 	n = ota_send("AA 02 9900", fresh_cntr(), false, por, &sw);
 	REQUIRE(n > 0);
 	want_len = hex2bin(want, sizeof(want), "AB 06 80 01 01 90 01 01");
+	CHECK(n >= 24 + want_len && memcmp(por + 24, want, want_len) == 0);
+	tar_override = NULL;
+}
+
+/* Script Chaining '11' (TS 102 226 5.2.1.4): the first script selects
+ * EF.ICCID, the next ones, each after a card reset, read it without a
+ * SELECT; after the last script the chain is gone, and a chain begun with
+ * '01' does not survive a reset (Script Chaining Response '01') */
+void t_ota_chain_reset(void)
+{
+	uint8_t por[256], iccid[10], want[32], atr[64];
+	size_t n, want_len, l = sizeof(atr);
+	uint16_t sw;
+
+	start();
+	if (conf.have_ota_exp_tar)
+		tar_override = conf.ota_exp_tar;
+	iccid_stored(iccid);
+
+	n = ota_send("AA 15 830111 2207 00A4000C023F00 2207 00A4000C022FE2", fresh_cntr(), false, por, &sw);
+	REQUIRE(n > 0);
+	CHECK(por[15] == 0x00);
+	want_len = hex2bin(want, sizeof(want), "AB 07 80 01 03 23 02 9000");
+	/* Script Chaining Response: '02' not supported, '03' unable */
+	if (n >= 24 + 8 && por[24 + 5] == 0x83) {
+		tar_override = NULL;
+		skip("no Script Chaining across a reset");
+	}
+	REQUIRE(n >= 24 + want_len && memcmp(por + 24, want, want_len) == 0);
+
+	/* after a reset: more scripts follow */
+	REQUIRE(card_reset(the_card, atr, &l) == 0);
+	start();
+	n = ota_send("AA 0A 830102 2205 00B000000A", fresh_cntr(), false, por, &sw);
+	REQUIRE(n > 0);
+	want_len = hex2bin(want, sizeof(want), "AB 11 80 01 02 23 0C");
+	memcpy(want + want_len, iccid, 10);
+	want_len += 10;
+	want_len += hex2bin(want + want_len, sizeof(want) - want_len, "9000");
+	CHECK(n >= 24 + want_len && memcmp(por + 24, want, want_len) == 0);
+
+	/* after another reset: the last script */
+	l = sizeof(atr);
+	REQUIRE(card_reset(the_card, atr, &l) == 0);
+	start();
+	n = ota_send("AA 0A 830103 2205 00B000000A", fresh_cntr(), false, por, &sw);
+	REQUIRE(n > 0);
+	CHECK(n >= 24 + want_len && memcmp(por + 24, want, want_len) == 0);
+
+	/* the chain has ended */
+	n = ota_send("AA 0A 830103 2205 00B000000A", fresh_cntr(), false, por, &sw);
+	REQUIRE(n > 0);
+	want_len = hex2bin(want, sizeof(want), "AB 06 80 01 01 83 01 01");
+	CHECK(n >= 24 + want_len && memcmp(por + 24, want, want_len) == 0);
+
+	/* '01' ends with a reset */
+	n = ota_send("AA 15 830101 2207 00A4000C023F00 2207 00A4000C022FE2", fresh_cntr(), false, por, &sw);
+	REQUIRE(n > 0);
+	l = sizeof(atr);
+	REQUIRE(card_reset(the_card, atr, &l) == 0);
+	start();
+	n = ota_send("AA 0A 830103 2205 00B000000A", fresh_cntr(), false, por, &sw);
+	REQUIRE(n > 0);
 	CHECK(n >= 24 + want_len && memcmp(por + 24, want, want_len) == 0);
 	tar_override = NULL;
 }

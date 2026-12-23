@@ -52,6 +52,11 @@ CC BY-SA 4.0.
   SIM toolkit parameters of INSTALL, kept in EF `a00d`; SELECT confined to the view's
   file system, READ/UPDATE BINARY and RECORD, SEARCH RECORD, INCREASE, STATUS,
   ACTIVATE/DEACTIVATE, and CREATE/DELETE/RESIZE FILE for an AdminFileView.
+- Script Chaining `11` for remote file management: the chained context (current file,
+  active ADF, current record, tag pointer, PIN verification status) is kept across
+  card resets in the optional EF `a010` until the last script; without the file the
+  Script Chaining Response is `03`. Card test `ota_chain_reset` (feature
+  `chain_reset`).
 - PUT KEY of OTA key sets by remote application management (TS 102 226 §8.2.1.5): key
   sets with KIc, KID and DEK (KIK) in the optional EF `a00f`, taken before `a004` for
   every TAR; new keys of a key set under its own DEK, a new key set under the DEK of

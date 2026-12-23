@@ -56,6 +56,7 @@
 #include <open-uicc/softsim/file.h>
 #include <open-uicc/softsim/log.h>
 #include <open-uicc/softsim/softsim.h>
+#include <open-uicc/softsim/storage.h>
 #include <open-uicc/softsim/utils.h>
 #include "crypto/ss_aes.h"
 #include "apdu.h"
@@ -64,6 +65,7 @@
 #include "context.h"
 #include "fcp.h"
 #include "fs.h"
+#include "fs_utils.h"
 #include "proactive.h"
 #include "sw.h"
 #include "uicc_lchan.h"
@@ -877,26 +879,235 @@ static struct ss_context *script_ctx_new(struct ss_context *main_ctx, const uint
 /* Script chaining (TS 102 226 5.2.1.4, 7.0): the context at the end of a
  * script that asked for it waits in the main context for the next script
  * of the same TAR in this card session */
-static struct ss_context *chain_take(struct ss_context *main_ctx, const uint8_t *tar)
+/* The context of an RFM chain that began with '11' is kept across a card
+ * reset in EF A010 (TS 102 226 5.2.1.4, 7.1): the file context (current
+ * file, active ADF, current record, tag pointer) and the PIN verification
+ * status. Layout (lengths in bytes):
+ *   magic "CHN" (3) | version (1) | TAR (3) | verified PINs (32) |
+ *   current record (1) | depth (1) and FIDs (4 each) of the current file |
+ *   depth and FIDs of the active ADF | tag pointer: operation (1), flags (1),
+ *   tag, object offset, total, done, start of the last block (4 each) */
+#define CHAIN_FID 0xA010
+#define CHAIN_DEPTH 8
+#define CHAIN_PATH_LEN (1 + 4 * CHAIN_DEPTH)
+#define CHAIN_STATE_LEN (4 + TAR_LEN + 32 + 1 + 2 * CHAIN_PATH_LEN + 2 + 5 * 4)
+#define CHAIN_TP_TAG_LIST 0x01
+#define CHAIN_TP_COMPLETE 0x02
+#define CHAIN_TP_LAST_ERROR 0x04
+static const uint8_t chain_magic[4] = { 'C', 'H', 'N', 1 };
+
+/* Select EF A010; returns its size, 0 if the profile has none */
+static size_t chain_ef(struct ss_list *path)
+{
+	ss_fs_init(path);
+	if (ss_fs_select(path, CHAIN_FID) < 0)
+		return 0;
+	return ss_storage_get_file_len(path);
+}
+
+static bool chain_ef_ready(void)
+{
+	struct ss_list path;
+	size_t size = chain_ef(&path);
+
+	ss_path_reset(&path);
+	return size >= CHAIN_STATE_LEN;
+}
+
+static int chain_ef_write(const uint8_t *data, size_t len)
+{
+	struct ss_list path;
+	size_t size = chain_ef(&path);
+	int rc = -1;
+
+	if (size >= len)
+		rc = ss_storage_write_file(&path, data, 0, len) < 0 ? -1 : 0;
+	ss_path_reset(&path);
+	return rc;
+}
+
+/* The stored state, NULL if there is none (for this TAR, if tar is set) */
+static struct ss_buf *chain_ef_read(const uint8_t *tar)
+{
+	struct ss_list path;
+	struct ss_buf *buf = NULL;
+	size_t size = chain_ef(&path);
+
+	if (size >= CHAIN_STATE_LEN)
+		buf = ss_storage_read_file(&path, 0, CHAIN_STATE_LEN);
+	ss_path_reset(&path);
+	if (buf && (buf->len < CHAIN_STATE_LEN || memcmp(buf->data, chain_magic, sizeof(chain_magic)) != 0 ||
+		    (tar && memcmp(buf->data + 4, tar, TAR_LEN) != 0))) {
+		ss_memzero(buf->data, buf->len);
+		ss_buf_free(buf);
+		buf = NULL;
+	}
+	return buf;
+}
+
+/* Remove the stored state (of this TAR, if tar is set) */
+static void chain_erase(const uint8_t *tar)
+{
+	static const uint8_t none[sizeof(chain_magic)] = { 0 };
+	struct ss_buf *buf = chain_ef_read(tar);
+
+	if (!buf)
+		return;
+	ss_memzero(buf->data, buf->len);
+	ss_buf_free(buf);
+	chain_ef_write(none, sizeof(none));
+}
+
+static void put32(uint8_t *p, uint32_t v)
+{
+	p[0] = v >> 24;
+	p[1] = v >> 16;
+	p[2] = v >> 8;
+	p[3] = v;
+}
+
+static uint32_t get32(const uint8_t *p)
+{
+	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
+static int chain_put_path(uint8_t *out, const struct ss_list *path)
+{
+	uint32_t fids[CHAIN_DEPTH];
+	int n = ss_uicc_lchan_path_fids(path, fids, CHAIN_DEPTH), i;
+
+	if (n < 0)
+		return -1;
+	memset(out, 0, CHAIN_PATH_LEN);
+	out[0] = (uint8_t)n;
+	for (i = 0; i < n; i++)
+		put32(out + 1 + 4 * i, fids[i]);
+	return 0;
+}
+
+static void chain_get_path(const uint8_t *in, uint32_t *fids, size_t *n)
+{
+	size_t i;
+
+	*n = in[0] > CHAIN_DEPTH ? CHAIN_DEPTH : in[0];
+	for (i = 0; i < *n; i++)
+		fids[i] = get32(in + 1 + 4 * i);
+}
+
+/* Write the context of the chain to EF A010 */
+static int chain_store(const uint8_t *tar, const struct ss_context *ctx)
+{
+	const struct ss_lchan *lchan = &ctx->lchan;
+	const struct ss_btlv_tag_pointer *tp = &lchan->btlv;
+	uint8_t state[CHAIN_STATE_LEN];
+	size_t pos = 0;
+	int rc;
+
+	memset(state, 0, sizeof(state));
+	memcpy(state, chain_magic, sizeof(chain_magic));
+	pos += sizeof(chain_magic);
+	memcpy(state + pos, tar, TAR_LEN);
+	pos += TAR_LEN;
+	memcpy(state + pos, ctx->pin_state.verified, 32);
+	pos += 32;
+	state[pos++] = lchan->current_record;
+	if (chain_put_path(state + pos, &lchan->fs_path) < 0 ||
+	    chain_put_path(state + pos + CHAIN_PATH_LEN, &lchan->adf_path) < 0) {
+		ss_memzero(state, sizeof(state));
+		return -1;
+	}
+	pos += 2 * CHAIN_PATH_LEN;
+	/* a tag pointer of another file than the current one is not kept */
+	if (tp->op != SS_BTLV_OP_NONE && ss_fs_utils_path_equals(&lchan->fs_path, &tp->path)) {
+		state[pos] = tp->op;
+		state[pos + 1] = (tp->tag_list ? CHAIN_TP_TAG_LIST : 0) | (tp->complete ? CHAIN_TP_COMPLETE : 0) |
+				 (tp->last_error ? CHAIN_TP_LAST_ERROR : 0);
+		put32(state + pos + 2, tp->tag);
+		put32(state + pos + 6, (uint32_t)tp->obj_off);
+		put32(state + pos + 10, (uint32_t)tp->total);
+		put32(state + pos + 14, (uint32_t)tp->done);
+		put32(state + pos + 18, (uint32_t)tp->last_start);
+	}
+	rc = chain_ef_write(state, sizeof(state));
+	ss_memzero(state, sizeof(state));
+	return rc;
+}
+
+/* A new command session context from the state in EF A010, NULL if there is
+ * none for the TAR or it cannot be restored */
+static struct ss_context *chain_load(struct ss_context *main_ctx, const uint8_t *tar)
+{
+	uint32_t fs_fids[CHAIN_DEPTH], adf_fids[CHAIN_DEPTH];
+	size_t fs_n, adf_n, pos = 4 + TAR_LEN;
+	struct ss_btlv_tag_pointer *tp;
+	struct ss_context *ctx = NULL;
+	struct ss_buf *buf;
+	const uint8_t *s;
+
+	buf = chain_ef_read(tar);
+	if (!buf)
+		return NULL;
+	s = buf->data;
+	ctx = script_ctx_new(main_ctx, tar);
+	if (!ctx)
+		goto out;
+	chain_get_path(s + pos + 33, fs_fids, &fs_n);
+	chain_get_path(s + pos + 33 + CHAIN_PATH_LEN, adf_fids, &adf_n);
+	if (ss_uicc_lchan_restore(ctx, 0, fs_fids, fs_n, adf_fids, adf_n, s[pos + 32]) < 0) {
+		SS_LOGP(SREMOTECMD, LERROR, "chained context of TAR %02x%02x%02x cannot be restored\n", tar[0], tar[1],
+			tar[2]);
+		ss_free_ctx(ctx);
+		ctx = NULL;
+		goto out;
+	}
+	memcpy(ctx->pin_state.verified, s + pos, 32);
+	pos += 33 + 2 * CHAIN_PATH_LEN;
+	tp = &ctx->lchan.btlv;
+	if (s[pos] != SS_BTLV_OP_NONE && ss_fs_utils_path_clone(&tp->path, &ctx->lchan.fs_path) == 0) {
+		tp->op = s[pos];
+		tp->tag_list = s[pos + 1] & CHAIN_TP_TAG_LIST;
+		tp->complete = s[pos + 1] & CHAIN_TP_COMPLETE;
+		tp->last_error = s[pos + 1] & CHAIN_TP_LAST_ERROR;
+		tp->tag = get32(s + pos + 2);
+		tp->obj_off = get32(s + pos + 6);
+		tp->total = get32(s + pos + 10);
+		tp->done = get32(s + pos + 14);
+		tp->last_start = get32(s + pos + 18);
+	}
+	SS_LOGP(SREMOTECMD, LINFO, "chained context of TAR %02x%02x%02x restored after a reset\n", tar[0], tar[1],
+		tar[2]);
+out:
+	ss_memzero(buf->data, buf->len);
+	ss_buf_free(buf);
+	return ctx;
+}
+
+static struct ss_context *chain_take(struct ss_context *main_ctx, const uint8_t *tar, bool *reset)
 {
 	struct ss_context *ctx;
 
 	if (!main_ctx || !main_ctx->remote_chain || memcmp(main_ctx->remote_chain_tar, tar, TAR_LEN) != 0)
 		return NULL;
 	ctx = main_ctx->remote_chain;
+	if (reset)
+		*reset = main_ctx->remote_chain_reset;
 	main_ctx->remote_chain = NULL;
+	main_ctx->remote_chain_reset = false;
 	return ctx;
 }
 
+/* End the chain of the TAR, also a chain kept across a reset */
 static void chain_drop(struct ss_context *main_ctx, const uint8_t *tar)
 {
-	struct ss_context *ctx = chain_take(main_ctx, tar);
+	struct ss_context *ctx = chain_take(main_ctx, tar, NULL);
 
 	if (ctx)
 		ss_free_ctx(ctx);
+	chain_erase(tar);
 }
 
-static void chain_keep(struct ss_context *main_ctx, const uint8_t *tar, struct ss_context *ctx)
+/* Keep the context for the next script; reset: also across a card reset */
+static void chain_keep(struct ss_context *main_ctx, const uint8_t *tar, struct ss_context *ctx, bool reset)
 {
 	if (!main_ctx) {
 		ss_free_ctx(ctx);
@@ -905,7 +1116,11 @@ static void chain_keep(struct ss_context *main_ctx, const uint8_t *tar, struct s
 	if (main_ctx->remote_chain)
 		ss_free_ctx(main_ctx->remote_chain);
 	main_ctx->remote_chain = ctx;
+	main_ctx->remote_chain_reset = reset;
 	memcpy(main_ctx->remote_chain_tar, tar, TAR_LEN);
+	/* one chain at a time: a chain of another TAR ends */
+	if (!reset || chain_store(tar, ctx) < 0)
+		chain_erase(NULL);
 }
 
 /* The context established by INSTALL [for load] is kept over the scripts
@@ -943,7 +1158,7 @@ static struct script_result run_compact(struct ss_context *main_ctx, const uint8
 	/* a LOAD sequence of remote application management goes on from
 	 * the script before (TS 102 226 8.2.1.4); otherwise not part of a
 	 * chain, the script starts afresh */
-	ctx = tar_is_ram(tar) ? chain_take(main_ctx, tar) : NULL;
+	ctx = tar_is_ram(tar) ? chain_take(main_ctx, tar, NULL) : NULL;
 	if (!ctx) {
 		chain_drop(main_ctx, tar);
 		ctx = script_ctx_new(main_ctx, tar);
@@ -992,7 +1207,7 @@ static struct script_result run_compact(struct ss_context *main_ctx, const uint8
 	if (cmds_len)
 		SS_LOGP(SREMOTECMD, LINFO, "%zu bytes after the last remote command not run\n", cmds_len);
 	if (load_goes_on(ctx, tar))
-		chain_keep(main_ctx, tar, ctx);
+		chain_keep(main_ctx, tar, ctx, false);
 	else
 		ss_free_ctx(ctx);
 	/* count, SW and data (rsp_len counts data and SW) */
@@ -1017,6 +1232,8 @@ struct exp_run {
 	/* the script began with a Script Chaining TLV, which asks to keep
 	 * the context at the end */
 	bool chained, keep;
+	/* the chain began with '11' and is kept across a card reset */
+	bool keep_reset;
 	/* proactive session indication found */
 	bool session_indication;
 	/* a proactive session was ongoing when the script started */
@@ -1182,7 +1399,12 @@ static bool exp_chaining(struct exp_run *r, uint8_t value)
 		return true;
 	case CHAIN_MORE:
 	case CHAIN_LAST:
-		r->ctx = chain_take(r->main_ctx, r->tar);
+		r->ctx = chain_take(r->main_ctx, r->tar, &r->keep_reset);
+		/* after a reset: the context of a chain that began with '11' */
+		if (!r->ctx && !tar_is_ram(r->tar)) {
+			r->ctx = chain_load(r->main_ctx, r->tar);
+			r->keep_reset = r->ctx != NULL;
+		}
 		if (!r->ctx) {
 			body_only(r, TAG_CHAINING_RSP, CHAIN_NO_PREVIOUS);
 			return false;
@@ -1190,11 +1412,20 @@ static bool exp_chaining(struct exp_run *r, uint8_t value)
 		r->keep = value == CHAIN_MORE;
 		return true;
 	case CHAIN_FIRST_KEEP:
-		/* keeping the context over a reset is for RFM only, and this
-		 * card does not store it */
+		/* keeping the context across a reset is for RFM only, and
+		 * needs EF A010 */
 		chain_drop(r->main_ctx, r->tar);
-		body_only(r, TAG_CHAINING_RSP, tar_is_ram(r->tar) ? CHAIN_NOT_SUPPORTED : CHAIN_UNABLE);
-		return false;
+		if (tar_is_ram(r->tar)) {
+			body_only(r, TAG_CHAINING_RSP, CHAIN_NOT_SUPPORTED);
+			return false;
+		}
+		if (!chain_ef_ready()) {
+			body_only(r, TAG_CHAINING_RSP, CHAIN_UNABLE);
+			return false;
+		}
+		r->keep = true;
+		r->keep_reset = true;
+		return true;
 	default:
 		chain_drop(r->main_ctx, r->tar);
 		body_only(r, TAG_CHAINING_RSP, CHAIN_UNABLE);
@@ -1448,10 +1679,15 @@ static struct script_result run_expanded(struct ss_context *main_ctx, const uint
 	res.error = bad || go == false;
 
 	/* the context waits for the next script of a chain */
-	if (r->ctx && r->chained && r->keep && !bad)
-		chain_keep(main_ctx, tar, r->ctx);
-	else if (r->ctx)
-		ss_free_ctx(r->ctx);
+	if (r->ctx && r->chained && r->keep && !bad) {
+		chain_keep(main_ctx, tar, r->ctx, r->keep_reset);
+	} else {
+		if (r->ctx)
+			ss_free_ctx(r->ctx);
+		/* the last script, or a chain that ends with an error */
+		if (r->chained)
+			chain_erase(tar);
+	}
 	if (!r->chained)
 		chain_drop(main_ctx, tar);
 

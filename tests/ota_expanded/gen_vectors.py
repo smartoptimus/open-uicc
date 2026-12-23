@@ -175,6 +175,10 @@ def ota(name, app, script, rsp_data, sw=0x9000, spi1=0x16, rsc=0x00):
     step(name, envelope(app, c, script, spi1), sw, response(app, c, rsc, rsp_data))
 
 
+def reset(name):
+    steps.append((name, "reset", 0x9000, ""))
+
+
 def fetch_and_answer(name, cmd_tlvs):
     """the proactive command (template 'D0') and a TERMINAL RESPONSE with
     'command performed successfully' for it"""
@@ -267,13 +271,46 @@ ota("RFM chaining: last script reads the file selected before", RFM,
     definite(hx("830103"), capdu(READ_IMSI)), rsp_def(2, rapdu(imsi)))
 ota("RFM chaining: no previous script", RFM,
     definite(hx("830103"), capdu(READ_IMSI)), rsp_def(1, hx("830101")))
-ota("RFM chaining: first script, keep over reset (not stored)", RFM,
-    definite(hx("830111"), capdu(SEL_IMSI)), rsp_def(1, hx("830103")))
+ota("RAM chaining: keep over reset is for RFM only", RAM,
+    definite(hx("830111"), capdu("80f28002024f0000")), rsp_def(1, hx("830102")))
 ota("RFM chaining: first script again", RFM,
     definite(hx("830101"), capdu(SEL_IMSI)), rsp_def(2, rapdu(b"")))
 ota("RFM: a script without chaining ends the chain", RFM,
     definite(capdu("00a40004023f00")), rsp_def(1, rapdu(b"")))
 ota("RFM chaining: so no previous script", RFM,
+    definite(hx("830103"), capdu(READ_IMSI)), rsp_def(1, hx("830101")))
+# Script Chaining '11': the file context and the PIN status survive card
+# resets until the last script (TS 102 226 5.2.1.4, 7.1). PIN1 of the test
+# profile is 1234 and disabled; with PIN1 enabled, READ of EF.IMSI needs
+# it verified (EF.ARR of the USIM, record 5)
+ENABLE_PIN1 = "0028000108" "31323334ffffffff"
+VERIFY_PIN1 = "0020000108" "31323334ffffffff"
+DISABLE_PIN1 = "0026000108" "31323334ffffffff"
+ota("RFM chaining '11': first script selects EF.IMSI, enables and verifies PIN1", RFM,
+    definite(hx("830111"), capdu(SEL_IMSI), capdu(ENABLE_PIN1), capdu(VERIFY_PIN1)), rsp_def(4, rapdu(b"")))
+reset("card reset")
+ota("RFM chaining after a reset: the file selected before, PIN1 verified", RFM,
+    definite(hx("830102"), capdu("00b0000002")), rsp_def(2, rapdu(imsi[:2])))
+reset("card reset")
+ota("RFM chaining after a second reset: last script", RFM,
+    definite(hx("830103"), capdu(READ_IMSI)), rsp_def(2, rapdu(imsi)))
+reset("card reset")
+ota("RFM chaining: the chain ended with the last script", RFM,
+    definite(hx("830103"), capdu(READ_IMSI)), rsp_def(1, hx("830101")))
+ota("RFM: PIN1 not verified in a new command session", RFM,
+    definite(capdu(SEL_IMSI), capdu(READ_IMSI)), rsp_def(2, rapdu(b"", "6982")))
+ota("RFM: PIN1 disabled again", RFM, definite(capdu(DISABLE_PIN1)), rsp_def(1, rapdu(b"")))
+ota("RFM chaining '01': first script selects", RFM,
+    definite(hx("830101"), capdu(SEL_IMSI)), rsp_def(2, rapdu(b"")))
+reset("card reset")
+ota("RFM chaining '01': not kept across a reset", RFM,
+    definite(hx("830102"), capdu("00b0000002")), rsp_def(1, hx("830101")))
+ota("RFM chaining '11' again", RFM,
+    definite(hx("830111"), capdu(SEL_IMSI)), rsp_def(2, rapdu(b"")))
+ota("RFM: a script without chaining ends the chain kept across resets", RFM,
+    definite(capdu("00a40004023f00")), rsp_def(1, rapdu(b"")))
+reset("card reset")
+ota("RFM chaining: so no previous script after the reset", RFM,
     definite(hx("830103"), capdu(READ_IMSI)), rsp_def(1, hx("830101")))
 ota("RFM: chaining TLV not first", RFM,
     definite(capdu(SEL_IMSI), hx("830101")), rsp_def(2, badformat(1)))

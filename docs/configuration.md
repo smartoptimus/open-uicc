@@ -129,6 +129,20 @@ DEK in ECB mode. The response is the new KVN and a KCV of each key; a wrong KCV 
 `9485`. The test profile has key version 6 (the Triple DES keys of TAR `000000` with a
 DEK) and 8 (AES-128 KIc, KID and DEK), and two free records. EF.ARR record 7.
 
+#### `3f00/a010`: Script Chaining context across a reset (optional)
+
+Transparent, at least 128 bytes. A remote file management script with Script Chaining
+`11` (TS 102 226 §5.2.1.4, first script, keep the chaining information across a card
+reset) stores here, at the end of each script of the chain, the file context (current
+file and active ADF as FIDs from the MF, current record, tag pointer of a BER-TLV
+transfer) and the PIN verification status, with the TAR and the magic `CHN` 1. The
+next script of the same TAR with `02` or `03` takes it after a reset; the last
+script, a script of that TAR without chaining, a new first script or a chaining error
+removes it (the magic is overwritten). Without the file `11` is answered with the
+Script Chaining Response `03` (unable to process); remote application management
+answers `02` (`11` is for RFM only). One chain at a time: a chain of another TAR
+replaces it. EF.ARR record 6.
+
 #### `3f00/a00b`: Tuak keys and lengths
 
 Transparent, 68 bytes, a secret file (EF.ARR record 7). Used when `a001` names Tuak.
@@ -343,14 +357,14 @@ ISIM → `7FF1`. See [`df_name.c`](../src/softsim/uicc/df_name.c).
 
 ### 1.4 Access to the secret files
 
-The 16-bit proprietary files (`a001`–`a00f`, `a100`–`a120`) can be selected with
+The 16-bit proprietary files (`a001`–`a010`, `a100`–`a120`) can be selected with
 SELECT by FID, like other EFs. Only the 32-bit files (`5f100001`, `a1df1d01`) are
 unreachable by SELECT. The access rules come from EF.ARR (`3f00/2f06`):
 
 | EF.ARR record | Files | Test profile | Production profile |
 |---|---|---|---|
 | 7 | Secret files: `a001` (K, OPc), `a003` (PIN, PUK, ADM values), `a004` (OTA keys), `a008` (SCP03 keys), `a00b` (Tuak keys), `a00f` (OTA key sets) | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | READ: NEVER, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM |
-| 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a00d`, `a00e`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
+| 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a00d`, `a00e`, `a010`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
 
 The card reads its own keys without an access check: AUTHENTICATE, VERIFY and the
 other PIN commands, OTA and SCP03 work with READ: NEVER. Remote commands (RFM) run

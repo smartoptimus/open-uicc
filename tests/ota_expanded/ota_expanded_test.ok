@@ -33,10 +33,26 @@ RFM chaining: first script selects: 9000, response as expected
 RFM chaining: subsequent script, more follow: 9000, response as expected
 RFM chaining: last script reads the file selected before: 9000, response as expected
 RFM chaining: no previous script: 9000, response as expected
-RFM chaining: first script, keep over reset (not stored): 9000, response as expected
+RAM chaining: keep over reset is for RFM only: 9000, response as expected
 RFM chaining: first script again: 9000, response as expected
 RFM: a script without chaining ends the chain: 9000, response as expected
 RFM chaining: so no previous script: 9000, response as expected
+RFM chaining '11': first script selects EF.IMSI, enables and verifies PIN1: 9000, response as expected
+card reset
+RFM chaining after a reset: the file selected before, PIN1 verified: 9000, response as expected
+card reset
+RFM chaining after a second reset: last script: 9000, response as expected
+card reset
+RFM chaining: the chain ended with the last script: 9000, response as expected
+RFM: PIN1 not verified in a new command session: 9000, response as expected
+RFM: PIN1 disabled again: 9000, response as expected
+RFM chaining '01': first script selects: 9000, response as expected
+card reset
+RFM chaining '01': not kept across a reset: 9000, response as expected
+RFM chaining '11' again: 9000, response as expected
+RFM: a script without chaining ends the chain kept across resets: 9000, response as expected
+card reset
+RFM chaining: so no previous script after the reset: 9000, response as expected
 RFM: chaining TLV not first: 9000, response as expected
 RAM definite: GET STATUS of the ISD: 9000, response as expected
 RAM indefinite: GET STATUS of the ISD: 9000, response as expected

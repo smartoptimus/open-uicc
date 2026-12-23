@@ -73,6 +73,16 @@ static const struct ss_applet_loader loader = {
 	.load_block = ldr_block,
 };
 
+/* the terminal does SMS-PP data download and DISPLAY TEXT */
+static void terminal_profile(struct ss_context *ctx)
+{
+	uint8_t cmd[64], rsp[300];
+	size_t len = ss_binary_from_hexstr(cmd, sizeof(cmd), "8010000014ffffffffffffffffffffffffffffffffffffffff");
+	size_t n = ss_application_apdu_transact(ctx, rsp, sizeof(rsp), cmd, &len);
+
+	assert(n >= 2 && rsp[n - 2] == 0x90);
+}
+
 int main(void)
 {
 	struct ss_context *ctx;
@@ -84,17 +94,19 @@ int main(void)
 	ctx = ss_new_ctx();
 	ss_reset(ctx);
 	ss_log_mask = 0;
-	/* the terminal does SMS-PP data download and DISPLAY TEXT */
-	{
-		size_t len =
-			ss_binary_from_hexstr(cmd, sizeof(cmd), "8010000014ffffffffffffffffffffffffffffffffffffffff");
-		size_t n = ss_application_apdu_transact(ctx, rsp, sizeof(rsp), cmd, &len);
-
-		assert(n >= 2 && rsp[n - 2] == 0x90);
-	}
+	terminal_profile(ctx);
 	for (size_t i = 0; i < sizeof(vectors) / sizeof(vectors[0]); i++) {
 		const struct vector *v = &vectors[i];
-		size_t len = ss_binary_from_hexstr(cmd, sizeof(cmd), v->apdu);
+		size_t len;
+
+		/* a card reset between two steps */
+		if (strcmp(v->apdu, "reset") == 0) {
+			ss_reset(ctx);
+			terminal_profile(ctx);
+			printf("%s\n", v->name);
+			continue;
+		}
+		len = ss_binary_from_hexstr(cmd, sizeof(cmd), v->apdu);
 		size_t want_len = ss_binary_from_hexstr(want, sizeof(want), v->rsp);
 		size_t n = ss_application_apdu_transact(ctx, rsp, sizeof(rsp), cmd, &len);
 		uint16_t sw;

@@ -36,6 +36,13 @@ struct ss_pin_state {
 
 /*! Tag pointer of a BER-TLV EF (ETSI TS 102 221 11.3): the state of a
  *  RETRIEVE DATA or SET DATA transfer that spans several blocks. */
+/* operation of a tag pointer */
+enum ss_btlv_op {
+	SS_BTLV_OP_NONE = 0,
+	SS_BTLV_OP_RETRIEVE,
+	SS_BTLV_OP_SET,
+};
+
 struct ss_btlv_tag_pointer {
 	/* SS_BTLV_OP_NONE, _RETRIEVE or _SET (see uicc_btlv_file.c) */
 	uint8_t op;
