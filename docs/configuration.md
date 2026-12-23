@@ -147,9 +147,14 @@ it by hand unless the card is off. Without the file INSTALL of an ARA is refused
 (`6A84`); the file's size limits the number of rules (`6A84` when full). Initial
 content: ten bytes `00` (no rules). EF.ARR record 6.
 
-The ARA itself: the instance with the AID `A00000015141434C00` is the ARA-M, any
-other instance of the module (load file `A00000015141434C`, module
-`A00000015141434C00`, AIDs chosen by this project) an ARA-C. The test profile installs
+The ARA itself: load file `A00000015141434C` and module `A00000015141434C00`, as
+GP SEAC §2.1 gives them for the ARA-M. The instance with the AID `A00000015141434C00`
+(§2.1; the AID Android selects for UICC carrier privileges) is the ARA-M, any other
+instance of the module an ARA-C (the specification leaves the AIDs of ARA-Cs and their
+link to the ARA-M to the implementation, §2.2.2). Rules may have the form of Android's
+carrier privileges as well: a REF-DO of a DeviceAppID-REF-DO (20 or 32 bytes) without
+AID-REF-DO, optionally with a PKG-REF-DO `CA` (package name, at most 127 bytes), and an
+AR-DO with a PERM-AR-DO `DB` (8 bytes). The test profile installs
 the ARA-M in record 1 of `a007` (selectable, no privileges). Install parameters (the
 contents of tag `C9`): none, or one byte of options; bit 1 lets STORE DATA that
 changes rules come directly on a logical channel of the instance. Without it rules

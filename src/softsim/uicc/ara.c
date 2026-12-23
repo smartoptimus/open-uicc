@@ -2,8 +2,10 @@
  * SPDX-License-Identifier: CC-BY-SA-4.0
  *
  * Access Rule Application (GlobalPlatform Secure Element Access Control
- * v1.1): a module built into the firmware. Its instance with the AID
- * 'A00000015141434C00' is the ARA-M, the master that the Access Control
+ * v1.1): a module built into the firmware with the AIDs of 2.1, load file
+ * 'A00000015141434C' and module 'A00000015141434C00'. Its instance with
+ * the AID 'A00000015141434C00' (2.1; the AID Android selects) is the ARA-M,
+ * the master that the Access Control
  * Enforcer of the device asks with GET DATA (chapter 4); every other
  * instance is an ARA-C, a client that the ARA-M takes rules from once it is
  * registered to it. Both take STORE DATA (chapter 5): from the Issuer
@@ -24,8 +26,12 @@
  * loss leaves either the old or the new rules (5, "all update operations
  * must be atomic").
  *
+ * The rules may also have the form of Android's UICC carrier privileges
+ * (source.android.com/docs/core/connect/uicc): a REF-DO without AID-REF-DO,
+ * a DeviceAppID of 32 bytes (SHA-256), PKG-REF-DO 'CA' and PERM-AR-DO 'DB'.
+ *
  * Access rules in the file system (ARF, chapter 7) are not added to the
- * answers of the ARA-M.
+ * answers of the ARA-M; whether it reads them is the issuer's choice (2.3).
  */
 
 #include <stdbool.h>
@@ -173,20 +179,32 @@ static bool tag_reserved(uint32_t tag)
  * Rules
  * ---------------------------------------------------------------------- */
 
-/* largest REF-DO value: AID-REF-DO (18) and DeviceAppID-REF-DO (22) */
-#define REF_MAX 40
+/* largest REF-DO value: AID-REF-DO (18), DeviceAppID-REF-DO (34),
+ * PKG-REF-DO (2 + 127) */
+#define REF_MAX 184
+
+/* Android UICC carrier privileges (source.android.com, "UICC carrier
+ * privileges"): a REF-DO of a DeviceAppID-REF-DO alone or with a
+ * PKG-REF-DO, the package name; an AR-DO with a PERM-AR-DO */
+#define TAG_PKG_REF_DO 0xCA
+#define PKG_MAX 127
+#define TAG_PERM_AR_DO 0xDB
+#define PERM_LEN 8
 
 struct rule {
-	/* value of the REF-DO: AID-REF-DO | DeviceAppID-REF-DO */
+	/* value of the REF-DO: [AID-REF-DO] | DeviceAppID-REF-DO |
+	 * [PKG-REF-DO] */
 	uint8_t ref[REF_MAX];
 	size_t ref_len;
-	/* length of the AID-REF-DO in ref */
+	/* length of the AID-REF-DO in ref, 0 without one */
 	size_t aid_ref_len;
 	bool has_apdu;
 	const uint8_t *apdu;
 	size_t apdu_len;
 	bool has_nfc;
 	uint8_t nfc;
+	bool has_perm;
+	uint8_t perm[PERM_LEN];
 };
 
 enum parse_rc {
@@ -196,14 +214,20 @@ enum parse_rc {
 	PARSE_ERR = -1,
 };
 
-/* Value of a REF-DO (6-5) into r */
+/* Value of a REF-DO into r: AID-REF-DO and DeviceAppID-REF-DO (6-5); in the
+ * Android form the DeviceAppID-REF-DO without an AID-REF-DO, then
+ * optionally a PKG-REF-DO. A DeviceAppID is a SHA-1 hash or a unique
+ * identifier (20 bytes, 6-4), or a SHA-256 hash (32 bytes, Android). */
 static int parse_ref(const uint8_t *v, size_t n, struct rule *r)
 {
 	size_t pos = 0, used;
 	struct tlv t;
+	/* 0: AID-REF-DO or DeviceAppID-REF-DO next, 1: DeviceAppID-REF-DO,
+	 * 2: PKG-REF-DO or the end, 3: the end */
 	int state = 0, rc = PARSE_OK;
 
 	r->ref_len = 0;
+	r->aid_ref_len = 0;
 	while (pos < n) {
 		used = tlv_get(v + pos, n - pos, &t, false);
 		if (!used)
@@ -213,33 +237,35 @@ static int parse_ref(const uint8_t *v, size_t n, struct rule *r)
 			rc = PARSE_DROPPED;
 			continue;
 		}
-		if (state == 0 && t.tag == 0x4F && (t.len == 0 || (t.len >= 5 && t.len <= 16))) {
-			/* AID-REF-DO with an AID or empty */
-		} else if (state == 0 && t.tag == 0xC0 && t.len == 0) {
-			/* AID-REF-DO of the implicitly selected application */
-		} else if (state == 1 && t.tag == 0xC1 && (t.len == 0 || t.len == 20)) {
-			/* DeviceAppID-REF-DO */
+		if (state == 0 &&
+		    ((t.tag == 0x4F && (t.len == 0 || (t.len >= 5 && t.len <= 16))) || (t.tag == 0xC0 && t.len == 0))) {
+			/* AID-REF-DO: an AID, empty, or the implicitly
+			 * selected application */
+			r->aid_ref_len = used;
+			state = 1;
+		} else if (state <= 1 && t.tag == 0xC1 && (t.len == 0 || t.len == 20 || t.len == 32)) {
+			state = 2;
+		} else if (state == 2 && t.tag == TAG_PKG_REF_DO && t.len >= 1 && t.len <= PKG_MAX) {
+			state = 3;
 		} else {
 			return PARSE_ERR;
 		}
 		memcpy(r->ref + r->ref_len, v + pos - used, used);
 		r->ref_len += used;
-		if (state == 0)
-			r->aid_ref_len = used;
-		state++;
 	}
-	return state == 2 ? rc : PARSE_ERR;
+	return state >= 2 ? rc : PARSE_ERR;
 }
 
-/* Value of an AR-DO (6-7) into r; for Command-Delete the access rules are
+/* Value of an AR-DO into r: APDU-AR-DO, NFC-AR-DO (6-7), PERM-AR-DO
+ * (Android), in this order, at least one; for Command-Delete they are
  * present and empty */
 static int parse_ar(const uint8_t *v, size_t n, struct rule *r, bool empty)
 {
 	size_t pos = 0, used;
 	struct tlv t;
-	int rc = PARSE_OK;
+	int rc = PARSE_OK, last = 0;
 
-	r->has_apdu = r->has_nfc = false;
+	r->has_apdu = r->has_nfc = r->has_perm = false;
 	while (pos < n) {
 		used = tlv_get(v + pos, n - pos, &t, false);
 		if (!used)
@@ -249,22 +275,31 @@ static int parse_ar(const uint8_t *v, size_t n, struct rule *r, bool empty)
 			rc = PARSE_DROPPED;
 			continue;
 		}
-		if (t.tag == 0xD0 && !r->has_apdu && !r->has_nfc) {
+		if (t.tag == 0xD0 && last < 1) {
 			if (empty ? t.len != 0 : !((t.len == 1 && t.val[0] <= 0x01) || (t.len && t.len % 8 == 0)))
 				return PARSE_ERR;
 			r->has_apdu = true;
 			r->apdu = t.val;
 			r->apdu_len = t.len;
-		} else if (t.tag == 0xD1 && !r->has_nfc) {
+			last = 1;
+		} else if (t.tag == 0xD1 && last < 2) {
 			if (empty ? t.len != 0 : !(t.len == 1 && t.val[0] <= 0x01))
 				return PARSE_ERR;
 			r->has_nfc = true;
 			r->nfc = empty ? 0 : t.val[0];
+			last = 2;
+		} else if (t.tag == TAG_PERM_AR_DO && last < 3) {
+			if (t.len != (empty ? 0 : PERM_LEN))
+				return PARSE_ERR;
+			r->has_perm = true;
+			if (!empty)
+				memcpy(r->perm, t.val, PERM_LEN);
+			last = 3;
 		} else {
 			return PARSE_ERR;
 		}
 	}
-	return r->has_apdu || r->has_nfc ? rc : PARSE_ERR;
+	return last ? rc : PARSE_ERR;
 }
 
 /* Value of a REF-AR-DO (6-6) into r */
@@ -307,6 +342,8 @@ static size_t ar_len(const struct rule *r)
 		n += 1 + len_size(r->apdu_len) + r->apdu_len;
 	if (r->has_nfc)
 		n += 3;
+	if (r->has_perm)
+		n += 2 + PERM_LEN;
 	return n;
 }
 
@@ -329,6 +366,12 @@ static size_t put_ar(uint8_t *out, const struct rule *r)
 		out[n++] = 0xD1;
 		out[n++] = 0x01;
 		out[n++] = r->nfc;
+	}
+	if (r->has_perm) {
+		out[n++] = TAG_PERM_AR_DO;
+		out[n++] = PERM_LEN;
+		memcpy(out + n, r->perm, PERM_LEN);
+		n += PERM_LEN;
 	}
 	return n;
 }
@@ -970,6 +1013,10 @@ static uint16_t store_rule(const uint8_t *aid, size_t aid_len, const uint8_t *v,
 			r.has_nfc = true;
 			r.nfc = old.nfc;
 		}
+		if (!r.has_perm && old.has_perm) {
+			r.has_perm = true;
+			memcpy(r.perm, old.perm, PERM_LEN);
+		}
 		o += put_rule(out + o, &r);
 		replaced = true;
 	}
@@ -1039,7 +1086,8 @@ static uint16_t delete_rules(const uint8_t *aid, size_t aid_len, const uint8_t *
 			match = true;
 			break;
 		case BY_AID:
-			match = r.aid_ref_len == sel.aid_ref_len && !memcmp(r.ref, sel.ref, sel.aid_ref_len);
+			match = r.aid_ref_len && r.aid_ref_len == sel.aid_ref_len &&
+				!memcmp(r.ref, sel.ref, sel.aid_ref_len);
 			break;
 		default:
 			match = ref_equal(&r, &sel);
@@ -1047,15 +1095,18 @@ static uint16_t delete_rules(const uint8_t *aid, size_t aid_len, const uint8_t *
 		}
 		if (match && mode == PARTS) {
 			/* table 5-5 */
-			bool had = (sel.has_apdu && r.has_apdu) || (sel.has_nfc && r.has_nfc);
+			bool had = (sel.has_apdu && r.has_apdu) || (sel.has_nfc && r.has_nfc) ||
+				   (sel.has_perm && r.has_perm);
 
 			if (sel.has_apdu)
 				r.has_apdu = false;
 			if (sel.has_nfc)
 				r.has_nfc = false;
+			if (sel.has_perm)
+				r.has_perm = false;
 			if (!had) {
 				match = false;
-			} else if (r.has_apdu || r.has_nfc) {
+			} else if (r.has_apdu || r.has_nfc || r.has_perm) {
 				o += put_rule(out + o, &r);
 				changed = true;
 				continue;

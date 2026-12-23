@@ -105,6 +105,16 @@ STORE DATA (Delete) the same again: 6a88
 STORE DATA (Delete) by AID-REF-DO of APP2: 9000
 STORE DATA (Delete) by REF-DO, generic rule: 9000
 STORE DATA (Delete), AR-DO not empty: 6a80
+INSTALL [for personalization]: 9000
+STORE DATA (Store): carrier privilege rule of the Android example: 9000
+STORE DATA (Store): SHA-256 DeviceAppID, APDU rule and PERM-AR-DO: 9000
+STORE DATA (Store): APDU rule added to the carrier privilege rule: 9000
+STORE DATA (Store): PKG-REF-DO without DeviceAppID-REF-DO: 6a80
+STORE DATA (Store): PERM-AR-DO of 4 bytes: 6a80
+STORE DATA (Store): DeviceAppID of 16 bytes: 6a80
+STORE DATA (Delete) the PERM-AR-DO of the SHA-256 rule: 9000
+STORE DATA (Delete) by the empty AID-REF-DO: none, the Android rules have none: 6a88
+GET DATA [Specific] of the carrier privilege rule: 9000
 GET DATA [All] after the deletions: 9000
 card reset
 MANAGE CHANNEL open 1: 9000
@@ -121,6 +131,7 @@ MANAGE CHANNEL open 2: 9000
 SELECT ARA-C 2 on channel 2: 9000
 STORE DATA (Store) on the channel of ARA-C 2: 9000
 GET DATA [All] with both ARA-Cs: 9000
+GET DATA [All] with both ARA-Cs, [Next]: 9000
 DELETE ARA-C 1: 9000
 GET DATA [Refresh tag] after DELETE: 9000
 GET DATA [All] without ARA-C 1: 9000

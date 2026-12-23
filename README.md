@@ -78,7 +78,8 @@ What the card does
   (`A00000015141434C00`, in the test profile) answers the device's GET DATA ([All],
   [Next], [Specific], [Refresh tag], [Config]); rules come by STORE DATA through the
   ISD (secure channel or OTA) or, if allowed at INSTALL, on a logical channel, also in
-  blocks; ARA-Cs register to the ARA-M, whose answers combine their rules. The rules
+  blocks, also in the form of Android's UICC carrier privileges (package name,
+  SHA-256 hash, PERM-AR-DO); ARA-Cs register to the ARA-M, whose answers combine their rules. The rules
   live in EF `a015`.
 - File access of applications (FileView and AdminFileView of TS 102 241) under the
   access domains given at INSTALL (full, UICC access mechanism with PINs, ADMs and

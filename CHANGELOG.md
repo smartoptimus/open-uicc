@@ -62,7 +62,10 @@ CC BY-SA 4.0.
   (store with the overwrite rules, delete, refresh tag, registration of ARA-Cs, get,
   get-all, get-next, client AIDs, device configurations), chained commands and
   Block-DO, '6984' when the rules change during a retrieval, '6A89' on conflicts
-  between ARAs, unknown data objects left out with '6382'. The rules are in the new
+  between ARAs, unknown data objects left out with '6382'. The AIDs are those of
+  GP SEAC §2.1. Rules in the form of Android's UICC carrier privileges are taken as
+  well: a REF-DO without AID-REF-DO, a SHA-256 DeviceAppID, PKG-REF-DO `CA` and
+  PERM-AR-DO `DB`. The rules are in the new
   EF `a015`, written in one storage transaction. The ISD has INSTALL [for
   personalization] and passes STORE DATA to the application's new `process_data()`
   callback. The test profile installs the ARA-M; card test `gp/aram` (feature

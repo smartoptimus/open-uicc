@@ -105,25 +105,28 @@ def ref_do(a, d):
     return tlv(0xE1, a + d)
 
 
-def ar_do(apdu=None, nfc=None):
+def ar_do(apdu=None, nfc=None, perm=None):
     v = b""
     if apdu is not None:
         v += tlv(0xD0, apdu)
     if nfc is not None:
         v += tlv(0xD1, bytes([nfc]))
+    if perm is not None:
+        v += tlv(0xDB, perm)
     return tlv(0xE3, v)
 
 
 # ------------------------------------------------------------- model
 class Ara:
-    """rules of one ARA: REF-DO value -> [APDU rule or None, NFC rule or None]"""
+    """rules of one ARA: REF-DO value -> [APDU rule, NFC rule, PERM-AR-DO], None if absent"""
 
     def __init__(self):
         self.rules = {}
 
-    def store(self, ref, apdu, nfc):
-        old = self.rules.get(ref, [None, None])
-        self.rules[ref] = [apdu if apdu is not None else old[0], nfc if nfc is not None else old[1]]
+    def store(self, ref, apdu, nfc, perm=None):
+        old = self.rules.get(ref, [None, None, None])
+        self.rules[ref] = [apdu if apdu is not None else old[0], nfc if nfc is not None else old[1],
+                           perm if perm is not None else old[2]]
 
     def coded(self):
         return b"".join(tlv(0xE2, tlv(0xE1, r) + ar_do(*v)) for r, v in self.rules.items())
@@ -142,6 +145,14 @@ def new_tag():
 
 def all_rules():
     return aram.coded() + b"".join(clients[c].coded() for c in registered if c in clients)
+
+
+def get_all(name):
+    """GET DATA [All] on channel 1, then [Next] until the whole answer is read"""
+    whole = tlv(0xFF40, all_rules())
+    step(name, ch(1, "80caff4000"), whole[:256].hex() + "9000")
+    for off in range(256, len(whole), 256):
+        step(name + ", [Next]", ch(1, "80caff6000"), whole[off:off + 256].hex() + "9000")
 
 
 def ch(n, apdu):
@@ -377,14 +388,50 @@ del aram.rules[REF2]
 new_tag()
 store("STORE DATA (Delete), AR-DO not empty", 0x90, 0x04,
       tlv(0xF1, tlv(0xE2, ref_do(aid_ref(APP1), dev_ref(HASH1)) + ar_do(apdu=b"\x01"))), "6a80")
-step("GET DATA [All] after the deletions", ch(1, "80caff4000"), tlv(0xFF40, all_rules()).hex() + "9000")
+# rules in the form of Android's UICC carrier privileges
+# (source.android.com/docs/core/connect/uicc): no AID-REF-DO, a package name,
+# a SHA-256 hash, PERM-AR-DO
+AND_HASH = bytes.fromhex("abcd92cbb156b280fa4e1429a6eceeb6e5c1bfe4")
+PKG = b"com.google.android.apps.myapp"
+REF_AND = dev_ref(AND_HASH) + tlv(0xCA, PKG)
+SHA256 = bytes(range(0x80, 0xA0))
+REF_256 = dev_ref(SHA256)
+perso(ARA_M)
+store("STORE DATA (Store): carrier privilege rule of the Android example", 0x10, 0x00,
+      tlv(0xF0, tlv(0xE2, tlv(0xE1, REF_AND) + ar_do(perm=bytes.fromhex("0000000000000001")))))
+aram.store(REF_AND, None, None, bytes.fromhex("0000000000000001"))
+new_tag()
+store("STORE DATA (Store): SHA-256 DeviceAppID, APDU rule and PERM-AR-DO", 0x10, 0x01,
+      tlv(0xF0, tlv(0xE2, tlv(0xE1, REF_256) + ar_do(apdu=b"\x01", perm=bytes(8)))))
+aram.store(REF_256, b"\x01", None, bytes(8))
+new_tag()
+store("STORE DATA (Store): APDU rule added to the carrier privilege rule", 0x10, 0x02,
+      tlv(0xF0, tlv(0xE2, tlv(0xE1, REF_AND) + ar_do(apdu=b"\x01"))))
+aram.store(REF_AND, b"\x01", None)
+new_tag()
+store("STORE DATA (Store): PKG-REF-DO without DeviceAppID-REF-DO", 0x10, 0x03,
+      tlv(0xF0, tlv(0xE2, tlv(0xE1, tlv(0xCA, PKG)) + ar_do(apdu=b"\x01"))), "6a80")
+store("STORE DATA (Store): PERM-AR-DO of 4 bytes", 0x10, 0x04,
+      tlv(0xF0, tlv(0xE2, tlv(0xE1, REF_256) + tlv(0xE3, tlv(0xDB, bytes(4))))), "6a80")
+store("STORE DATA (Store): DeviceAppID of 16 bytes", 0x10, 0x05,
+      tlv(0xF0, tlv(0xE2, tlv(0xE1, dev_ref(bytes(16))) + ar_do(apdu=b"\x01"))), "6a80")
+store("STORE DATA (Delete) the PERM-AR-DO of the SHA-256 rule", 0x10, 0x06,
+      tlv(0xF1, tlv(0xE2, tlv(0xE1, REF_256) + tlv(0xE3, tlv(0xDB, b"")))))
+aram.rules[REF_256][2] = None
+new_tag()
+store("STORE DATA (Delete) by the empty AID-REF-DO: none, the Android rules have none", 0x90, 0x07,
+      tlv(0xF1, aid_ref(b"")), "6a88")
+step("GET DATA [Specific] of the carrier privilege rule", ch(1, "80caff50" + "%02x" % len(tlv(0xE1, REF_AND))
+                                                          + tlv(0xE1, REF_AND).hex() + "00"),
+     tlv(0xFF50, ar_do(*aram.rules[REF_AND])).hex() + "9000")
+get_all("GET DATA [All] after the deletions")
 
 # a card reset: the rules and the refresh tag stay
 step("reset", "reset", None)
 step("MANAGE CHANNEL open 1", "0070000001", "019000")
 step("SELECT ARA-M on channel 1", ch(1, "00a4040009" + ARA_M.hex() + "00"))
 step("GET DATA [Refresh tag] after the reset", ch(1, "80cadf2000"), tlv(0xDF20, tag).hex() + "9000")
-step("GET DATA [All] after the reset", ch(1, "80caff4000"), tlv(0xFF40, all_rules()).hex() + "9000")
+get_all("GET DATA [All] after the reset")
 
 # an ARA-C that takes STORE DATA on its channel (install parameter '01'),
 # then DELETE of ARA-C 1
@@ -408,13 +455,13 @@ step("STORE DATA (Store) on the channel of ARA-C 2", ch(2, "80e29000" + "%02x" %
                                                        + tlv(0xF0, r6).hex()))
 clients[ARA_C2].store(aid_ref(APP2) + dev_ref(HASH2), b"\x01", 1)
 new_tag()
-step("GET DATA [All] with both ARA-Cs", ch(1, "80caff4000"), tlv(0xFF40, all_rules()).hex() + "9000")
+get_all("GET DATA [All] with both ARA-Cs")
 step("DELETE ARA-C 1", s.wrap(0xE4, 0x00, 0x00, aid_ref(ARA_C1)), "009000")
 del clients[ARA_C1]
 registered.remove(ARA_C1)
 new_tag()
 step("GET DATA [Refresh tag] after DELETE", ch(1, "80cadf2000"), tlv(0xDF20, tag).hex() + "9000")
-step("GET DATA [All] without ARA-C 1", ch(1, "80caff4000"), tlv(0xFF40, all_rules()).hex() + "9000")
+get_all("GET DATA [All] without ARA-C 1")
 perso(ARA_M)
 store("STORE DATA (Get-Client-AIDs) after DELETE", 0x91, 0x00, tlv(0xF6, b""),
       tlv(0xFF70, aid_ref(ARA_C2)).hex() + "9000")

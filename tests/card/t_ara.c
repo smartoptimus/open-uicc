@@ -5,7 +5,8 @@
  * (GlobalPlatform Secure Element Access Control v1.1, chapter 4), read
  * only: SELECT on a logical channel, GET DATA [Config] right after SELECT
  * and not later, [Refresh tag], [All] followed by [Next] until the whole
- * Response-ALL-REF-AR-DO is read, and the coding of each REF-AR-DO.
+ * Response-ALL-REF-AR-DO is read, and the coding of each REF-AR-DO (also
+ * in the form of Android's UICC carrier privileges).
  */
 
 #include <string.h>
@@ -64,14 +65,22 @@ static int check_rules(const uint8_t *p, size_t n)
 		if (!h2 || t2 != 0xE1)
 			return -1;
 		{
+			/* [AID-REF-DO] DeviceAppID-REF-DO [PKG-REF-DO]; without
+			 * AID-REF-DO and with PKG-REF-DO: Android's carrier
+			 * privileges */
 			const uint8_t *r = p + q + h2;
-			size_t rh, rl;
+			size_t rh, rl, rp = 0;
 			unsigned int rt;
 
 			rh = tl(r, len2, &rt, &rl);
-			if (!rh || !((rt == 0x4F && (rl == 0 || (rl >= 5 && rl <= 16))) || (rt == 0xC0 && rl == 0)))
+			if (rh && ((rt == 0x4F && (rl == 0 || (rl >= 5 && rl <= 16))) || (rt == 0xC0 && rl == 0))) {
+				rp = rh + rl;
+				rh = tl(r + rp, len2 - rp, &rt, &rl);
+			}
+			if (!rh || rt != 0xC1 || (rl != 0 && rl != 20 && rl != 32))
 				return -1;
-			if (tl(r + rh + rl, len2 - rh - rl, &rt, &rl) == 0 || rt != 0xC1 || (rl != 0 && rl != 20))
+			rp += rh + rl;
+			if (rp < len2 && (!tl(r + rp, len2 - rp, &rt, &rl) || rt != 0xCA || rl < 1 || rl > 127))
 				return -1;
 		}
 		q += h2 + len2;
