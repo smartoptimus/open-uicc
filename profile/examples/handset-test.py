@@ -161,6 +161,7 @@ Example personalization of a test card for handset validation, after
 profile/perso.apdu and before profile/lock.apdu, in the layout of the sample
 cards that handset makers validate their devices with (the Gemalto sample
 card datasheet), on the files of 3GPP Release 17:
+- ATR with TA1 '96' (Fi 512, Di 32), protocol T=0 (and T=15);
 - codes: PIN1 '1234' (PUK '11111111'), PIN2 '5678' (PUK2 '22222222'),
   ADM1 'ADM11111';
 - IMSI 001010123456789 (MCC 001, MNC 01), EF.AD in type approval mode with
@@ -201,6 +202,17 @@ select("A003")
 write_record(1, "0003000A0001" + "31323334FFFFFFFF" + "3131313131313131")
 write_record(2, "0103000A0081" + "35363738FFFFFFFF" + "3232323232323232")
 write_record(3, "01030000000A" + "41444D3131313131" + "FFFFFFFFFFFFFFFF")
+emit()
+
+# ------------------------------------------------------------------- ATR
+comment("=" * 74)
+comment("ATR (3F00/A016, docs/configuration.md): TA1 '96' (Fi 512, Di 32), T=0,\n"
+        "T=15 with TA3 '87' (clock stop, classes A, B, C), as the sample cards")
+comment("=" * 74)
+emit()
+select()
+create(ef_body("A016", "T", 8, 0, ("2F06", 6), None))
+write_binary(pad("9096801F87", 8))
 emit()
 
 # ----------------------------------------------------------- identities

@@ -22,6 +22,10 @@ void t_atr(void)
 	CHECK(atr[0] == 0x3B || atr[0] == 0x3F);
 	hist = atr[1] & 0x0F;
 	y = atr[1] >> 4;
+	if (conf.have_ta1) {
+		CHECK(y & 1);
+		CHECK(len > 2 && atr[2] == conf.ta1);
+	}
 	while (y) {
 		pos += (size_t)((y & 1) + ((y >> 1) & 1) + ((y >> 2) & 1));
 		if (!(y & 8))

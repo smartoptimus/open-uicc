@@ -89,6 +89,9 @@ struct card_conf {
 	/* EF.ARR reference (FID, record) for a file that the tests create */
 	uint8_t create_arr[3];
 	bool have_create_arr;
+	/* TA1 of the ATR (Fi, Di), checked if given */
+	uint8_t ta1;
+	bool have_ta1;
 };
 
 struct test {

@@ -6,6 +6,7 @@
 # profile/perso.apdu and before profile/lock.apdu, in the layout of the sample
 # cards that handset makers validate their devices with (the Gemalto sample
 # card datasheet), on the files of 3GPP Release 17:
+# - ATR with TA1 '96' (Fi 512, Di 32), protocol T=0 (and T=15);
 # - codes: PIN1 '1234' (PUK '11111111'), PIN2 '5678' (PUK2 '22222222'),
 #   ADM1 'ADM11111';
 # - IMSI 001010123456789 (MCC 001, MNC 01), EF.AD in type approval mode with
@@ -49,6 +50,18 @@
 > 00DC 0204 16 0103000A008135363738FFFFFFFF3232323232323232
 < 9000
 > 00DC 0304 16 01030000000A41444D3131313131FFFFFFFFFFFFFFFF
+< 9000
+
+# ==========================================================================
+# ATR (3F00/A016, docs/configuration.md): TA1 '96' (Fi 512, Di 32), T=0,
+# T=15 with TA3 '87' (clock stop, classes A, B, C), as the sample cards
+# ==========================================================================
+
+> 00A4 000C 02 3F00
+< 9000
+> 00E0 0000 18 6216820241218302A0168A01058B032F0606800200088800
+< 9000
+> 00D6 0000 08 9096801F87FFFFFF
 < 9000
 
 # ==========================================================================

@@ -1,0 +1,30 @@
+== default
+ATR: 3b9f01801f878031e073fe21... (22 bytes)
+PPS default speed, T=0: ff00ff -> ff00ff, FiDi 11
+PPS (372, 1) in PPS1: ff1011fe -> ff1011fe, FiDi 11
+PPS (512, 16) of TS 102 221: ff10957a -> ff10957a, FiDi 95
+PPS (512, 32) beyond TA1: ff109679 -> ff00ff, FiDi 11
+PPS T=1 not offered: ff01fe -> (no answer), FiDi 11
+PPS wrong PCK: ff109500 -> (no answer), FiDi 11
+PPS PPS2 without the TB of T=15: ff2000df -> (no answer), FiDi 11
+PPS not a PPS request: fe00fe -> (no answer), FiDi 11
+== EF A016: TA1 '96', T=0 and T=15
+ATR: 3b9f96801f878031e073fe21... (22 bytes)
+PPS (512, 32) of TA1: ff109679 -> ff109679, FiDi 96
+PPS (512, 8) of TS 102 221: ff10947b -> ff10947b, FiDi 94
+PPS (512, 64) beyond TA1: ff109778 -> ff00ff, FiDi 11
+PPS PPS3 is not echoed: ff50960039 -> ff109679, FiDi 96
+== EF A016: T=0 alone, no TCK
+ATR: 3b8f008031e073fe21... (18 bytes)
+PPS T=0: ff00ff -> ff00ff, FiDi 11
+== EF A016: T=0, T=1, T=15 with TB3 '80' (low impedance drivers absent)
+ATR: 3b9f1380813f8780... (24 bytes)
+PPS T=1: ff01fe -> ff01fe, FiDi 11
+PPS PPS2 '80': ff20805f -> ff20805f, FiDi 11
+PPS PPS2 '40' not in the TB: ff20409f -> (no answer), FiDi 11
+== EF A016: an interface byte 'FF' before the padding
+ATR: 3b1fff8031e0... (18 bytes)
+== EF A016: not valid
+ATR, indicators without their bytes: 3b9f01801f87... (22 bytes)
+ATR, byte 1 not a Y1: 3b9f01801f87... (22 bytes)
+done

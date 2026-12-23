@@ -69,7 +69,11 @@ CC BY-SA 4.0.
 - Example personalization of a handset test card (`profile/examples/handset-test.*`,
   made by `handset-test.py`): the layout of common handset validation sample cards on
   Release 17 files, ISIM identities from the IMSI, an ARA-C with access rules and the
-  same rules as Access Rule Files in a PKCS#15 application; ctest `profile_handset`. The rules are in the new
+  same rules as Access Rule Files in a PKCS#15 application; ctest `profile_handset`.
+- ATR with interface bytes from the optional EF `a016` (TA1, the protocols, the global
+  bytes of T=15; no TCK when only T=0 is offered) and `ss_pps()`, the PPS exchange of
+  ISO/IEC 7816-3 §9 with the speeds of TS 102 221 §6.3.2 and TA1. The handset test card
+  has TA1 `96`. Test `atr`; the card description may give `ta1`. The rules are in the new
   EF `a015`, written in one storage transaction. The ISD has INSTALL [for
   personalization] and passes STORE DATA to the application's new `process_data()`
   callback. The test profile installs the ARA-M; card test `gp/aram` (feature

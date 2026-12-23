@@ -314,6 +314,8 @@ static bool conf_line(char *line, const char *where)
 		conf.lchans = (unsigned int)atoi(v);
 	} else if (!strcmp(k, "create_arr")) {
 		conf.have_create_arr = hex2bin(conf.create_arr, 3, v) == 3;
+	} else if (!strcmp(k, "ta1")) {
+		conf.have_ta1 = hex2bin(&conf.ta1, 1, v) == 1;
 	} else if (!strcmp(k, "suci_priv_a")) {
 		conf.have_suci_a = hex2bin(conf.suci_priv_a, 32, v) == 32;
 	} else if (!strcmp(k, "suci_priv_b")) {

@@ -25,8 +25,16 @@ void ss_reset(struct ss_context *ctx);
  * seconds */
 void ss_poll(struct ss_context *ctx);
 
-/* The ATR into atr_buf (at least 33 bytes); its length */
+/* The ATR into atr_buf (at least 33 bytes); its length. The interface
+ * bytes come from EF 3F00/A016 if the profile has valid ones. */
 size_t ss_atr(struct ss_context *ctx, uint8_t *atr_buf, size_t atr_buf_len);
+
+/* A PPS request (PPSS 'FF', PPS0, PPS1..3, PCK; ISO/IEC 7816-3 9) after the
+ * ATR: the response into rsp, its length, or 0 if the card does not answer
+ * (wrong request, protocol not offered). *fidi (may be NULL) gets the Fi
+ * and Di in use afterwards ('11' unless PPS1 was echoed). For an integrator
+ * who drives the I/O line; PC/SC readers do the PPS themselves. */
+size_t ss_pps(struct ss_context *ctx, const uint8_t *req, size_t req_len, uint8_t *rsp, size_t rsp_max, uint8_t *fidi);
 
 /* A command TPDU of T=0 (header with P3, then data). response_buf takes
  * at least 258 bytes. *request_len: on entry the length of the request, on

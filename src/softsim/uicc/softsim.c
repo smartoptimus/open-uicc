@@ -175,24 +175,142 @@ static uint8_t terminated_lcsi(void)
 	return v;
 }
 
+/* Interface bytes of the ATR by default: TA1 Fi 372 Di 1; T=0, then T=15
+ * with TA3 (clock stop, classes A, B and C) */
+static const uint8_t default_interface[] = { 0x01, 0x80, 0x1F, 0x87 };
+#define DEFAULT_Y1 0x09
+
+#define ATR_FID 0xA016
+#define INTERFACE_MAX 16
+
+struct interface {
+	/* Y1 (b4..b1: TD1, TC1, TB1, TA1 present), the interface bytes */
+	uint8_t y1;
+	uint8_t bytes[INTERFACE_MAX];
+	size_t len;
+	/* TA1, '11' if absent; protocols T=0..15 offered (bit T) */
+	uint8_t ta1;
+	uint16_t protocols;
+	/* the first TB after T=15 (TS 102 221 6.3.3), and whether present */
+	uint8_t tb15;
+	bool has_tb15;
+};
+
+/* Walk the interface bytes after Y1 (ISO/IEC 7816-3 8.2.3); false if they
+ * do not end where the indicators say */
+static bool interface_parse(struct interface *itf)
+{
+	uint8_t y = itf->y1;
+	size_t pos = 0;
+	unsigned int i = 1, t = 0;
+	bool after15 = false;
+
+	itf->ta1 = 0x11;
+	itf->protocols = 0;
+	itf->has_tb15 = false;
+	while (true) {
+		if (y & 0x1) {
+			if (pos >= itf->len)
+				return false;
+			if (i == 1)
+				itf->ta1 = itf->bytes[pos];
+			pos++;
+		}
+		if (y & 0x2) {
+			if (pos >= itf->len)
+				return false;
+			if (after15 && !itf->has_tb15) {
+				itf->tb15 = itf->bytes[pos];
+				itf->has_tb15 = true;
+			}
+			pos++;
+		}
+		if (y & 0x4) {
+			if (pos >= itf->len)
+				return false;
+			pos++;
+		}
+		if (!(y & 0x8))
+			break;
+		if (pos >= itf->len)
+			return false;
+		t = itf->bytes[pos] & 0x0F;
+		itf->protocols |= (uint16_t)(1u << t);
+		after15 = t == 15;
+		y = itf->bytes[pos++] >> 4;
+		i++;
+	}
+	/* T=0 when no protocol is named (8.2.3) */
+	if (!(itf->protocols & 0x7FFF))
+		itf->protocols |= 1;
+	return pos == itf->len;
+}
+
+/* The interface bytes: those of EF 3F00/A016 if it has valid ones (Y1 in
+ * the high nibble of byte 1, then the interface bytes, then 'FF' padding),
+ * else the default */
+static void interface_get(struct interface *itf)
+{
+	struct ss_list path;
+	struct ss_buf *data = NULL;
+	bool valid = false;
+	size_t len, n;
+
+	memset(itf, 0, sizeof(*itf));
+	ss_fs_init(&path);
+	if (ss_fs_select(&path, ATR_FID) == 0) {
+		len = ss_storage_get_file_len(&path);
+		if (len >= 1)
+			data = ss_storage_read_file(&path, 0, len);
+	}
+	ss_path_reset(&path);
+	if (data && data->len >= 1) {
+		/* the bytes up to the 'FF' padding; an 'FF' that the
+		 * indicators need is taken as an interface byte */
+		for (n = data->len - 1; n > 0 && data->data[n] == 0xFF; n--)
+			;
+		itf->y1 = data->data[0] >> 4;
+		for (; !valid && n < data->len && n <= INTERFACE_MAX && !(data->data[0] & 0x0F); n++) {
+			itf->len = n;
+			memcpy(itf->bytes, data->data + 1, n);
+			valid = interface_parse(itf);
+		}
+		if (!valid)
+			SS_LOGP(SLCHAN, LERROR, "EF A016: interface bytes of the ATR not valid, default used\n");
+	}
+	if (data)
+		ss_buf_free(data);
+	if (valid)
+		return;
+	itf->y1 = DEFAULT_Y1;
+	memcpy(itf->bytes, default_interface, sizeof(default_interface));
+	itf->len = sizeof(default_interface);
+	interface_parse(itf);
+}
+
 /* ATR (ISO/IEC 7816-3 8, TS 102 221 6.3; byte by byte in
- * docs/configuration.md): direct convention; TA1 Fi 372 Di 1; T=0 and
- * T=15 with TA3 (clock stop, classes A, B, C); historical bytes in
- * compact-TLV: card service data, card capabilities, then the pre-issuing
- * data, or for a terminated card the status indicator with the LCSI (TS
- * 102 222 6.9); TCK. */
+ * docs/configuration.md): direct convention; the interface bytes (by
+ * default TA1 Fi 372 Di 1; T=0 and T=15 with TA3: clock stop, classes A, B,
+ * C; or those of EF A016); historical bytes in compact-TLV: card service
+ * data, card capabilities, then the pre-issuing data, or for a terminated
+ * card the status indicator with the LCSI (TS 102 222 6.9); TCK unless
+ * only T=0 is offered. */
 size_t ss_atr(struct ss_context *ctx, uint8_t *atr_buf, size_t atr_buf_len)
 {
-	static const uint8_t head[] = { 0x3B, 0x00, 0x01, 0x80, 0x1F, 0x87 };
 	static const uint8_t service_caps[] = { 0x80, 0x31, 0xE0, 0x73, 0xFE, 0x21 };
 	/* "OUICC" and the major and minor version */
 	static const uint8_t pre_issuing[] = { 0x67, 0x4F, 0x55, 0x49, 0x43, 0x43, 0x03, 0x00 };
-	uint8_t atr[32], lcsi = terminated_lcsi(), tck = 0;
-	size_t n, i;
+	uint8_t atr[40], lcsi = terminated_lcsi(), tck = 0;
+	struct interface itf;
+	size_t n, i, hist;
 
 	(void)ctx;
-	memcpy(atr, head, sizeof(head));
-	n = sizeof(head);
+	interface_get(&itf);
+	atr[0] = 0x3B;
+	n = 2;
+	memcpy(atr + n, itf.bytes, itf.len);
+	n += itf.len;
+	hist = n;
 	memcpy(atr + n, service_caps, sizeof(service_caps));
 	n += sizeof(service_caps);
 	atr[n++] = CARD_CAP_3;
@@ -203,13 +321,97 @@ size_t ss_atr(struct ss_context *ctx, uint8_t *atr_buf, size_t atr_buf_len)
 		memcpy(atr + n, pre_issuing, sizeof(pre_issuing));
 		n += sizeof(pre_issuing);
 	}
-	/* T0: TD1 follows, number of historical bytes */
-	atr[1] = (uint8_t)(0x90 | (n - sizeof(head)));
-	for (i = 1; i < n; i++)
-		tck ^= atr[i];
-	atr[n++] = tck;
+	/* T0: Y1, number of historical bytes */
+	atr[1] = (uint8_t)(itf.y1 << 4 | (n - hist));
+	if (itf.protocols != 1) {
+		for (i = 1; i < n; i++)
+			tck ^= atr[i];
+		atr[n++] = tck;
+	}
 	assert(atr_buf_len >= n);
 	memcpy(atr_buf, atr, n);
+	return n;
+}
+
+/* Fi and Di of an FiDi byte (ISO/IEC 7816-3 tables 7, 8), 0 for RFU */
+static unsigned int fi_of(uint8_t fidi)
+{
+	static const uint16_t fi[16] = { 372, 372, 558, 744, 1116, 1488, 1860, 0, 0, 512, 768, 1024, 1536, 2048, 0, 0 };
+
+	return fi[fidi >> 4];
+}
+
+static unsigned int di_of(uint8_t fidi)
+{
+	static const uint8_t di[16] = { 0, 1, 2, 4, 8, 16, 32, 64, 12, 20, 0, 0, 0, 0, 0, 0 };
+
+	return di[fidi & 0x0F];
+}
+
+/* The card takes (Fi, Di) of PPS1: the default (372, 1), (512, 8) and
+ * (512, 16) (TS 102 221 6.3.2), and Fi of TA1 with a Di up to that of TA1
+ * (ISO/IEC 7816-3 9.3) */
+static bool fidi_supported(uint8_t fidi, uint8_t ta1)
+{
+	unsigned int fi = fi_of(fidi), di = di_of(fidi);
+
+	if (!fi || !di)
+		return false;
+	if ((fi == 372 && di == 1) || (fi == 512 && (di == 8 || di == 16)))
+		return true;
+	return fi == fi_of(ta1) && di <= di_of(ta1) && di_of(ta1);
+}
+
+/* PPS exchange (ISO/IEC 7816-3 9, TS 102 221 6.4): the response to a
+ * request, or 0 if the card does not answer (the terminal then resets the
+ * card). *fidi gets the (Fi, Di) in use after the exchange. */
+size_t ss_pps(struct ss_context *ctx, const uint8_t *req, size_t req_len, uint8_t *rsp, size_t rsp_max, uint8_t *fidi)
+{
+	struct interface itf;
+	uint8_t pps0, x = 0;
+	size_t n = 2, i, len;
+
+	(void)ctx;
+	if (fidi)
+		*fidi = 0x11;
+	if (req_len < 3 || req[0] != 0xFF)
+		return 0;
+	pps0 = req[1];
+	len = 3 + ((pps0 >> 4) & 1) + ((pps0 >> 5) & 1) + ((pps0 >> 6) & 1);
+	if (req_len != len || (pps0 & 0x80) || rsp_max < len)
+		return 0;
+	for (i = 0; i < len; i++)
+		x ^= req[i];
+	if (x)
+		return 0;
+	interface_get(&itf);
+	/* a protocol of the ATR */
+	if ((pps0 & 0x0F) == 15 || !(itf.protocols & (1u << (pps0 & 0x0F))))
+		return 0;
+	rsp[0] = 0xFF;
+	rsp[1] = pps0 & 0x0F;
+	/* PPS1: echoed if the card takes it, else left out (default values) */
+	if ((pps0 & 0x10) && fidi_supported(req[n], itf.ta1)) {
+		rsp[1] |= 0x10;
+		rsp[n] = req[n];
+		if (fidi)
+			*fidi = req[n];
+	}
+	len = (pps0 & 0x10) ? 3 : 2;
+	n = rsp[1] & 0x10 ? 3 : 2;
+	/* PPS2 (the first TB after T=15) only if the ATR has that TB */
+	if (pps0 & 0x20) {
+		if (!itf.has_tb15 || (req[len] & ~itf.tb15))
+			return 0;
+		rsp[1] |= 0x20;
+		rsp[n++] = req[len];
+		len++;
+	}
+	/* PPS3 is RFU: not echoed */
+	x = 0;
+	for (i = 0; i < n; i++)
+		x ^= rsp[i];
+	rsp[n++] = x;
 	return n;
 }
 

@@ -110,6 +110,7 @@ are skipped or fail. The description of the test profile in `files/` is
 | `suci_priv_a`, `suci_priv_b` | home network private keys of protection schemes A and B, 32 bytes |
 | `lchans` | number of logical channels besides the basic one |
 | `create_arr` | EF.ARR file and record (3 bytes) for the EF that `admin` creates |
+| `ta1` | TA1 of the ATR (1 byte); `atr` checks it if given |
 
 `features` names what the card has; tests of other features are skipped:
 `usim`, `5gs` (DF.5GS), `suci` (SUCI calculation by the USIM, service n°125),

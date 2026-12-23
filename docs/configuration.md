@@ -161,6 +161,17 @@ changes rules come directly on a logical channel of the instance. Without it rul
 come only through the ISD: INSTALL [for personalization] and STORE DATA in a secure
 channel session (SCP02, SCP03) or by remote application management.
 
+#### `3f00/a016`: interface bytes of the ATR (optional)
+
+Transparent: byte 1 has Y1 in its high nibble (b8..b5: TD1, TC1, TB1, TA1 present; the
+low nibble `0`), then the interface bytes of ISO/IEC 7816-3 §8.2.3 as they follow T0 in
+the ATR, then `FF` padding. The card takes the bytes the indicators call for; if they
+are missing or byte 1 is not a Y1, it logs an error and keeps the default interface bytes
+(section 3). Example: `90 96 80 1F 87`: TA1 `96` (Fi 512, Di 32), TD1 `80` (T=0), TD2
+`1F` (T=15), TA3 `87`; the handset test card of `profile/examples` has it. `80 00`
+offers T=0 alone (no TA1, no global bytes, no TCK). EF.ARR record 6. The test profile
+has none.
+
 #### `3f00/a00e`: RFM bindings (optional)
 
 Linear fixed, records of 20 bytes: TAR (3), length of an AID (1), AID (16, padded
@@ -427,14 +438,14 @@ ISIM → `7FF1`. See [`df_name.c`](../src/softsim/uicc/df_name.c).
 
 ### 1.4 Access to the secret files
 
-The 16-bit proprietary files (`a001`–`a015`, `a100`–`a120`) can be selected with
+The 16-bit proprietary files (`a001`–`a016`, `a100`–`a120`) can be selected with
 SELECT by FID, like other EFs. Only the 32-bit files (`5f100001`, `a1df1d01`) are
 unreachable by SELECT. The access rules come from EF.ARR (`3f00/2f06`):
 
 | EF.ARR record | Files | Test profile | Production profile |
 |---|---|---|---|
 | 7 | Secret files: `a001` (K, OPc), `a003` (PIN, PUK, ADM values), `a004` (OTA keys), `a008` (SCP03 keys), `a00b` (Tuak keys), `a00f` (OTA key sets), `a012` (ISIM K, OPc), `a014` (MILENAGE constants) | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | READ: NEVER, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM |
-| 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a00d`, `a00e`, `a010`, `a011`, `a013`, `a015`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
+| 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a00d`, `a00e`, `a010`, `a011`, `a013`, `a015`, `a016`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
 
 The card reads its own keys without an access check: AUTHENTICATE, VERIFY and the
 other PIN commands, OTA and SCP03 work with READ: NEVER. Remote commands (RFM) run
@@ -502,7 +513,7 @@ To change one of these values, change the code and rebuild.
 
 | Value | Where | Value now |
 |---|---|---|
-| ATR | `ss_atr()` in [`softsim.c`](../src/softsim/uicc/softsim.c) | `3B 9F 01 80 1F 87 80 31 E0 73 FE 21 xx 67 4F 55 49 43 43 03 00` + TCK (see below) |
+| ATR | `ss_atr()` in [`softsim.c`](../src/softsim/uicc/softsim.c); the interface bytes can come from EF `a016` | `3B 9F 01 80 1F 87 80 31 E0 73 FE 21 xx 67 4F 55 49 43 43 03 00` + TCK (see below) |
 | ISD AID | `ss_gp_isd_aid` in [`applet.c`](../src/softsim/uicc/applet.c) | `A000000151000000` |
 | ISD privileges | `isd_privileges` in `gp_isd.c` | `9E FE 80` |
 | Card recognition data (GET DATA `66`) | `card_recognition_data` in `gp_isd.c` | GP 2.3.1, SCP03 with i = `70`, SCP02 with i = `15` |
@@ -529,7 +540,17 @@ ATR byte by byte (ISO/IEC 7816-3 §8 and 7816-4 §8.1.1, TS 102 221 §6.3):
 | | `73 FE 21 xx` | Card capabilities. Byte 3 `xx` = `10` + number of logical channels − 1 (from `SS_LCHAN_MAX`); bit b7 = 0, no extended Lc/Le |
 | | `67 4F 55 49 43 43 03 00` | Pre-issuing data (7 bytes): `OUICC` and the version 3.0 |
 | | `81 0C` | Only after TERMINATE CARD USAGE, in place of the pre-issuing data: status indicator with the life cycle status of the MF (TS 102 222 6.9, ISO/IEC 7816-4); T0 is then `99` (9 historical bytes) |
-| TCK | calculated | XOR of T0 to the last historical byte |
+| TCK | calculated | XOR of T0 to the last historical byte; absent when only T=0 is offered (ISO/IEC 7816-3 §8.2.5) |
+
+With EF `a016` (section 1.3) the interface bytes TA1 to TD3 above are those of the file;
+T0 gets its Y1 and the number of historical bytes.
+
+PPS (ISO/IEC 7816-3 §9, TS 102 221 §6.4): `ss_pps()` answers a PPS request for an
+integrator who drives the I/O line itself (PC/SC readers do the PPS on their own). The
+card takes (Fi, Di) = (372, 1), (512, 8) and (512, 16) (TS 102 221 §6.3.2) and Fi of
+TA1 with a Di up to that of TA1; for other values it leaves PPS1 out of the response,
+which keeps the default. It does not answer a request with a protocol the ATR does not
+offer, PPS2 without the first TB after T=15, or a wrong PCK. PPS3 is not echoed.
 
 ## 4. Build options
 
