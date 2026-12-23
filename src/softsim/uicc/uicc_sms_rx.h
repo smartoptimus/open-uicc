@@ -50,6 +50,8 @@ int ss_uicc_sms_rx(struct ss_context *ctx, struct ss_buf *sms_tpdu, size_t *resp
 /* The same; a short message without a command packet (TS 31.130 6.2: an
  * unformatted one), single or reassembled from its parts, is returned in
  * *unformatted as an SMS TPDU (the elements of the last part, TP-UDL on
- * one octet, no concatenation IEs) for the toolkit applications. */
+ * one octet, no concatenation IEs) for the toolkit applications. upd: the
+ * message was stored by UPDATE RECORD of EF.SMS (TS 31.130 6.2): a command
+ * packet goes only to a toolkit application, without a response packet. */
 int ss_uicc_sms_rx_ex(struct ss_context *ctx, struct ss_buf *sms_tpdu, size_t *response_len,
-		      uint8_t response[*response_len], struct ss_buf **unformatted);
+		      uint8_t response[*response_len], struct ss_buf **unformatted, bool upd);

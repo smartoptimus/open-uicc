@@ -280,7 +280,7 @@ NAMES = {
 }
 USIM_NAMES = {
     "6f05": "EF.LI", "6f06": "EF.ARR", "6f07": "EF.IMSI", "6f08": "EF.Keys", "6f09": "EF.KeysPS",
-    "6f31": "EF.HPPLMN", "6f38": "EF.UST", "6f42": "EF.SMSP", "6f5b": "EF.START-HFN",
+    "6f31": "EF.HPPLMN", "6f38": "EF.UST", "6f3c": "EF.SMS", "6f42": "EF.SMSP", "6f5b": "EF.START-HFN",
     "6f5c": "EF.THRESHOLD", "6f73": "EF.PSLOCI", "6f78": "EF.ACC", "6f7b": "EF.FPLMN", "6f7e": "EF.LOCI",
     "6fad": "EF.AD", "6fb7": "EF.ECC", "6fc4": "EF.NETPAR", "6fe3": "EF.EPSLOCI", "6fe4": "EF.EPSNSC",
     "4f01": "EF.5GS3GPPLOCI", "4f02": "EF.5GSN3GPPLOCI", "4f03": "EF.5GS3GPPNSC", "4f04": "EF.5GSN3GPPNSC",

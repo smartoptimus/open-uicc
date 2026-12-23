@@ -7,7 +7,8 @@
  * application for MO short message control), then the ENVELOPEs of
  * gen_vectors.py: formatted and unformatted SMS-PP, Cell Broadcast of one
  * and two pages, a secured Cell Broadcast message, MO SHORT MESSAGE
- * CONTROL. What the applications get is printed and compared with the
+ * CONTROL, and short messages stored in EF.SMS of the USIM by UPDATE
+ * RECORD. What the applications get is printed and compared with the
  * expected output.
  *
  * The ISD takes INSTALL as from remote application management
@@ -89,13 +90,15 @@ static uint16_t a_process(const uint8_t *aid, size_t aid_len, struct ss_toolkit 
 	printf("    A: event %d\n", ss_tk_event(tk));
 	switch (ss_tk_event(tk)) {
 	case 0:
-		printf("    A: register %d %d %d %d %d\n", ss_tk_set_event(tk, SS_TK_EVENT_FORMATTED_SMS_PP_ENV),
+		printf("    A: register %d %d %d %d %d %d\n", ss_tk_set_event(tk, SS_TK_EVENT_FORMATTED_SMS_PP_ENV),
 		       ss_tk_set_event(tk, SS_TK_EVENT_UNFORMATTED_SMS_PP_ENV),
 		       ss_tk_set_event(tk, SS_TK_EVENT_UNFORMATTED_SMS_CB),
 		       ss_tk_set_event(tk, SS_TK_EVENT_FORMATTED_SMS_CB),
-		       ss_tk_set_event(tk, SS_TK_EVENT_MO_SHORT_MESSAGE_CONTROL_BY_NAA));
+		       ss_tk_set_event(tk, SS_TK_EVENT_MO_SHORT_MESSAGE_CONTROL_BY_NAA),
+		       ss_tk_set_event(tk, SS_TK_EVENT_FORMATTED_SMS_PP_UPD));
 		break;
 	case SS_TK_EVENT_FORMATTED_SMS_PP_ENV:
+	case SS_TK_EVENT_FORMATTED_SMS_PP_UPD:
 	case SS_TK_EVENT_FORMATTED_SMS_CB:
 		assert(ss_tk_secured_data(tk, &data, &len) == 0);
 		hex("A: secured data", data, len);
@@ -138,7 +141,14 @@ static uint16_t b_process(const uint8_t *aid, size_t aid_len, struct ss_toolkit 
 		assert(ss_tk_set_event(tk, SS_TK_EVENT_FORMATTED_SMS_PP_ENV) == -ENOENT);
 		assert(ss_tk_set_event(tk, SS_TK_EVENT_FORMATTED_SMS_CB) == -ENOENT);
 		assert(ss_tk_set_event(tk, SS_TK_EVENT_MO_SHORT_MESSAGE_CONTROL_BY_NAA) == -EBUSY);
+		assert(ss_tk_set_event(tk, SS_TK_EVENT_FORMATTED_SMS_PP_UPD) == -ENOENT);
 		assert(ss_tk_set_event(tk, SS_TK_EVENT_UNFORMATTED_SMS_PP_ENV) == 0);
+		assert(ss_tk_set_event(tk, SS_TK_EVENT_UNFORMATTED_SMS_PP_UPD) == 0);
+		break;
+	case SS_TK_EVENT_UNFORMATTED_SMS_PP_UPD:
+		show_env("B", tk);
+		/* no EnvelopeResponseHandler for a file update */
+		printf("    B: post %d\n", ss_tk_post(tk, ack, sizeof(ack), true));
 		break;
 	case SS_TK_EVENT_UNFORMATTED_SMS_PP_ENV:
 		/* A answered already */

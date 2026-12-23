@@ -16,7 +16,9 @@
 #include "cat_re.h"
 #include "context.h"
 #include "ctlv.h"
+#include "fs.h"
 #include "proactive.h"
+#include "sms.h"
 #include "sw.h"
 #include "uicc_cat.h"
 #include "uicc_remote_cmd.h"
@@ -89,7 +91,7 @@ static int sms_pp_download(struct ss_apdu *apdu, const uint8_t *value, size_t va
 	/* a message without a command packet is collected only for an
 	 * application */
 	rc = ss_uicc_sms_rx_ex(apdu->ctx, tpdu->value, &apdu->rsp_len, apdu->rsp,
-			       ss_cat_re_registered(SS_TK_EVENT_UNFORMATTED_SMS_PP_ENV) ? &unformatted : NULL);
+			       ss_cat_re_registered(SS_TK_EVENT_UNFORMATTED_SMS_PP_ENV) ? &unformatted : NULL, false);
 	apdu->ctx->cat_re.env = NULL;
 	apdu->ctx->cat_re.env_len = 0;
 	if (rc != 0)
@@ -273,4 +275,123 @@ int ss_uicc_cat_cmd_term_resp(struct ss_apdu *apdu)
 	ss_proactive_reset(apdu->ctx);
 	cb(apdu->ctx, apdu->cmd, (uint8_t)apdu->lc);
 	return 0;
+}
+
+/* EF.SMS (TS 31.102 4.2.25, TS 51.011 10.5.3) under DF.TELECOM or an ADF;
+ * record status '03': received from the network, to be read */
+#define FID_MF 0x3F00
+#define FID_DF_TELECOM 0x7F10
+#define FID_EF_SMS 0x6F3C
+#define SMS_STATUS_MASK 0x07
+#define SMS_STATUS_TO_BE_READ 0x03
+#define TAG_DEV_ID 0x02
+#define TAG_ADDRESS 0x06
+#define TAG_AID 0x2F
+
+void ss_uicc_cat_sms_update(struct ss_apdu *apdu)
+{
+#ifdef CONFIG_DISABLE_SMS
+	(void)apdu;
+#else
+	struct ss_context *ctx = apdu->ctx;
+	struct ss_lchan *lchan = apdu->lchan;
+	bool unf = ss_cat_re_registered(SS_TK_EVENT_UNFORMATTED_SMS_PP_UPD);
+	uint32_t fids[8], adf[8];
+	uint8_t aid[16], *env = NULL, *env2 = NULL;
+	struct ss_buf *rec = NULL, *tpdu = NULL, *unformatted = NULL;
+	struct ss_apdu *tmp = NULL;
+	struct ss_sm_hdr hdr;
+	size_t aid_len = 0, alen, tpdu_len, env_len = 0, size, n, rsp_len = 0;
+	uint8_t rsp[1], rec_no;
+	int nf, na, hl;
+
+	if (!lchan || (!unf && !ss_cat_re_registered(SS_TK_EVENT_FORMATTED_SMS_PP_UPD)))
+		return;
+	nf = ss_uicc_lchan_path_fids(&lchan->fs_path, fids, 8);
+	if (nf < 2 || fids[nf - 1] != FID_EF_SMS)
+		return;
+	if (!(nf == 3 && fids[0] == FID_MF && fids[1] == FID_DF_TELECOM)) {
+		/* EF.SMS of an ADF: its AID goes with the message */
+		na = ss_uicc_lchan_path_fids(&lchan->adf_path, adf, 8);
+		if (na < 1 || nf != na + 1 || memcmp(fids, adf, (size_t)na * sizeof(fids[0])) != 0)
+			return;
+		aid_len = ss_cat_re_adf_aid(lchan, aid);
+		if (!aid_len)
+			return;
+	}
+	/* absolute mode leaves the record pointer as it is (TS 102 221
+	 * 11.1.6) */
+	rec_no = ((apdu->hdr.p2 & 0x07) == 0x04 && apdu->hdr.p1) ? apdu->hdr.p1 : lchan->current_record;
+	rec = ss_fs_read_file_record(&lchan->fs_path, rec_no);
+	/* status, TS-Service-Centre-Address (length, TON/NPI, digits), TPDU */
+	if (!rec || rec->len < 3 || (rec->data[0] & SMS_STATUS_MASK) != SMS_STATUS_TO_BE_READ)
+		goto out;
+	alen = rec->data[1];
+	if (alen > 11 || 2 + alen >= rec->len)
+		goto out;
+	hl = ss_sms_hdr_decode(&hdr, rec->data + 2 + alen, rec->len - 2 - alen);
+	if (hl < 0 || hdr.tp_mti != SMS_MTI_DELIVER)
+		goto out;
+	tpdu_len = (size_t)hl + ss_sms_ud_octets(hdr.u.sms_deliver.tp_dcs, hdr.u.sms_deliver.tp_udl);
+	if (tpdu_len > rec->len - 2 - alen)
+		goto out;
+
+	/* the COMPREHENSION-TLVs of TS 31.130 6.2: device identities with
+	 * the absolute record number and the record status, the address,
+	 * the SMS TPDU, the AID of the ADF */
+	size = 4 + 2 + alen + 3 + tpdu_len + 2 + aid_len;
+	env = SS_ALLOC_N(size);
+	tpdu = ss_buf_try_alloc(tpdu_len);
+	if (!env || !tpdu)
+		goto out;
+	env[env_len++] = TAG_DEV_ID;
+	env[env_len++] = 2;
+	env[env_len++] = rec_no;
+	env[env_len++] = rec->data[0];
+	env[env_len++] = TAG_ADDRESS;
+	env[env_len++] = (uint8_t)alen;
+	memcpy(env + env_len, rec->data + 2, alen);
+	env_len += alen;
+	env[env_len++] = TS_101_220_IEI_SMS_TPDU;
+	if (tpdu_len > 0x7F)
+		env[env_len++] = 0x81;
+	env[env_len++] = (uint8_t)tpdu_len;
+	memcpy(env + env_len, rec->data + 2 + alen, tpdu_len);
+	env_len += tpdu_len;
+	if (aid_len) {
+		env[env_len++] = TAG_AID;
+		env[env_len++] = (uint8_t)aid_len;
+		memcpy(env + env_len, aid, aid_len);
+		env_len += aid_len;
+	}
+	memcpy(tpdu->data, rec->data + 2 + alen, tpdu_len);
+
+	ctx->cat_re.env = env;
+	ctx->cat_re.env_len = env_len;
+	ss_uicc_sms_rx_ex(ctx, tpdu, &rsp_len, rsp, unf ? &unformatted : NULL, true);
+	ctx->cat_re.env = NULL;
+	ctx->cat_re.env_len = 0;
+	if (unformatted) {
+		size = env_len + unformatted->len + 4;
+		env2 = SS_ALLOC_N(size);
+		tmp = SS_ALLOC(struct ss_apdu);
+		if (!env2 || !tmp)
+			goto out;
+		n = ss_cat_re_env_replace(env2, size, env, env_len, TS_101_220_IEI_SMS_TPDU, unformatted->data,
+					  unformatted->len);
+		/* the UPDATE RECORD keeps its own response */
+		memset(tmp, 0, sizeof(*tmp));
+		tmp->ctx = ctx;
+		tmp->lchan = lchan;
+		if (n)
+			ss_cat_re_unformatted(tmp, SS_TK_EVENT_UNFORMATTED_SMS_PP_UPD, env2, n);
+	}
+out:
+	SS_FREE(tmp);
+	SS_FREE(env2);
+	SS_FREE(env);
+	ss_buf_free(unformatted);
+	ss_buf_free(tpdu);
+	ss_buf_free(rec);
+#endif
 }

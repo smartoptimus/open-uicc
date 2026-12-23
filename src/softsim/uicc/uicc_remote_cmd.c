@@ -1907,12 +1907,23 @@ static int open_packet(struct packet *p, struct keys *keys, uint8_t *pkt, size_t
 	return 0;
 }
 
+/* How a command packet came: an SMS-PP DOWNLOAD (with a response packet),
+ * an UPDATE RECORD of EF.SMS or a Cell Broadcast message (TS 31.130 6.2,
+ * without a response packet) */
+enum transport {
+	T_SMS_PP,
+	T_SMS_UPD,
+	T_CB,
+};
+
 /* The ENVELOPE of a formatted event (TS 31.130 6.2): the one being
  * processed, with the SMS TPDU (TP-UDL on one octet, the command packet
  * header in the user data header) or the Cell Broadcast page holding the
  * command packet in clear. NULL when there is none. */
-static uint8_t *formatted_env(struct ss_context *main_ctx, bool cb, const uint8_t *pkt, size_t pkt_len, size_t *env_len)
+static uint8_t *formatted_env(struct ss_context *main_ctx, enum transport t, const uint8_t *pkt, size_t pkt_len,
+			      size_t *env_len)
 {
+	bool cb = t == T_CB;
 	const uint8_t *env = main_ctx ? main_ctx->cat_re.env : NULL, *v;
 	size_t len = main_ctx ? main_ctx->cat_re.env_len : 0, l, size, obj_len;
 	uint8_t *obj, *out;
@@ -1963,17 +1974,19 @@ static uint8_t *formatted_env(struct ss_context *main_ctx, bool cb, const uint8_
 
 /* The command packet for the TAR of a toolkit application: the
  * application posts the additional response data */
-static struct script_result run_app(struct ss_context *main_ctx, bool cb, const uint8_t *pkt, size_t pkt_len,
+static struct script_result run_app(struct ss_context *main_ctx, enum transport t, const uint8_t *pkt, size_t pkt_len,
 				    const uint8_t *tar, const uint8_t *data, size_t data_len, uint8_t *rsp,
 				    size_t rsp_size)
 {
 	struct script_result res = { .len = 0, .error = false };
 	size_t env_len = 0, len = rsp_size;
-	uint8_t *env = formatted_env(main_ctx, cb, pkt, pkt_len, &env_len);
+	uint8_t *env = formatted_env(main_ctx, t, pkt, pkt_len, &env_len);
+	int event = t == T_CB	   ? SS_TK_EVENT_FORMATTED_SMS_CB :
+		    t == T_SMS_UPD ? SS_TK_EVENT_FORMATTED_SMS_PP_UPD :
+				     SS_TK_EVENT_FORMATTED_SMS_PP_ENV;
 
 	if (main_ctx)
-		ss_cat_re_formatted(main_ctx, cb ? SS_TK_EVENT_FORMATTED_SMS_CB : SS_TK_EVENT_FORMATTED_SMS_PP_ENV, tar,
-				    env, env_len, data, data_len, rsp, &len);
+		ss_cat_re_formatted(main_ctx, event, tar, env, env_len, data, data_len, rsp, &len);
 	else
 		len = 0;
 	res.len = len;
@@ -1985,7 +1998,7 @@ static struct script_result run_app(struct ss_context *main_ctx, bool cb, const 
 }
 
 static int receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_len, uint8_t *response,
-		   struct ss_buf **sms_response, struct ss_context *main_ctx, bool cb)
+		   struct ss_buf **sms_response, struct ss_context *main_ctx, enum transport t)
 {
 	struct packet p;
 	struct keys keys;
@@ -2009,7 +2022,7 @@ static int receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_
 	if (rsc == RSC_POR_OK && tar_is_ram(p.tar) && p.in_int != INT_CC)
 		rsc = RSC_INSUFFICIENT_SECURITY;
 	if (rsc != RSC_POR_OK) {
-		rc = cb ? 0 : answer_error(rsc, &p, &keys, response_len, response, sms_response);
+		rc = t != T_SMS_PP ? 0 : answer_error(rsc, &p, &keys, response_len, response, sms_response);
 		goto out;
 	}
 
@@ -2020,8 +2033,9 @@ static int receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_
 	}
 	rsc = check_cntr(&p, &cntr);
 	if (rsc != RSC_POR_OK) {
-		rc = p.in_int == INT_CC && !cb ? answer_error(rsc, &p, &keys, response_len, response, sms_response) :
-						 SS_SW_WARN_UNCHANGED;
+		rc = p.in_int == INT_CC && t == T_SMS_PP ?
+			     answer_error(rsc, &p, &keys, response_len, response, sms_response) :
+			     SS_SW_WARN_UNCHANGED;
 		goto out;
 	}
 	if (store_cntr(&cntr_path, cntr_record, cntr) < 0) {
@@ -2037,9 +2051,12 @@ static int receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_
 	data_at = RSP_HDR_LEN + out_cc_len(&p);
 	if (!tar_is_ram(p.tar) && ss_cat_re_tar_msl(p.tar, &app_msl)) {
 		/* a toolkit application (TS 31.130 6.2) */
-		res = run_app(main_ctx, cb, cmd_packet, cmd_packet_len, p.tar, script, script_len, msg->data + data_at,
+		res = run_app(main_ctx, t, cmd_packet, cmd_packet_len, p.tar, script, script_len, msg->data + data_at,
 			      SCRIPT_RSP_MAX);
 		app = true;
+	} else if (t == T_SMS_UPD) {
+		/* by EF.SMS only for toolkit applications */
+		SS_LOGP(SREMOTECMD, LERROR, "TAR %s by EF.SMS: no application\n", ss_hexdump(p.tar, TAR_LEN));
 	} else {
 		packet_kvn = keys.kvn;
 		res = run_script(main_ctx, p.tar, script, script_len, msg->data + data_at, SCRIPT_RSP_MAX + 16);
@@ -2049,8 +2066,9 @@ static int receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_
 		if (main_ctx)
 			ss_cat_re_remote_done(main_ctx);
 	}
-	/* no response packet for a Cell Broadcast message (TS 31.115 5.3) */
-	if (cb) {
+	/* no response packet for a Cell Broadcast message (TS 31.115 5.3)
+	 * or a message stored in EF.SMS */
+	if (t != T_SMS_PP) {
 		ss_buf_free(msg);
 		*response_len = 0;
 		rc = 0;
@@ -2087,7 +2105,7 @@ out:
 int ss_uicc_remote_cmd_receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_len, uint8_t *response,
 			       struct ss_buf **sms_response, struct ss_context *main_ctx)
 {
-	return receive(cmd_packet_len, cmd_packet, response_len, response, sms_response, main_ctx, false);
+	return receive(cmd_packet_len, cmd_packet, response_len, response, sms_response, main_ctx, T_SMS_PP);
 }
 
 void ss_uicc_remote_cmd_receive_cb(size_t cmd_packet_len, uint8_t *cmd_packet, struct ss_context *main_ctx)
@@ -2095,5 +2113,13 @@ void ss_uicc_remote_cmd_receive_cb(size_t cmd_packet_len, uint8_t *cmd_packet, s
 	uint8_t response[1];
 	size_t response_len = 0;
 
-	receive(cmd_packet_len, cmd_packet, &response_len, response, NULL, main_ctx, true);
+	receive(cmd_packet_len, cmd_packet, &response_len, response, NULL, main_ctx, T_CB);
+}
+
+void ss_uicc_remote_cmd_receive_upd(size_t cmd_packet_len, uint8_t *cmd_packet, struct ss_context *main_ctx)
+{
+	uint8_t response[1];
+	size_t response_len = 0;
+
+	receive(cmd_packet_len, cmd_packet, &response_len, response, NULL, main_ctx, T_SMS_UPD);
 }

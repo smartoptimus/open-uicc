@@ -50,3 +50,6 @@ int ss_uicc_remote_cmd_receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_
 /* A command packet of a Cell Broadcast message (TS 31.115 5.2): no
  * response packet (5.3) */
 void ss_uicc_remote_cmd_receive_cb(size_t cmd_packet_len, uint8_t *cmd_packet, struct ss_context *main_ctx);
+/* A command packet of a short message stored by UPDATE RECORD of EF.SMS
+ * (TS 31.130 6.2): for toolkit applications only, no response packet */
+void ss_uicc_remote_cmd_receive_upd(size_t cmd_packet_len, uint8_t *cmd_packet, struct ss_context *main_ctx);

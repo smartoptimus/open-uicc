@@ -325,11 +325,11 @@ static int handle_packet(struct ss_context *ctx, const struct ss_sms_deliver *de
 int ss_uicc_sms_rx(struct ss_context *ctx, struct ss_buf *sms_tpdu, size_t *response_len,
 		   uint8_t response[*response_len])
 {
-	return ss_uicc_sms_rx_ex(ctx, sms_tpdu, response_len, response, NULL);
+	return ss_uicc_sms_rx_ex(ctx, sms_tpdu, response_len, response, NULL, false);
 }
 
 int ss_uicc_sms_rx_ex(struct ss_context *ctx, struct ss_buf *sms_tpdu, size_t *response_len,
-		      uint8_t response[*response_len], struct ss_buf **unformatted)
+		      uint8_t response[*response_len], struct ss_buf **unformatted, bool upd)
 {
 	struct ss_uicc_sms_rx_state *state = &ctx->proactive.sms_rx_state;
 	const struct ss_sms_deliver *deliver;
@@ -401,10 +401,14 @@ int ss_uicc_sms_rx_ex(struct ss_context *ctx, struct ss_buf *sms_tpdu, size_t *r
 		return rc;
 	}
 
-	if (rc == 0 && joined)
-		rc = handle_packet(ctx, deliver, joined->data, joined->len, response_len, response);
-	else
+	if (rc == 0 && joined && upd) {
+		ss_uicc_remote_cmd_receive_upd(joined->len, joined->data, ctx);
 		*response_len = 0;
+	} else if (rc == 0 && joined) {
+		rc = handle_packet(ctx, deliver, joined->data, joined->len, response_len, response);
+	} else {
+		*response_len = 0;
+	}
 	if (rc < 0)
 		*response_len = 0;
 

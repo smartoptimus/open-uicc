@@ -195,10 +195,14 @@ such an application it is refused as before. Cell Broadcast download
 pages of a message; message identifiers `1080`–`109F` carry a command packet
 (TS 31.115 §5, `ss_uicc_remote_cmd_receive_cb()`, no response packet) for
 FORMATTED_SMS_CB or remote management, the others go to UNFORMATTED_SMS_CB. MO SHORT
-MESSAGE CONTROL goes to its one application like call control.
+MESSAGE CONTROL goes to its one application like call control. A successful UPDATE
+RECORD of EF.SMS (under DF.TELECOM or an ADF) with record status `03` (to be read)
+calls `ss_uicc_cat_sms_update()`: the record becomes the device identities (record
+number, status), address, SMS TPDU and AID objects; a command packet goes, without a
+response packet, to FORMATTED_SMS_PP_UPD of the application owning its TAR, other
+messages to UNFORMATTED_SMS_PP_UPD.
 
-Not covered: FORMATTED_SMS_PP_UPD and UNFORMATTED_SMS_PP_UPD (UPDATE RECORD of
-EF.SMS), the USSD events, service identifiers (DECLARE SERVICE,
+Not covered: the USSD events, service identifiers (DECLARE SERVICE,
 LOCAL_CONNECTION), EVENT_MEMORY_FAILURE (registration answers `-ENOTSUP`), and the
 "Modified" answer to POLL INTERVAL NEGOTIATION: the proposal is accepted and the
 interval the applications ask for follows with POLL INTERVAL.
@@ -236,7 +240,7 @@ Tests never build when the repo is consumed via `add_subdirectory` (project-name
 | `ota_crypto`, `ota_security`, `ota_spi` | OTA padding and checksum helpers, the DES CBC MAC, CRC 16 and CRC 32 against TS 102 225 annex B; security levels, counters, SPI combinations |
 | `ota_des` | Packets with Triple DES (three and two keys), DES and DES-ECB, the algorithm of the key, CRC 16 and CRC 32; refused codings. Packets and expected response packets come from [`gen_vectors.py`](../tests/ota_des/gen_vectors.py) with another DES implementation; the card must answer them byte for byte |
 | `ota_expanded` | Remote scripts of TS 102 226: the expanded format (definite and indefinite), R-APDUs kept, Le, errors, Bad format TLVs, Immediate and Error Actions with FETCH of their proactive commands, EF.RMA, Script Chaining (also `11` across card resets, with the file context and PIN1 kept); remote application management on the ISD in both formats (GET STATUS, PUT KEY, a load file over three compact scripts, INSTALL, DELETE); PUT KEY of OTA key sets (new KIc and KID of a Triple DES key set and a packet with them, a new AES key set under an AES DEK and a packet with it, a wrong KCV, an AES key under a Triple DES DEK, a KVN in use). Packets and expected responses from [`gen_vectors.py`](../tests/ota_expanded/gen_vectors.py) with other Triple DES, AES and CMAC implementations, byte for byte |
-| `usat_events` | The (U)SAT events of TS 31.130 with two native toolkit applications: registration rules (no formatted event without a TAR, one application for MO SM control), a formatted SMS-PP for an application's TAR with its posted response in the response packet, below the MSL, for a TAR nobody has; unformatted SMS-PP single and in two parts; Cell Broadcast of one and two pages and a secured one (message identifier `1080`); MO SHORT MESSAGE CONTROL. Packets from [`gen_vectors.py`](../tests/usat_events/gen_vectors.py) with another Triple DES implementation |
+| `usat_events` | The (U)SAT events of TS 31.130 with two native toolkit applications: registration rules (no formatted event without a TAR, one application for MO SM control), a formatted SMS-PP for an application's TAR with its posted response in the response packet, below the MSL, for a TAR nobody has; unformatted SMS-PP single and in two parts; Cell Broadcast of one and two pages and a secured one (message identifier `1080`); MO SHORT MESSAGE CONTROL; formatted and unformatted short messages stored by UPDATE RECORD of EF.SMS, and one already read. Packets from [`gen_vectors.py`](../tests/usat_events/gen_vectors.py) with another Triple DES implementation |
 | `cat_re` | The CAT Runtime Environment with two native toolkit applications installed by the ISD: registration at installation, SET UP MENU (EF.SUME title, Menu Entries' list, help, next actions), SET UP EVENT LIST, POLL INTERVAL, menu selection with and without help, proactive commands with their TERMINAL RESPONSE and the commands refused, timer expiration, an unrecognized ENVELOPE with a posted response, event download, STATUS, EXTERNAL_FILE_UPDATE, PROACTIVE_HANDLER_AVAILABLE, DELETE |
 | `fileview` | File views of applications installed with access parameters: the UICC access mechanism with and without ALWAYS, full access, no access, the SIM access domain, views confined to their file system, rules applied with the access domain and not the PIN states, an AdminFileView, DELETE |
 | `sms_off` | Only with `CONFIG_DISABLE_SMS`: the card still works, SMS-PP DOWNLOAD answered `6F00` (TS 31.111 7.1.1.1), the reason in the log, no OTA AES linked |

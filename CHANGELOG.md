@@ -58,8 +58,10 @@ CC BY-SA 4.0.
   UNFORMATTED_SMS_PP_ENV (single and concatenated messages), Cell Broadcast download
   with pages collected, FORMATTED_SMS_CB (message identifiers `1080`–`109F`, also for
   remote management, no response packet) and UNFORMATTED_SMS_CB, MO SHORT MESSAGE
-  CONTROL; registration rules of §6.3. EF `a005` of the test profile has a counter
-  for the TARs `C00000`–`CFFFFF`.
+  CONTROL, FORMATTED_SMS_PP_UPD and UNFORMATTED_SMS_PP_UPD for short messages
+  stored by UPDATE RECORD of EF.SMS; registration rules of §6.3. EF `a005` of the
+  test profile has a counter for the TARs `C00000`–`CFFFFF`; the USIM of the test
+  profile has EF.SMS (4 records, service n°10).
 - Script Chaining `11` for remote file management: the chained context (current file,
   active ADF, current record, tag pointer, PIN verification status) is kept across
   card resets in the optional EF `a010` until the last script; without the file the

@@ -53,6 +53,7 @@ values change the behaviour of the card.
 | `3f00/7ff0/5fc0/4f0a` | EF.Routing_Indicator | Routing indicator in the SUCI, bytes 1–2 coded as in TS 24.501. Default `F0FF FFFF` = `0` | TS 31.102 §4.4.11.11 |
 | `3f00/7ff0/5fc0/4f01`–`4f06` | DF.5GS | 5GS location information (3GPP, non-3GPP), NAS security contexts, 5G authentication keys, UAC access identities. Written by the terminal; the card does not interpret them | TS 31.102 §4.4.11 |
 | `3f00/7ff0/6f06` | EF.ARR (USIM) | Access rules of the files in the USIM | TS 31.102 §4.2.48 |
+| `3f00/7ff0/6f3c` | EF.SMS | Short messages, 4 records of 176 bytes (service n°10). A record written with status `03` goes to the toolkit applications (TS 31.130 FORMATTED_SMS_PP_UPD / UNFORMATTED_SMS_PP_UPD) | TS 31.102 §4.2.25 |
 | `3f00/7ff0/6f42` | EF.SMSP | SMS parameters, service centre address | TS 31.102 §4.2.27 |
 | `3f00/7ff1/6f02`, `6f04`, `6f03` | EF.IMPI, EF.IMPU, EF.DOMAIN | IMS identities | TS 31.103 §4.2 |
 

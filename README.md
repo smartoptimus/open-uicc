@@ -46,7 +46,8 @@ What the card does
 - The (U)SAT events of 3GPP TS 31.130: secured short messages and Cell Broadcast
   messages for an application's TAR (data deciphered, the application's answer in the
   response packet), unformatted short messages (also concatenated) and Cell Broadcast
-  messages (pages collected), MO short message control.
+  messages (pages collected), short messages stored in EF.SMS, MO short message
+  control.
 - SMS-PP data download with secured packets (ETSI TS 102 225): ciphering with AES or
   Triple DES (and DES of earlier releases), cryptographic checksums with AES-CMAC or
   the DES CBC MAC, redundancy checks with CRC 16 or CRC 32, in any combination, the
@@ -72,8 +73,7 @@ What the card does
   access domains given at INSTALL (full, UICC access mechanism with PINs, ADMs and
   ALWAYS, no access), independent of the PIN states at the terminal interface.
 
-**Not there (yet)**: a Java Card virtual machine, the TS 31.130 events of EF.SMS updates
-and USSD,
+**Not there (yet)**: a Java Card virtual machine, the TS 31.130 USSD events,
 R-MAC for SCP02 and SCP81, supplementary security domains, BIP, eUICC (SGP.22/32).
 
 Building

@@ -25,6 +25,7 @@
 #include <open-uicc/softsim/storage.h>
 #include <open-uicc/softsim/utils.h>
 #include "apdu.h"
+#include "uicc_cat.h"
 #include "applet.h"
 #include "cat_re.h"
 #include "context.h"
@@ -2109,8 +2110,12 @@ void ss_cat_re_after_apdu(struct ss_context *ctx, struct ss_apdu *apdu, const ui
 	if (!ok)
 		return;
 	switch (apdu->hdr.ins) {
-	case TS_102_221_INS_UPDATE_BINARY:
 	case TS_102_221_INS_UPDATE_RECORD:
+		external_update(ctx, apdu, btlv_complete_before);
+		if (!ctx->remote_parent)
+			ss_uicc_cat_sms_update(apdu);
+		break;
+	case TS_102_221_INS_UPDATE_BINARY:
 	case TS_102_221_INS_INCREASE:
 	case TS_102_221_INS_SET_DATA:
 		external_update(ctx, apdu, btlv_complete_before);
