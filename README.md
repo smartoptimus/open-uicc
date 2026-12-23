@@ -35,6 +35,10 @@ What the card does
   of its own or the USIM's.
 - DF.5GS and SUCI calculation by the USIM: GET IDENTITY with the null scheme and the
   ECIES profiles A (X25519) and B (P-256) of TS 33.501 Annex C.
+- EAP clients of ETSI TS 102 310 in DF_EAPs of an application (in the test profile
+  the ISIM): EAP-SIM, EAP-AKA and EAP-AKA' (RFC 4186, 4187, 9048) with pseudonyms,
+  fast re-authentication, KDF negotiation, MSK and EMSK in EF.EAPKEYS; AUTHENTICATE
+  with the EVEN and the ODD instruction code.
 
 **Card application toolkit and OTA**
 - TERMINAL PROFILE, ENVELOPE, FETCH, TERMINAL RESPONSE; REFRESH after files changed

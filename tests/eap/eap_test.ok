@@ -1,0 +1,77 @@
+SELECT ADF.ISIM: 9000
+AUTHENTICATE with an EAP packet outside a DF_EAP: 6b00
+AUTHENTICATE ODD outside a DF_EAP: 6985
+SELECT DF_EAP of EAP-AKA (5f40): 9000
+EF.EAPSTATUS: no authentication started: 9000
+EF.PUId: 9000
+EF.Realm: 9000
+EAP-Request/Identity: the permanent identity: 9000
+EF.CurID: the permanent identity: 9000
+EAP-Request/AKA-Identity (AT_PERMANENT_ID_REQ): 9000
+EAP-Request/AKA-Challenge with AT_CHECKCODE, AT_RESULT_IND, identities: 9000
+EF.EAPSTATUS: authenticating: 9000
+EAP-Request/AKA-Notification success (P bit 0, protected): 9000
+EAP-Success: 9000
+EF.EAPSTATUS: authenticated: 9000
+EF.EAPKEYS: MSK, EMSK: 9000
+EF.Ps: the pseudonym: 9000
+EF.ReID: re-authentication identity, counter 0: 9000
+EAP-Success again: silently ignored: 6200
+EAP-Request/Identity: the re-authentication identity: 9000
+EF.CurID: the re-authentication identity: 9000
+EAP-Request/AKA-Reauthentication, counter 1: 9000
+EAP-Success after the re-authentication: 9000
+EF.EAPKEYS: the keys of the re-authentication: 9000
+EF.ReID: counter 1: 9000
+EAP-Request/AKA-Reauthentication, the same counter: AT_COUNTER_TOO_SMALL: 9000
+EAP-Success: no keys, silently ignored: 6200
+EAP-Request/AKA-Reauthentication with a wrong AT_MAC: client error: 9000
+EAP-Response/Identity of the terminal: 9000
+EAP-Request/AKA-Challenge with a wrong AT_MAC: client error: 9000
+EAP-Request/AKA-Challenge with an old SQN: AKA-Synchronization-Failure: 9000
+EAP-Request/AKA-Challenge with a wrong MAC in AUTN: AKA-Authentication-Reject: 9000
+EAP-Request/AKA-Challenge with AT_BIDDING (D): AKA-Authentication-Reject, the ISIM has EAP-AKA': 9000
+EAP-Request/AKA-Notification failure before the challenge (P bit 1): 9000
+EAP-Failure: 9862
+EF.EAPSTATUS: held: 9000
+EAP-Request of another method (MD5): silently ignored: 6200
+EAP-Request with a wrong length: 6a80
+SELECT ADF.ISIM: 9000
+SELECT DF_EAP of EAP-AKA' (5f41): 9000
+EAP-Request/Identity: the permanent identity: 9000
+EAP-Request/AKA'-Challenge with AT_KDF 2, 1: the peer asks for KDF 1: 9000
+EAP-Request/AKA'-Challenge with AT_KDF 1, 2, 1: AT_RES, HMAC-SHA-256: 9000
+EAP-Success: 9000
+EF.EAPKEYS: MSK, EMSK of EAP-AKA': 9000
+EAP-Request/AKA'-Challenge without the AMF separation bit: Authentication-Reject: 9000
+EAP-Request/AKA'-Challenge without KDF 1: Authentication-Reject: 9000
+EAP-Response/Identity of the terminal: 9000
+AUTHENTICATE ODD, first block: 63f1
+AUTHENTICATE ODD, retransmit the first block: 63f1
+AUTHENTICATE ODD, next (last) block: 62f3
+AUTHENTICATE ODD, first block of the answer (20 bytes): 62f1
+AUTHENTICATE ODD, retransmit it: 62f1
+AUTHENTICATE ODD, next block of the answer: 9000
+AUTHENTICATE ODD, no more answer: 6985
+AUTHENTICATE ODD with EAP-Success: 62f3
+AUTHENTICATE ODD, the answer: none: 9000
+EF.EAPKEYS: the keys of the ODD exchange: 9000
+SELECT ADF.ISIM: 9000
+SELECT DF_EAP of EAP-SIM (5f30): 9000
+EAP-Request/Identity: the permanent identity: 9000
+EAP-Request/SIM-Start (AT_FULLAUTH_ID_REQ): 9000
+EAP-Request/SIM-Challenge with three RANDs: 9000
+EAP-Success: 9000
+EF.EAPKEYS: MSK, EMSK of EAP-SIM: 9000
+EF.ReID of EAP-SIM: 9000
+EAP-Request/SIM-Start (AT_ANY_ID_REQ): the re-authentication identity, no nonce: 9000
+EAP-Request/SIM-Reauthentication: 9000
+EAP-Success after the re-authentication: 9000
+EF.EAPKEYS: the keys of the EAP-SIM re-authentication: 9000
+EAP-Request/SIM-Start without version 1: client error 2: 9000
+card reset
+SELECT ADF.ISIM: 9000
+SELECT DF_EAP of EAP-SIM (5f30): 9000
+EAP-Request/Identity after a reset: the re-authentication identity: 9000
+EAP-Request/SIM-Reauthentication with the keys kept in a017: 9000
+done

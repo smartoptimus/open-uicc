@@ -16,10 +16,10 @@ needs sim
 # case 3 short
 >app 00A4 000C 02 2F00
 < 9000
->app 00B2 0104 26
+>app 00B2 0104 32
 < 61194F10A0000000871002* 9000
-# case 2 extended: Le '000026'
->app 00B2 0104 000026
+# case 2 extended: Le '000032'
+>app 00B2 0104 000032
 < 61194F10A0000000871002* 9000
 # a path that is not there
 >app 00A4 0804 000004 7F66 6FD2 0168

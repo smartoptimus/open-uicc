@@ -66,6 +66,8 @@ struct ss_btlv_tag_pointer {
 };
 
 /*! Logical channel through which we communicate with an external application */
+struct ss_uicc_eap;
+
 struct ss_lchan {
 	/* Number of the lchan */
 	uint8_t nr;
@@ -97,6 +99,9 @@ struct ss_lchan {
 	/* Application selected by AID (see applet.c); it receives the commands
 	 * of the channel. NULL while the file system is in use. */
 	struct ss_applet_session *applet;
+
+	/* EAP client of a DF_EAP (uicc_eap.c), NULL when none runs */
+	struct ss_uicc_eap *eap;
 };
 
 /*! Mark key reference ref verified: bit ref % 8 of byte ref / 8. */

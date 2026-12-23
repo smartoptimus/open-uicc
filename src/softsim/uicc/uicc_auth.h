@@ -7,6 +7,23 @@
 
 #pragma once
 
+#include <stdint.h>
+
 struct ss_apdu;
+struct ss_lchan;
+struct ss_milenage_result;
+
+/* The application values of ss_uicc_auth_app() */
+#define SS_AUTH_APP_USIM 0
+#define SS_AUTH_APP_ISIM 1
 
 int ss_uicc_auth_cmd_authenticate_even_fn(struct ss_apdu *apdu);
+
+/* For the EAP clients of an application (uicc_eap.c): the application
+ * active on the channel with the current directory in it and PIN1
+ * satisfied (0, else a status word); an AKA run with its keys and SQN
+ * (SS_MILENAGE_OK, _SYNC_FAILURE with res->auts, _MAC_FAILURE, _ERROR);
+ * the GSM context (0 or -1) */
+int ss_uicc_auth_app(const struct ss_lchan *lchan, int *app);
+int ss_uicc_auth_aka(int app, const uint8_t rand[16], const uint8_t autn[16], struct ss_milenage_result *res);
+int ss_uicc_auth_gsm(int app, const uint8_t rand[16], uint8_t sres[4], uint8_t kc[8]);

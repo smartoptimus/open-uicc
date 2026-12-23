@@ -6,7 +6,7 @@
 if(CONFIG_EXTERNAL_KEY_LOAD)
 	return()
 endif()
-add_executable(uicc-test runner.c card.c suites.c t_files.c t_pin.c t_aka.c t_chan.c t_suci.c t_ota.c t_misc.c t_ara.c script.c)
+add_executable(uicc-test runner.c card.c suites.c t_files.c t_pin.c t_aka.c t_chan.c t_suci.c t_ota.c t_misc.c t_ara.c t_eap.c script.c)
 target_include_directories(uicc-test PRIVATE ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/src/softsim
 						     ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(uicc-test PRIVATE uicc milenage crypto storage $<$<TARGET_EXISTS:utils>:utils>)
@@ -24,7 +24,7 @@ endif()
 
 # The description of the test profile, adjusted to this build
 math(EXPR lchans "${CONFIG_SS_LCHAN_MAX} - 1")
-set(features "usim 5gs suci")
+set(features "usim 5gs suci eap")
 if(NOT CONFIG_DISABLE_SMS)
 	string(APPEND features " ota ota3des expanded ota_usim chain_reset")
 endif()

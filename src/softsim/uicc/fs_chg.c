@@ -18,7 +18,7 @@
 #define FID_ADF 0x7FFF
 
 /* Internal files in the MF that hold secrets: never in a File List */
-static const uint16_t secret_fids[] = { 0xA001, 0xA002, 0xA003, 0xA004, 0xA008, 0xA00B, 0xA00F, 0xA012, 0xA014 };
+static const uint16_t secret_fids[] = { 0xA001, 0xA002, 0xA003, 0xA004, 0xA008, 0xA00B, 0xA00F, 0xA012, 0xA014, 0xA017 };
 
 static uint16_t get16(const uint8_t *p)
 {

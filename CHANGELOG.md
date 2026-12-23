@@ -78,6 +78,20 @@ CC BY-SA 4.0.
   personalization] and passes STORE DATA to the application's new `process_data()`
   callback. The test profile installs the ARA-M; card test `gp/aram` (feature
   `aram`).
+- EAP clients of UICC applications (ETSI TS 102 310): EAP-SIM (RFC 4186), EAP-AKA
+  (RFC 4187) and EAP-AKA' (RFC 9048) on the keys of the application, in the DF_EAPs
+  that its EF.DIR record names (template `73`). AUTHENTICATE with the EVEN and the
+  ODD instruction code (data object `53` in blocks, TS 102 221 §11.1.16), identity
+  requests with AT_CHECKCODE, pseudonyms and fast re-authentication identities
+  (AT_IV/AT_ENCR_DATA), fast re-authentication with the keys kept in the new secret
+  EF `a017`, notifications, AT_RESULT_IND, KDF negotiation and the AMF separation
+  bit of EAP-AKA', AT_BIDDING; MSK and EMSK in EF.EAPKEYS, EF.EAPSTATUS, EF.CurID,
+  EF.Ps, EF.ReID. SHA-1, HMAC-SHA-1 and the FIPS 186-2 generator in the crypto
+  library. The test profile's ISIM has DF_EAPs `5F30` (EAP-SIM), `5F40` (EAP-AKA)
+  and `5F41` (EAP-AKA') with the identities of TS 23.003 §14.2 and §19.3.2; EF.DIR
+  records are 50 bytes long. Test `eap` against an independent model checked with
+  the vectors of the RFCs; card tests `eap/eap_dir` and `eap/eap_aka` (feature
+  `eap`).
 - The test algorithm of TS 34.108 §8.1.2 ("XOR-3G") as algorithm `02` of `a001`/`a012`:
   RES of a configurable length, CK, IK, AK, no SQN check, resynchronisation on AMF
   `FFFF`; the GSM context gives c2/c3 of it. A laboratory option bit in the key file

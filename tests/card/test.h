@@ -34,7 +34,7 @@ struct card_conf {
 	/* digits */
 	char imsi[16];
 	char iccid[21];
-	/* features: usim, isim, suci, suspend, gp, aram, ota, lchan, tuak, 5gs */
+	/* features: usim, isim, suci, suspend, gp, aram, eap, ota, lchan, tuak, 5gs */
 	char features[256];
 	/* AKA: "milenage" or "tuak" */
 	char aka[16];

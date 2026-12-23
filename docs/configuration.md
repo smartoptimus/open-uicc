@@ -57,6 +57,8 @@ values change the behaviour of the card.
 | `3f00/7ff0/6f3c` | EF.SMS | Short messages, 4 records of 176 bytes (service n°10). A record written with status `03` goes to the toolkit applications (TS 31.130 FORMATTED_SMS_PP_UPD / UNFORMATTED_SMS_PP_UPD) | TS 31.102 §4.2.25 |
 | `3f00/7ff0/6f42` | EF.SMSP | SMS parameters, service centre address | TS 31.102 §4.2.27 |
 | `3f00/7ff1/6f02`, `6f04`, `6f03` | EF.IMPI, EF.IMPU, EF.DOMAIN | IMS identities | TS 31.103 §4.2 |
+| `3f00/2f00` (template `73`) | EF.DIR | The EAP clients of an application: EAP types `80`, their DF_EAPs `81` (2 bytes each, in the same order), a label `82`. AUTHENTICATE takes EAP packets only with one of these DFs current. The test profile: the ISIM with EAP-SIM (18) in `5F30`, EAP-AKA (23) in `5F40`, EAP-AKA' (50) in `5F41`; records of 50 bytes | TS 102 310 §5.2 |
+| `3f00/7ff1/5f30`, `5f40`, `5f41` | DF_EAP | EF.EAPKEYS `4F01` (MSK `80`, EMSK `81` of the last authentication, written by the card), EF.EAPSTATUS `4F02`, EF.PUId `4F03` (permanent user name: `1`, `0` or `6` and the IMSI, TS 23.003 §14.2, §19.3.2), EF.Ps `4F04`, EF.CurID `4F20`, EF.ReID `4F21`, EF.Realm `4F22` (`wlan.mnc001.mcc001.3gppnetwork.org`; for EAP-AKA' `nai.epc.…`). The identity is user name, `@` and realm. The keys of the ISIM (`a001` or `a012`); EAP-SIM uses its GSM context (TS 33.102 §6.8.1.2) | TS 102 310 §7 |
 
 The access rule of the proprietary files below is EF.ARR record 6 of the MF, and
 record 7 for the secret files (section 1.4). In the test profile, both records give
@@ -171,6 +173,17 @@ are missing or byte 1 is not a Y1, it logs an error and keeps the default interf
 `1F` (T=15), TA3 `87`; the handset test card of `profile/examples` has it. `80 00`
 offers T=0 alone (no TA1, no global bytes, no TCK). EF.ARR record 6. The test profile
 has none.
+
+#### `3f00/a017`: keys of the EAP clients for fast re-authentication (optional)
+
+Linear fixed, records of 128 bytes, one for each DF_EAP whose client keeps the keys of
+a full authentication (ETSI TS 102 310, [`uicc_eap.c`](../src/softsim/uicc/uicc_eap.c)):
+application (1 byte: `01` USIM, `02` ISIM), FID of the DF_EAP (2), EAP type (1),
+re-authentication counter (2), MK (20), K_encr (16), K_aut (32), K_re (32), `FF`
+padding. A record whose first byte is `00` or `FF` is free. The client writes a record
+when the server sends a fast re-authentication identity (AT_NEXT_REAUTH_ID) and keeps
+the counter in it; without the file (or a free record) it takes no such identity. The
+test profile: 3 records, all free. A secret file (EF.ARR record 7).
 
 #### `3f00/a00e`: RFM bindings (optional)
 
@@ -444,7 +457,7 @@ unreachable by SELECT. The access rules come from EF.ARR (`3f00/2f06`):
 
 | EF.ARR record | Files | Test profile | Production profile |
 |---|---|---|---|
-| 7 | Secret files: `a001` (K, OPc), `a003` (PIN, PUK, ADM values), `a004` (OTA keys), `a008` (SCP03 keys), `a00b` (Tuak keys), `a00f` (OTA key sets), `a012` (ISIM K, OPc), `a014` (MILENAGE constants) | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | READ: NEVER, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM |
+| 7 | Secret files: `a001` (K, OPc), `a003` (PIN, PUK, ADM values), `a004` (OTA keys), `a008` (SCP03 keys), `a00b` (Tuak keys), `a00f` (OTA key sets), `a012` (ISIM K, OPc), `a014` (MILENAGE constants), `a017` (EAP keys) | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | READ: NEVER, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM |
 | 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a00d`, `a00e`, `a010`, `a011`, `a013`, `a015`, `a016`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
 
 The card reads its own keys without an access check: AUTHENTICATE, VERIFY and the

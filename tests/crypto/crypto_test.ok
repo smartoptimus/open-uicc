@@ -14,4 +14,7 @@ TS 35.208 test set 4: ok
 TS 35.208 test set 5: ok
 TS 35.208 test set 6: ok
 USIM check (TS 33.102 Annex C): ok
+FIPS 180-4 SHA-1: ok
+RFC 2202 HMAC-SHA-1: ok
+RFC 4186 Appendix A FIPS 186-2 PRF: ok
 constant time comparison: ok

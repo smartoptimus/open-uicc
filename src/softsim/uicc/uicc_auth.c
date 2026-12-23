@@ -33,6 +33,7 @@
 #include "fs_utils.h"
 #include "sw.h"
 #include "uicc_auth.h"
+#include "uicc_eap.h"
 #include "uicc_lchan.h"
 #include "uicc_pin.h"
 #include "utils.h"
@@ -425,8 +426,54 @@ static int auth_3g(struct ss_apdu *apdu, const struct ss_milenage_key *key, cons
 	return rc;
 }
 
+/* ------------------------------------------------------------------------
+ * For the EAP clients of the applications (uicc_eap.c)
+ * ---------------------------------------------------------------------- */
+
+int ss_uicc_auth_app(const struct ss_lchan *lchan, int *app)
+{
+	enum app a = APP_USIM;
+	int rc = check_application(lchan, &a);
+
+	*app = (int)a;
+	return rc;
+}
+
+int ss_uicc_auth_aka(int app, const uint8_t rand[16], const uint8_t autn[16], struct ss_milenage_result *res)
+{
+	struct ss_milenage_key key;
+	struct ss_milenage_seq seq;
+	int rc;
+
+	memset(res, 0, sizeof(*res));
+	if (load_key(&key, (enum app)app) < 0 || load_seq(&seq, (enum app)app) < 0) {
+		ss_memzero(&key, sizeof(key));
+		return SS_MILENAGE_ERROR;
+	}
+	rc = ss_milenage_usim_check(&key, &seq, res, rand, autn);
+	if (rc == SS_MILENAGE_OK && seq.dirty_ind >= 0 && store_seq(&seq, (enum app)app) < 0)
+		rc = SS_MILENAGE_ERROR;
+	ss_memzero(&key, sizeof(key));
+	return rc;
+}
+
+int ss_uicc_auth_gsm(int app, const uint8_t rand[16], uint8_t sres[4], uint8_t kc[8])
+{
+	struct ss_milenage_key key;
+	int rc = load_key(&key, (enum app)app);
+
+	if (rc == 0)
+		rc = ss_aka_gsm(&key, rand, sres, kc);
+	ss_memzero(&key, sizeof(key));
+	return rc < 0 ? -1 : 0;
+}
+
 int ss_uicc_auth_cmd_authenticate_even_fn(struct ss_apdu *apdu)
 {
+	/* the EAP client of the current DF (TS 102 310 6.1) */
+	if (ss_uicc_eap_current(apdu->lchan, NULL))
+		return ss_uicc_eap_cmd_authenticate(apdu, false);
+
 	const uint8_t *rand, *autn = NULL;
 	struct ss_milenage_key key;
 	size_t rand_len, autn_len = 0;

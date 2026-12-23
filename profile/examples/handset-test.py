@@ -252,6 +252,15 @@ apdu("00A4 000C 02 6F09")
 write_record(1, ff(0x40))
 emit()
 
+# the EAP clients of the ISIM (perso.apdu): the permanent user names of
+# this IMSI with the leading digit of the method (TS 23.003 14.2, 19.3.2);
+# the realms stay those of MCC 001, MNC 01
+comment("DF_EAPs of the ISIM (TS 102 310): EF.PUId of EAP-SIM, EAP-AKA, EAP-AKA'")
+for df, digit in (("5F30", "1"), ("5F40", "0"), ("5F41", "6")):
+    select(ISIM_DIR, df, "4F03")
+    write_binary(pad((digit + IMSI).encode().hex().upper(), 0x20))
+emit()
+
 # ------------------------------------------------------------ EF.ARR
 comment("=" * 74)
 comment("Access rules: record 8 of EF.ARR of the MF, 7 of ADF.USIM: READ with\n"
@@ -490,13 +499,16 @@ def path(fid):
 
 # EF.DIR gets a third record: a new file with three records
 dir_pkcs15 = tlv("61", tlv("4F", PKCS15_AID) + tlv("50", b"PROVISIONING".hex().upper()) + tlv("51", "3F007F50"))
+# the ISIM's record keeps its EAP clients (TS 102 310 5.2)
+dir_isim = tlv("61", "4F10A0000000871004FFFFFFFF8907090000" + "5005" + b"ISim1".hex().upper()
+               + tlv("73", tlv("A0", "8003121732" + "81065F305F405F41" + tlv("82", b"EAP".hex().upper()))))
 comment("EF.DIR again with a third record, PKCS#15 (path 3F00/7F50)")
 select()
 apdu("00E4 0000 02 2F00")
-create(ef_body("2F00", "L", 38, 3, ("2F06", 2), 0x1E))
-write_record(1, pad("61194F10A0000000871002FFFFFFFF890709000050055553696D31", 38))
-write_record(2, pad("61194F10A0000000871004FFFFFFFF890709000050054953696D31", 38))
-write_record(3, pad(dir_pkcs15, 38))
+create(ef_body("2F00", "L", 50, 3, ("2F06", 2), 0x1E))
+write_record(1, pad("61194F10A0000000871002FFFFFFFF890709000050055553696D31", 50))
+write_record(2, pad(dir_isim, 50))
+write_record(3, pad(dir_pkcs15, 50))
 emit()
 odf = tlv("A7", path("5207"))
 GP_OID = "2A864886FC6B81480101"

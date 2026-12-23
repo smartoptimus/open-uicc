@@ -13,6 +13,10 @@
  *   three-key Triple DES in ECB against values from another implementation
  *   (tests/ota_des/gen_vectors.py's library); decryption gives the plaintext
  *   back; parts of a CBC message chain like the whole;
+ * - SHA-1: NIST FIPS 180-4 examples "abc" and the 448-bit message, one
+ *   million 'a'; HMAC-SHA-1: RFC 2202 test cases 1, 2 and 6;
+ * - the FIPS 186-2 generator of EAP-SIM/AKA: RFC 4186 Appendix A (MK to
+ *   K_encr, K_aut, MSK, EMSK; XKEY' to the re-authentication MSK, EMSK);
  * - the constant time comparison.
  */
 
@@ -24,6 +28,7 @@
 #include <open-uicc/softsim/utils.h>
 #include "crypto/ss_aes.h"
 #include "crypto/ss_des.h"
+#include "crypto/ss_sha1.h"
 #include "milenage/ss_milenage.h"
 
 #define h2b(out, hex) ss_binary_from_hexstr(out, sizeof(out), hex)
@@ -287,6 +292,68 @@ static void test_des(void)
 	printf("three keys, ECB and back; a key of 12 bytes refused: ok\n");
 }
 
+static void test_sha1(void)
+{
+	static const char *const prf_want[2] = {
+		/* K_encr | K_aut | MSK | EMSK */
+		"536e5ebc4465582aa6a8ec9986ebb62025af1942efcbf4bc72b3943421f2a974"
+		"39d45aeaf4e30601983e972b6cfd46d1c363773365690d09cd44976b525f47d3"
+		"a60a985e955c53b090b2e4b73719196a402542968fd14a888f46b9a7886e4488"
+		"5949eab0fff69d52315c6c634fd14a7f0d52023d56f79698fa6596abeed4f93f"
+		"bb48eb534d985414ceed0d9a8ed33c387c9dfdab92ffbdf240fcecf65a2c93b9",
+		/* MSK | EMSK of the re-authentication */
+		"6263f614973895e1335f7e30cff028ee2176f519002c9abe732fe0ef00cf167c"
+		"756d9e4ced6d5ed640eb3fe38565ca076e7fb8a817cfe8d9adbce441d47c4f5e"
+		"3d8ff7863a630b2b06e2cf209684c13f6b82f992f2b06f1b54bf51ef237f2a40"
+		"1ef5e0d7e098a34c533eaebf34578854b772152620a777f0e0340884a294fb73",
+	};
+	static const char *const prf_key[2] = {
+		"e576d5ca332e9930018bf1baee2763c795b3c712",
+		"863dc12032e08343c1a2308db48377f6801f58d4",
+	};
+	struct ss_sha1_ctx c;
+	uint8_t out[SS_SHA1_LEN], want[SS_SHA1_LEN], key[80], data[50], x[160], xw[160];
+	unsigned int i;
+
+	ss_sha1(out, (const uint8_t *)"abc", 3);
+	h2b(want, "a9993e364706816aba3e25717850c26c9cd0d89d");
+	assert(!memcmp(out, want, 20));
+	ss_sha1(out, (const uint8_t *)"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", 56);
+	h2b(want, "84983e441c3bd26ebaae4aa1f95129e5e54670f1");
+	assert(!memcmp(out, want, 20));
+	memset(data, 'a', sizeof(data));
+	ss_sha1_init(&c);
+	for (i = 0; i < 20000; i++)
+		ss_sha1_update(&c, data, sizeof(data));
+	ss_sha1_final(&c, out);
+	h2b(want, "34aa973cd4c4daa4f61eeb2bdbad27316534016f");
+	assert(!memcmp(out, want, 20));
+	printf("FIPS 180-4 SHA-1: ok\n");
+
+	memset(key, 0x0b, 20);
+	ss_hmac_sha1(out, key, 20, (const uint8_t *)"Hi There", 8);
+	h2b(want, "b617318655057264e28bc0b6fb378c8ef146be00");
+	assert(!memcmp(out, want, 20));
+	ss_hmac_sha1(out, (const uint8_t *)"Jefe", 4, (const uint8_t *)"what do ya want for nothing?", 28);
+	h2b(want, "effcdf6ae5eb2fa2d27416d5f184df9c259a7c79");
+	assert(!memcmp(out, want, 20));
+	memset(key, 0xaa, 80);
+	ss_hmac_sha1(out, key, 80, (const uint8_t *)"Test Using Larger Than Block-Size Key - Hash Key First", 54);
+	h2b(want, "aa4ae5e15272d00e95705637ce8a3b55ed402112");
+	assert(!memcmp(out, want, 20));
+	printf("RFC 2202 HMAC-SHA-1: ok\n");
+
+	for (i = 0; i < 2; i++) {
+		size_t n = i ? 128 : 160;
+
+		h2b(want, prf_key[i]);
+		ss_binary_from_hexstr(xw, n, prf_want[i]);
+		ss_fips186_2_prf(x, n, want);
+		assert(!memcmp(x, xw, n));
+	}
+	printf("RFC 4186 Appendix A FIPS 186-2 PRF: ok\n");
+}
+
 int main(void)
 {
 	uint8_t a[4] = { 1, 2, 3, 4 }, b[4] = { 1, 2, 3, 4 };
@@ -297,6 +364,7 @@ int main(void)
 	test_des();
 	test_milenage();
 	test_usim_check();
+	test_sha1();
 	assert(ss_ct_memcmp(a, b, 4) == 0);
 	b[3] = 5;
 	assert(ss_ct_memcmp(a, b, 4) == 1);

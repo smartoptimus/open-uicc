@@ -59,41 +59,41 @@ restart
 > 00A4 000C 02 2F00
 < 9000
 # no current record after SELECT (11.1.5.1)
-> 00B2 0004 26
+> 00B2 0004 32
 < 6A83
 > 00A2 0004 07 A0000000871002
 < 6A83
 # NEXT from no record is record 1, then 2; past the last one: '6A83'
-> 00B2 0002 26
+> 00B2 0002 32
 < 61194F10A0000000871002* 9000
-> 00B2 0004 26
+> 00B2 0004 32
 < 61194F10A0000000871002* 9000
-> 00B2 0002 26
-< 61194F10A0000000871004* 9000
-> 00B2 0002 26
+> 00B2 0002 32
+< 612F4F10A0000000871004* 9000
+> 00B2 0002 32
 < 6A83
 # the pointer stays on record 2
-> 00B2 0004 26
-< 61194F10A0000000871004* 9000
+> 00B2 0004 32
+< 612F4F10A0000000871004* 9000
 # PREVIOUS: record 1
-> 00B2 0003 26
+> 00B2 0003 32
 < 61194F10A0000000871002* 9000
 # absolute: record 3 is not there; record 0 is the current one
-> 00B2 0304 26
+> 00B2 0304 32
 < 6A83
 >> 00B2 0104 10
-< 6C26
+< 6C32
 # SEARCH RECORD (11.1.7), simple search forward from record 1, the pattern
 # compared with the start of each record: the USIM template is record 1,
 # the ISIM template record 2; no match: no data
 > 00A2 0104 0B 61194F10A0000000871002 00
 < 01 9000
-> 00A2 0104 0B 61194F10A0000000871004 00
+> 00A2 0104 0B 612F4F10A0000000871004 00
 < 02 9000
 > 00A2 0104 02 6118 00
 < 9000
 # backward from record 2: both, nearest first
-> 00A2 0205 04 61194F10 00
+> 00A2 0205 01 61 00
 < 0201 9000
 # from a record that is not there
 > 00A2 0304 02 6119

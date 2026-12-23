@@ -16,6 +16,7 @@
 #include "uicc_admin.h"
 #include "uicc_auth.h"
 #include "uicc_btlv_file.h"
+#include "uicc_eap.h"
 #include "uicc_cat.h"
 #include "uicc_file_ops.h"
 #include "uicc_ins.h"
@@ -68,6 +69,10 @@ static const struct ss_command commands[] = {
 	/* channels, security, terminal */
 	C("MANAGE CHANNEL", 0x00, 0xB0, TS_102_221_INS_MANAGE_CHANNEL, ss_uicc_lchan_cmd_manage_channel, 2),
 	C("AUTHENTICATE EVEN", 0x00, 0x70, TS_102_221_INS_AUTHENTICATE_EVEN, ss_uicc_auth_cmd_authenticate_even_fn, 4),
+	/* TS 102 310 6.1: EAP clients, the ODD code for long packets */
+	{ .name = "AUTHENTICATE ODD", .cla = 0x00, .cla_mask = 0x70, .ins = TS_102_221_INS_AUTHENTICATE_ODD,
+	  .handler = ss_uicc_eap_cmd_authenticate_odd, .case_ = SS_COMMAND_CASE_3,
+	  .case_of = ss_uicc_eap_authenticate_odd_case },
 	C("TERMINAL CAPABILITY", 0x80, 0xF0, TS_102_221_INS_TERMINAL_CAPABILITY, ss_uicc_term_cap_cmd, 3),
 	/* TS 31.102 7.5 */
 	C("GET IDENTITY", 0x80, 0xB0, TS_102_221_INS_GET_IDENTITY, ss_uicc_suci_cmd_get_identity, 2),

@@ -56,7 +56,8 @@ answers against a published example (ctest `profile_example`).
 [`examples/handset-test.apdu`](examples/handset-test.apdu) is a test card for handset
 validation in the layout of the sample cards handset makers use, on the files of
 Release 17: PIN1 `1234`, PIN2 `5678`, ADM1 `ADM11111`, IMSI 001010123456789, SPN
-`OPEN-UICC`, the ISIM identities made from the IMSI (TS 23.003 §13), the USIM files of
+`OPEN-UICC`, the ISIM identities made from the IMSI (TS 23.003 §13), the EAP clients
+of the ISIM with the permanent user names of that IMSI, the USIM files of
 TS 31.102 with DF.GSM-ACCESS, DF.WLAN, DF.HNB and EF.UST to match, the global phone
 book, graphics and multimedia DFs in DF.TELECOM, and access control: an ARA-C
 registered to the ARA-M with eight rules, the same rules as Access Rule Files in a

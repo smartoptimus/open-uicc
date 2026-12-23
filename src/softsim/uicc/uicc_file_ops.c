@@ -31,6 +31,7 @@
 #include "sw.h"
 #include "uicc_btlv_file.h"
 #include "uicc_file_ops.h"
+#include "uicc_eap.h"
 #include "uicc_lchan.h"
 #include "uicc_pin.h"
 
@@ -788,6 +789,9 @@ static int select_path(struct ss_apdu *apdu, bool from_mf)
 /* After selecting an ADF, it becomes the channel's application */
 static int remember_adf(struct ss_lchan *lchan)
 {
+	/* the EAP clients of the application start again (TS 102 310 5.3) */
+	if (has_df_name(ss_get_file_from_path(&lchan->fs_path)))
+		ss_uicc_eap_free(lchan);
 	if (!has_df_name(ss_get_file_from_path(&lchan->fs_path)) ||
 	    ss_fs_utils_path_equals(&lchan->fs_path, &lchan->adf_path))
 		return 0;

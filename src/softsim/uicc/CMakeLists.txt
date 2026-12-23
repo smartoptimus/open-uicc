@@ -22,6 +22,7 @@ set(uicc_collection
 	uicc_admin.c
 	uicc_btlv_file.c
 	uicc_auth.c
+	uicc_eap.c
 	uicc_suci.c
 	uicc_term_cap.c
 	uicc_cat.c

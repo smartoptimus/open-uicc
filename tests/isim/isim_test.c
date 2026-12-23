@@ -142,8 +142,8 @@ int main(void)
 
 	/* EF.DIR lists both applications */
 	expect(ctx, "SELECT EF.DIR", "00a40004022f00", NULL, 0x9000);
-	expect(ctx, "READ RECORD EF.DIR 1 (USIM)", "00b2010426", "61194f10" USIM_AID "5005", 0x9000);
-	expect(ctx, "READ RECORD EF.DIR 2 (ISIM)", "00b2020426", "61194f10" ISIM_AID "5005", 0x9000);
+	expect(ctx, "READ RECORD EF.DIR 1 (USIM)", "00b2010432", "61194f10" USIM_AID "5005", 0x9000);
+	expect(ctx, "READ RECORD EF.DIR 2 (ISIM)", "00b2020432", "612f4f10" ISIM_AID "5005", 0x9000);
 
 	/* Selection by AID, also right truncated */
 	expect(ctx, "SELECT ADF.ISIM", "00a4040410" ISIM_AID "00", "62308202782183027ff18410" ISIM_AID, 0x9000);
