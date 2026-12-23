@@ -11,6 +11,10 @@
  *   whole blocks is refused;
  * - the incremental CMAC of utils_aes.c, fed in whole blocks and the rest,
  *   and with "inert" padding (zeros, finished like a complete block);
+ * - DES: padding to 8, the CBC MAC of TS 102 225 5.1.3.1 (last block filled
+ *   with '00') with three keys and with one, against values from another
+ *   implementation; CRC 16 and CRC 32 against the examples of TS 102 225
+ *   annex B, also split over two buffers;
  * - COMPREHENSION-TLV (TS 101 220 7.1.1): a proactive command decoded and
  *   encoded again, with short and '81' lengths.
  */
@@ -156,6 +160,34 @@ static void ctlv(void)
 	ss_ctlv_free(list);
 }
 
+static void des_and_crc(void)
+{
+	uint8_t key[24], data[21], mac[8], want[8], crc[4];
+
+	printf("== DES and CRC\n");
+	assert(ss_utils_ota_calc_pcnt(DES_CBC, 21) == 3 && ss_utils_ota_calc_pcnt(DES_ECB, 16) == 0);
+	for (size_t i = 0; i < 16; i++)
+		data[i] = (uint8_t)i;
+	ss_binary_from_hexstr(data + 16, 5, "0102030405");
+	ss_binary_from_hexstr(key, sizeof(key), "313233343536373841424344454647485152535455565758");
+	ss_binary_from_hexstr(want, sizeof(want), "eb690942c12c41ba");
+	assert(ss_utils_des_mac(mac, 8, key, 24, data, 16, data + 16, 5) == 0 && !memcmp(mac, want, 8));
+	assert(ss_utils_des_mac(mac, 8, key, 24, data, 21, NULL, 0) == 0 && !memcmp(mac, want, 8));
+	ss_binary_from_hexstr(key, sizeof(key), "b1b2b3b4b5b6b7b8");
+	ss_binary_from_hexstr(want, sizeof(want), "b2f15fd31061901d");
+	assert(ss_utils_des_mac(mac, 8, key, 8, data, 16, data + 16, 5) == 0 && !memcmp(mac, want, 8));
+	assert(ss_utils_des_mac(mac, 9, key, 8, data, 16, NULL, 0) < 0);
+	printf("CBC MAC, three keys and one key: ok\n");
+
+	ss_utils_crc32(crc, data + 16, 5, NULL, 0);
+	assert(crc[0] == 0x47 && crc[1] == 0x0B && crc[2] == 0x99 && crc[3] == 0xF4);
+	ss_utils_crc32(crc, data + 16, 2, data + 18, 3);
+	assert(crc[0] == 0x47 && crc[3] == 0xF4);
+	ss_utils_crc16(crc, data + 16, 5, NULL, 0);
+	assert(crc[0] == 0x22 && crc[1] == 0xEC);
+	printf("CRC 32 '470B99F4', CRC 16 '22EC' of '0102030405' (annex B): ok\n");
+}
+
 int main(void)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
@@ -166,6 +198,7 @@ int main(void)
 	pcnt();
 	checksum();
 	incremental();
+	des_and_crc();
 	ctlv();
 	return 0;
 }

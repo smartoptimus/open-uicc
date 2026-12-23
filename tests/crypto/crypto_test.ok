@@ -3,6 +3,11 @@ FIPS 197 AES-192: ok
 FIPS 197 AES-256: ok
 SP 800-38A ECB, CBC: ok
 RFC 4493 AES-CMAC: ok
+== DES
+FIPS 46 example: ok
+SP 800-67 TDEA example, first block: ok
+two keys, CBC in two parts and back: ok
+three keys, ECB and back; a key of 12 bytes refused: ok
 TS 35.208 test set 1: ok
 TS 35.208 test set 3: ok
 TS 35.208 test set 4: ok

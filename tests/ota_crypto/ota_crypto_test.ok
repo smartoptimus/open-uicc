@@ -20,6 +20,9 @@ header of 15 bytes, or not CMAC: refused
 == incremental CMAC
 0..64 bytes in pieces of 16, 32, 48, 64 and the rest: as one CMAC
 inert padding, 1..64 bytes: as the zero padded blocks
+== DES and CRC
+CBC MAC, three keys and one key: ok
+CRC 32 '470B99F4', CRC 16 '22EC' of '0102030405' (annex B): ok
 == COMPREHENSION-TLV
 short lengths: 22 bytes, same
 '81' length: 142 bytes, same

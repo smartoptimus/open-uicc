@@ -11,7 +11,7 @@
  *   IMSI    3F00/7FF0/6F07
  *   K, OPc  3F00/A001 bytes 0..31; the OP/OPc flag is set to OPc and the
  *           algorithm to MILENAGE
- *   KIc,KID 3F00/A004 record 1 (a record without a TAR gets B00011, MSL
+ *   KIc,KID 3F00/A004 record 1, AES-128 (a record without a TAR gets B00011, MSL
  *           '16', key versions 1)
  *   PIN1, PIN2, ADM, PUK: the record of 3F00/A003 with that key reference;
  *           a changed value starts with no failed tries
@@ -42,9 +42,14 @@
 #define A003_PIN 6
 #define A003_PUK 14
 
-/* OTA keys, record 1 of 3f00/a004 */
-#define A004_KIC 6
-#define A004_KID 22
+/* OTA keys, record 1 of 3f00/a004: AES-128 KIc and KID, in the layout of 74
+ * bytes (with algorithm and length bytes) or the earlier one of 38 */
+#define A004_REC_LEN 74
+#define A004_KIC 8
+#define A004_KID 42
+#define A004_OLD_REC_LEN 38
+#define A004_OLD_KIC 6
+#define A004_OLD_KID 22
 
 /* EF.SMSP: the TS-Service Centre Address after the alpha identifier
  * (record length - 28), the parameter indicators and TP-DA */
@@ -102,11 +107,36 @@ static int keys(const struct ss_profile *p)
 	return 0;
 }
 
+/* Record length of a record file, from its FCP ('82': descriptor, coding,
+ * record length); 0 if unknown */
+static size_t record_len(struct ef_path *ef)
+{
+	struct ss_file *tip = &ef->files[1];
+	size_t rlen = 0, pos = 2;
+
+	if (ss_storage_get_file_def(&ef->list) < 0 || !tip->fci)
+		return 0;
+	while (pos + 2 <= tip->fci->len) {
+		uint8_t tag = tip->fci->data[pos], len = tip->fci->data[pos + 1];
+
+		if (pos + 2 + len > tip->fci->len)
+			break;
+		if (tag == 0x82 && len >= 4)
+			rlen = (size_t)(tip->fci->data[pos + 4] << 8 | tip->fci->data[pos + 5]);
+		pos += 2u + len;
+	}
+	ss_buf_free(tip->fci);
+	tip->fci = NULL;
+	return rlen;
+}
+
 static int ota_keys(const struct ss_profile *p)
 {
 	static const uint8_t header[6] = { 0xB0, 0x00, 0x11, 0x16, 0x01, 0x01 };
+	static const uint8_t aes128[2] = { 0x02, 0x10 };
 	struct ef_path ef;
 	const struct ss_list *a004 = PATH(&ef, 0x3F00, 0xA004);
+	size_t rlen = record_len(&ef), kic_at = A004_KIC, kid_at = A004_KID;
 	struct ss_buf *tar = ss_storage_read_file(a004, 0, 3);
 	int rc = 0;
 
@@ -114,13 +144,29 @@ static int ota_keys(const struct ss_profile *p)
 		SS_LOGP(SSTORAGE, LERROR, "personalization: no OTA key file\n");
 		return -1;
 	}
+	if (rlen == A004_OLD_REC_LEN) {
+		kic_at = A004_OLD_KIC;
+		kid_at = A004_OLD_KID;
+	} else if (rlen != A004_REC_LEN) {
+		SS_LOGP(SSTORAGE, LERROR, "personalization: OTA key records of %zu bytes\n", rlen);
+		ss_buf_free(tar);
+		return -1;
+	}
 	if (tar->data[0] == 0xFF && tar->data[1] == 0xFF && tar->data[2] == 0xFF)
 		rc = put(a004, 0, header, sizeof(header), "OTA record");
 	ss_buf_free(tar);
-	if (!rc && (p->present & SS_PROFILE_HAS_KIC))
-		rc = put(a004, A004_KIC, p->kic, sizeof(p->kic), "KIc");
-	if (!rc && (p->present & SS_PROFILE_HAS_KID))
-		rc = put(a004, A004_KID, p->kid, sizeof(p->kid), "KID");
+	if (!rc && (p->present & SS_PROFILE_HAS_KIC)) {
+		if (rlen == A004_REC_LEN)
+			rc = put(a004, kic_at - 2, aes128, 2, "KIc algorithm");
+		if (!rc)
+			rc = put(a004, kic_at, p->kic, sizeof(p->kic), "KIc");
+	}
+	if (!rc && (p->present & SS_PROFILE_HAS_KID)) {
+		if (rlen == A004_REC_LEN)
+			rc = put(a004, kid_at - 2, aes128, 2, "KID algorithm");
+		if (!rc)
+			rc = put(a004, kid_at, p->kid, sizeof(p->kid), "KID");
+	}
 	return rc;
 }
 

@@ -49,6 +49,13 @@ struct card_conf {
 	uint8_t ota_kic[16];
 	uint8_t ota_kid[16];
 	uint8_t ota_key_index;
+	/* OTA with Triple DES: keys of 16 or 24 bytes of key version
+	 * ota_des_key_index, same TAR */
+	uint8_t ota_des_kic[24];
+	size_t ota_des_kic_len;
+	uint8_t ota_des_kid[24];
+	size_t ota_des_kid_len;
+	uint8_t ota_des_key_index;
 	/* SCP03 of the ISD */
 	uint8_t isd_aid[16];
 	size_t isd_aid_len;
@@ -130,6 +137,9 @@ size_t ota_envelope_hdr(uint8_t *env, size_t env_size, const char *cmds, uint64_
 			uint8_t kic, uint8_t kid, bool bad_cc);
 /* a counter higher than any before (from the clock) */
 uint64_t ota_fresh_cntr(void);
+/* The ENVELOPE around a command packet: the header (16 bytes, of which 10
+ * go in clear) and the secured part; 0 if it does not fit one SMS */
+size_t ota_wrap(uint8_t *env, size_t env_size, const uint8_t *hdr, const uint8_t *sec, size_t sec_len);
 
 /* The tests that may run (--modify, --destructive) */
 extern enum test_level allowed;

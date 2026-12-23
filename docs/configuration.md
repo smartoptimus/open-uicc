@@ -136,38 +136,54 @@ permanently.
 
 #### `3f00/a004`: OTA keys per TAR
 
-Linear fixed, 38-byte records. Read by `find_keys()` in
+Linear fixed, 74-byte records (the earlier layout of 38 bytes with AES-128 keys is
+still read, see below). Read by `find_keys()` in
 [`uicc_remote_cmd.c`](../src/softsim/uicc/uicc_remote_cmd.c) for each secured
 packet (TS 102 225).
 
 | Offset | Length | Field |
 |---|---|---|
 | 0 | 3 | TAR |
-| 3 | 1 | MSL, coded like SPI1 (TS 102 226 §8.2.1.3.2.4.2). The card compares it field by field: checksum type, ciphering, counter mode |
+| 3 | 1 | MSL, coded like SPI1 (TS 102 226 §8.2.1.3.2.4.2). The card compares it field by field: integrity (none, RC, CC), ciphering, counter mode |
 | 4 | 1 | KIc key version: compared with the upper nibble of the KIc byte of the packet. `FF` = never used. A packet with version 0 accepts any record |
 | 5 | 1 | KID key version: the same for KID |
-| 6 | 16 | KIc |
-| 22 | 16 | KID |
+| 6 | 1 | KIc algorithm, the low nibble of KIc: `02` AES-CBC, `09` Triple DES with three keys, `05` with two keys, `01` DES-CBC and `0D` DES-ECB (earlier releases); `FF` none |
+| 7 | 1 | KIc length: AES 16, 24 or 32; Triple DES 24 or 16; DES 8 |
+| 8 | 32 | KIc, then `FF` |
+| 40 | 1 | KID algorithm: `02` AES-CMAC, `09`, `05` Triple DES CBC MAC, `01` DES CBC MAC; `FF` none |
+| 41 | 1 | KID length |
+| 42 | 32 | KID, then `FF` |
+
+The earlier layout: TAR (3), MSL (1), KIc and KID key versions (1 each), KIc (16),
+KID (16), both AES-128. A file has one record length, so one layout.
+
+A packet whose KIc or KID algorithm nibble is `0` takes the algorithm of the key;
+otherwise the key must have the packet's algorithm. A redundancy check needs no key
+(KID `.1` CRC 16, `.5` CRC 32).
 
 Default: TAR `B00011` (RFM USIM), MSL `16` (CC, ciphering, counter higher than the
-stored one), key versions 3, KIc `00112233…ff`, KID `01234567 89abcdef 01234567 01234567`.
-All records of one TAR must have the same MSL; the first record of the TAR gives it.
+stored one) with AES-128 keys of version 3 (KIc `00112233…ff`, KID `01234567 89abcdef
+01234567 01234567`), Triple DES with three keys (version 1), two keys (2), DES (4) and
+a DES-ECB KIc (5); TAR `B00012` with MSL `01` (a redundancy check is enough), no keys.
+The test keys are in [`profile/perso.apdu`](../profile/perso.apdu). All records of one
+TAR must have the same MSL; the first record of the TAR gives it.
 
 Security parameters that the card accepts (TS 102 225 §5.1.1):
 
 | Field | Supported | Refused (status `6200`) |
 |---|---|---|
-| SPI1 b2b1 | `00` none, `10` cryptographic checksum (AES-CMAC, 8 bytes) | `01` redundancy check, `11` digital signature |
-| SPI1 b3 | ciphering (AES-CBC, zero IV) on or off | |
+| SPI1 b2b1 | `00` none, `01` redundancy check (CRC 16, 2 bytes; CRC 32, 4 bytes), `10` cryptographic checksum (AES-CMAC or the CBC MAC of Triple DES or DES, 8 bytes) | `11` digital signature |
+| SPI1 b3 | ciphering on or off: AES-CBC, Triple DES outer-CBC, DES-CBC, DES-ECB; zero initial value | |
 | SPI1 b5b4 | all four counter modes | |
 | SPI2 b2b1 | `00` no PoR, `01` PoR, `10` PoR on error only (a refused packet of an authenticated sender, or a remote command that fails) | `11` |
-| SPI2 b4b3, b5 | PoR with or without checksum, ciphered or not | redundancy check, signature |
+| SPI2 b4b3, b5 | PoR with RC, with CC or without, ciphered or not | signature; RC for one of command and PoR and CC for the other (the one KID cannot be both) |
 | SPI2 b6 | PoR by SMS-DELIVER-REPORT or SMS-SUBMIT | |
-| KIc, KID | algorithm nibble `2` (AES) | others |
+| KIc | `0` (the key's), `2` AES, `9`, `5` Triple DES, `1` DES-CBC, `D` DES-ECB | others |
+| KID | CC: `0`, `2`, `9`, `5`, `1`; RC: `1` CRC 16, `5` CRC 32 | others |
 
-The MSL decides which combinations a TAR takes: a packet below it is answered with
-PoR status `0A` when its checksum proves the sender, and refused without PoR
-otherwise.
+Only a cryptographic checksum proves the sender. The MSL decides which combinations
+a TAR takes: a packet below it is answered with PoR status `0A` when its checksum
+proves the sender, and refused without PoR otherwise.
 
 #### `3f00/a005`: OTA counters
 
@@ -407,7 +423,8 @@ Functions that the integrator can replace (details in
 1. `a001`: own K and OPc for each card (or `CONFIG_EXTERNAL_KEY_LOAD`); with Tuak,
    own K and TOPc in `a00b`.
 2. `a003`: own ADM code for each card, own PUKs; PIN1 enabled if the product needs it.
-3. `a004`: own KIc/KID for each TAR; MSL `16` or higher.
+3. `a004`: own KIc/KID for each TAR (and remove the test keys of other algorithms
+   and the TAR `B00012` that needs only a redundancy check); MSL `16` or higher.
 4. `a005`: counters at 0.
 5. `a008`: own SCP03 keys (or PUT KEY at personalization), the test key set deleted.
 6. `a100`–`a11f` at 0, `a120` to suit the HSS/AuC.

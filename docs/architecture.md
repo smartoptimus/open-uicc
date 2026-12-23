@@ -8,7 +8,7 @@ The code view, for people changing this library.
 |---|---|---|
 | `uicc` | [`src/softsim/uicc/`](../src/softsim/uicc) | The card: APDU codec + dispatch, filesystem, PIN, authentication glue, CAT, OTA, applications + GlobalPlatform ISD + SCP03 (`applet.c`, `gp_isd.c`, `scp03.c`) |
 | `milenage` | [`src/softsim/milenage/`](../src/softsim/milenage) | MILENAGE f1–f5* (TS 35.206, `ss_milenage.c`) and the USIM side of AKA with the SQN check of TS 33.102 Annex C (`ss_milenage_usim.c`) |
-| `crypto` | [`src/softsim/crypto/`](../src/softsim/crypto) | AES-128/192/256 bit-sliced in constant time, CBC, CMAC, constant time comparison |
+| `crypto` | [`src/softsim/crypto/`](../src/softsim/crypto) | AES-128/192/256 bit-sliced in constant time, CBC, CMAC; DES and Triple DES (S-box lookups that read every entry), CBC, ECB; constant time comparison |
 | `storage` | [`src/softsim/`](../src/softsim) | Persistence: `storage.c` (hex text, or raw bytes with `CONFIG_COMPACT_STORAGE`), plus the default POSIX port `fs.c` unless `CONFIG_NO_DEFAULT_IMPL` |
 | `utils` (`CONFIG_USE_UTILS`) | [`utils/`](../utils) | Profile decoding and provisioning — off the spec path |
 | `softsim` (exe, skipped by `CONFIG_BUILD_LIB_ONLY`) | [`src/softsim/main.c`](../src/softsim/main.c) | vsmartcard/VPCD TCP host (port `0x8C7B`), demo only |
@@ -89,7 +89,7 @@ record 6, or record 7 for the secret files `a001`/`a003`/`a004`/`a008`; only `5f
 |---|---|---|
 | `a001` | K (16 B), OP or OPc (16 B), flag (1 B; `01` = OP, derive OPc) | `get_key_data()` in [`uicc_auth.c`](../src/softsim/uicc/uicc_auth.c) |
 | `a003` | PIN records: state + retry counters | [`uicc_pin.c`](../src/softsim/uicc/uicc_pin.c) |
-| `a004` | OTA key records: `TAR(3) MSL(1) KIC-ind(1) KID-ind(1) KIC(16) KID(16)`. MSL is coded like SPI1 and checked field by field (TS 102 226 8.2.1.3.2.4.2); the shipped `16` asks for CC, ciphering and a counter higher than the stored one | header comment in [`uicc_remote_cmd.c`](../src/softsim/uicc/uicc_remote_cmd.c) |
+| `a004` | OTA key records: `TAR(3) MSL(1) KIc-ind(1) KID-ind(1) KIc-alg(1) KIc-len(1) KIc(32) KID-alg(1) KID-len(1) KID(32)`, or the earlier `TAR MSL KIc-ind KID-ind KIc(16) KID(16)` with AES-128. MSL is coded like SPI1 and checked field by field (TS 102 226 8.2.1.3.2.4.2); the shipped `16` asks for CC, ciphering and a counter higher than the stored one | header comment in [`uicc_remote_cmd.c`](../src/softsim/uicc/uicc_remote_cmd.c) |
 | `a005` | OTA counters: 5-byte CNTR per TAR | `get_cntr_from_tar()` in `uicc_remote_cmd.c` |
 | `a006` | GlobalPlatform card life cycle state (1 B) + 3 B RFU | `ss_gp_card_lifecycle()` in [`gp_isd.c`](../src/softsim/uicc/gp_isd.c) |
 | `a007` | application registry, 40-byte records: `AID-len AID(16) module-AID-len module-AID(16) life-cycle privileges(3) RFU(2)` | `struct ss_applet_instance` in [`applet.h`](../src/softsim/uicc/applet.h) |
@@ -156,7 +156,8 @@ Tests never build when the repo is consumed via `add_subdirectory` (project-name
 | `storage_tx` | Transactions: abort and commit of writes, lengths and new files, what is refused while one is open, a full journal; a power loss at every change of an operation (a transaction over two files, one write, a cyclic record, lengths and a new file) gives the state before or after it, also with a second power loss at every point of the recovery |
 | `cat_core`, `refresh_soak` | COMPREHENSION-TLV, the proactive channel; REFRESH with long file lists and a random soak |
 | `sms_codec`, `sms_tpdu` | TPDUs (all types), the send queue, concatenation |
-| `ota_crypto`, `ota_security`, `ota_spi` | OTA padding and checksum helpers; security levels, counters, SPI combinations |
+| `ota_crypto`, `ota_security`, `ota_spi` | OTA padding and checksum helpers, the DES CBC MAC, CRC 16 and CRC 32 against TS 102 225 annex B; security levels, counters, SPI combinations |
+| `ota_des` | Packets with Triple DES (three and two keys), DES and DES-ECB, the algorithm of the key, CRC 16 and CRC 32; refused codings. Packets and expected response packets come from [`gen_vectors.py`](../tests/ota_des/gen_vectors.py) with another DES implementation; the card must answer them byte for byte |
 | `sms_off` | Only with `CONFIG_DISABLE_SMS`: the card still works, SMS-PP DOWNLOAD answered `6F00` (TS 31.111 7.1.1.1), the reason in the log, no OTA AES linked |
 | `crypto`, `ecies`, `tuak` | Crypto, ECIES and Tuak known answer tests |
 | `scp03`, `applet` | SCP03 card side against RFC 4493 and pySim's `test_globalplatform.py` sessions; ISD and native applications (skipped with `CONFIG_DISABLE_GP`) |

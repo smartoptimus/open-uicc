@@ -277,6 +277,8 @@ static bool conf_line(char *line, const char *where)
 	HEX("ota_tar", conf.ota_tar, NULL);
 	HEX("ota_kic", conf.ota_kic, NULL);
 	HEX("ota_kid", conf.ota_kid, NULL);
+	HEX("ota_des_kic", conf.ota_des_kic, &conf.ota_des_kic_len);
+	HEX("ota_des_kid", conf.ota_des_kid, &conf.ota_des_kid_len);
 	HEX("isd_aid", conf.isd_aid, &conf.isd_aid_len);
 	HEX("scp03_enc", conf.scp03_enc, NULL);
 	HEX("scp03_mac", conf.scp03_mac, NULL);
@@ -291,6 +293,8 @@ static bool conf_line(char *line, const char *where)
 		conf.tuak_iterations = (uint8_t)atoi(v);
 	} else if (!strcmp(k, "ota_key_index")) {
 		conf.ota_key_index = (uint8_t)strtoul(v, NULL, 0);
+	} else if (!strcmp(k, "ota_des_key_index")) {
+		conf.ota_des_key_index = (uint8_t)strtoul(v, NULL, 0);
 	} else if (!strcmp(k, "scp03_kvn")) {
 		conf.scp03_kvn = (uint8_t)strtoul(v, NULL, 16);
 	} else if (!strcmp(k, "lchans")) {

@@ -16,16 +16,30 @@
  * secured as SPI2 asks; the checksum covers UDHL to RSC and the data with
  * its padding, CNTR is a copy of the command's.
  *
- * Supported: no security, AES-CMAC checksum (KID '.2') and AES-CBC
- * ciphering (KIc '.2') in any combination; the four counter modes; PoR not
- * required, required, or on error only, by SMS-DELIVER-REPORT or
- * SMS-SUBMIT. Redundancy check and digital signature are refused.
+ * Supported, in any combination: ciphering with AES-CBC (KIc '.2'), Triple
+ * DES in outer-CBC mode with two or three keys (KIc '.5', '.9') and, from
+ * earlier releases, DES-CBC and DES-ECB (KIc '.1', '.D'); a cryptographic
+ * checksum with AES-CMAC (KID '.2') or the CBC MAC of Triple DES or DES
+ * (KID '.5', '.9', '.1'); a redundancy check with CRC 16 or CRC 32 (KID
+ * '.1', '.5' when SPI1 or SPI2 asks for an RC); an algorithm nibble '0'
+ * takes the algorithm of the key. The four counter modes; PoR not required,
+ * required, or on error only, by SMS-DELIVER-REPORT or SMS-SUBMIT. A
+ * digital signature is refused, and so is a KID that would have to be read
+ * as a checksum for the command and a redundancy check for the response.
+ * Only a cryptographic checksum authenticates the sender.
  *
  * Keys and the minimum security level per TAR: file 3F00/A004, records of
- *   TAR(3) MSL(1) KIc indication(1) KID indication(1) KIc(16) KID(16)
- * The first record of the TAR gives the MSL. A key is taken from the first
- * record of the TAR whose indication equals the one of the packet (any
- * record when the packet says 0); an indication 'FF' never matches.
+ *   TAR(3) MSL(1) KIc ind(1) KID ind(1) KIc alg(1) KIc len(1) KIc(32)
+ *   KID alg(1) KID len(1) KID(32)                                 (74 bytes)
+ * or, with AES-128 keys only, the earlier
+ *   TAR(3) MSL(1) KIc ind(1) KID ind(1) KIc(16) KID(16)         (38 bytes)
+ * The algorithm bytes are the low nibble of KIc and KID ('02' AES, '05'
+ * and '09' Triple DES, '01' DES, '0D' DES-ECB for KIc); a key has the
+ * length its algorithm takes (AES 16, 24 or 32, DES 8, Triple DES 16 or
+ * 24). The first record of the TAR gives the MSL. A key is taken from the
+ * first record of the TAR whose indication equals the one of the packet
+ * (any record when the packet says 0) and whose algorithm is the one of the
+ * packet; an indication 'FF' never matches.
  * Counters per TAR: file 3F00/A005, records of TAR(3) TAR mask(3) CNTR(5).
  */
 
@@ -98,19 +112,36 @@
 
 /* SPI1 (TS 102 225 5.1.1) */
 #define SPI1_INTEGRITY 0x03
-#define SPI1_INTEGRITY_CC 0x02
 #define SPI1_CIPHER 0x04
 #define SPI1_CNTR_SHIFT 3
 /* SPI2 */
 #define SPI2_POR 0x03
 #define SPI2_INTEGRITY 0x0C
-#define SPI2_INTEGRITY_CC 0x08
+#define SPI2_INTEGRITY_SHIFT 2
 #define SPI2_CIPHER 0x10
 #define SPI2_SUBMIT 0x20
 
-/* Algorithm nibble of KIc and KID: AES (b2b1 '10'), CBC resp. CMAC mode
- * (b4b3 '00') */
-#define KEY_ALG_AES 0x02
+/* Integrity: SPI1 b2b1, SPI2 b4b3 */
+enum integrity {
+	INT_NONE = 0,
+	INT_RC = 1,
+	INT_CC = 2,
+	INT_DS = 3,
+};
+
+/* Algorithm nibble of KIc and KID (TS 102 225 5.1.2, 5.1.3): b2b1 the
+ * algorithm, b4b3 the mode */
+#define ALG_IMPLICIT 0x0
+#define ALG_DES_CBC 0x1
+#define ALG_AES 0x2
+#define ALG_TDES2 0x5
+#define ALG_TDES3 0x9
+#define ALG_DES_ECB 0xD
+/* KID of a redundancy check */
+#define ALG_CRC16 0x1
+#define ALG_CRC32 0x5
+
+#define KEY_MAX 32
 
 /* Counter modes, SPI1 b5b4 */
 enum cntr_mode {
@@ -135,13 +166,27 @@ enum por_mode {
 /* Header, checksum, script response, one block of padding */
 #define RSP_PACKET_MAX (RSP_HDR_LEN + OTA_INTEGRITY_LEN + SCRIPT_RSP_MAX + AES_BLOCKSIZE)
 
-struct key_record {
+/* records of 3F00/A004 */
+struct key_record_aes {
 	uint8_t tar[TAR_LEN];
 	uint8_t msl;
 	uint8_t kic_indication;
 	uint8_t kid_indication;
 	uint8_t kic[OTA_KEY_LEN];
 	uint8_t kid[OTA_KEY_LEN];
+} __attribute__((packed));
+
+struct key_record {
+	uint8_t tar[TAR_LEN];
+	uint8_t msl;
+	uint8_t kic_indication;
+	uint8_t kid_indication;
+	uint8_t kic_alg;
+	uint8_t kic_len;
+	uint8_t kic[KEY_MAX];
+	uint8_t kid_alg;
+	uint8_t kid_len;
+	uint8_t kid[KEY_MAX];
 } __attribute__((packed));
 
 struct cntr_record {
@@ -154,14 +199,17 @@ struct cntr_record {
 struct packet {
 	uint8_t spi1;
 	bool in_cipher;
-	bool in_cc;
+	enum integrity in_int;
 	enum cntr_mode cntr_mode;
 	enum por_mode por;
 	bool out_cipher;
-	bool out_cc;
+	enum integrity out_int;
 	bool por_by_submit;
 	uint8_t kic_indication;
 	uint8_t kid_indication;
+	/* the algorithm nibbles of KIc and KID */
+	uint8_t kic_alg;
+	uint8_t kid_alg;
 	uint8_t tar[TAR_LEN];
 	/* the CNTR as received, copied into the response */
 	const uint8_t *cntr_raw;
@@ -170,18 +218,87 @@ struct packet {
 };
 
 struct keys {
-	uint8_t kic[OTA_KEY_LEN];
-	uint8_t kid[OTA_KEY_LEN];
+	uint8_t kic[KEY_MAX];
+	uint8_t kid[KEY_MAX];
+	uint8_t kic_len, kid_len;
+	uint8_t kic_alg, kid_alg;
 };
+
+/* Length of an RC or CC field */
+static size_t int_len(enum integrity t, uint8_t kid_alg)
+{
+	if (t == INT_CC)
+		return OTA_INTEGRITY_LEN;
+	if (t == INT_RC)
+		return kid_alg == ALG_CRC16 ? 2 : 4;
+	return 0;
+}
 
 static size_t in_cc_len(const struct packet *p)
 {
-	return p->in_cc ? OTA_INTEGRITY_LEN : 0;
+	return int_len(p->in_int, p->kid_alg);
 }
 
 static size_t out_cc_len(const struct packet *p)
 {
-	return p->out_cc ? OTA_INTEGRITY_LEN : 0;
+	return int_len(p->out_int, p->kid_alg);
+}
+
+/* the length a key of an algorithm has */
+static bool key_len_ok(uint8_t alg, size_t len, bool kic)
+{
+	switch (alg) {
+	case ALG_AES:
+		return len == 16 || len == 24 || len == 32;
+	case ALG_DES_CBC:
+		return len == 8;
+	case ALG_TDES2:
+		return len == 16;
+	case ALG_TDES3:
+		return len == 24;
+	case ALG_DES_ECB:
+		return kic && len == 8;
+	}
+	return false;
+}
+
+static size_t cipher_block(const struct keys *k)
+{
+	return k->kic_alg == ALG_AES ? AES_BLOCKSIZE : 8;
+}
+
+/* Cipher in place, CBC with zero ICV (DES-ECB of earlier releases) */
+static int cipher(const struct keys *k, uint8_t *buf, size_t len, bool decrypt)
+{
+	if (len % cipher_block(k) != 0)
+		return -EINVAL;
+	if (k->kic_alg == ALG_AES) {
+		if (decrypt)
+			ss_utils_aes_decrypt(buf, len, k->kic, k->kic_len);
+		else
+			ss_utils_aes_encrypt(buf, len, k->kic, k->kic_len);
+		return 0;
+	}
+	return ss_utils_des_crypt(buf, len, k->kic, k->kic_len, k->kic_alg == ALG_DES_ECB ? DES_ECB : DES_CBC, decrypt);
+}
+
+/* The RC or CC of data1 || data2 into out (int_len() bytes) */
+static int integrity(enum integrity t, const struct packet *p, const struct keys *k, uint8_t *out, uint8_t *data1,
+		     size_t data1_len, uint8_t *data2, size_t data2_len)
+{
+	size_t len = int_len(t, p->kid_alg);
+
+	if (t == INT_RC) {
+		if (p->kid_alg == ALG_CRC16)
+			ss_utils_crc16(out, data1, data1_len, data2, data2_len);
+		else
+			ss_utils_crc32(out, data1, data1_len, data2, data2_len);
+		return 0;
+	}
+	if (k->kid_alg == ALG_AES)
+		return ss_utils_ota_calc_cc(out, len, (uint8_t *)k->kid, k->kid_len, AES_CMAC, data1, data1_len, data2,
+					    data2_len);
+	return ss_utils_des_mac(out, len, k->kid, k->kid_len, data1, data1_len, data2, data2_len);
 }
 
 /* The part before the ciphered one: 0 or a status word */
@@ -200,34 +317,42 @@ static int parse_clear_header(struct packet *p, const uint8_t *pkt, size_t len)
 
 	memset(p, 0, sizeof(*p));
 	p->spi1 = spi1;
-	if ((spi1 & SPI1_INTEGRITY) != 0 && (spi1 & SPI1_INTEGRITY) != SPI1_INTEGRITY_CC) {
-		SS_LOGP(SREMOTECMD, LERROR, "SPI1 %02x: only a cryptographic checksum is supported\n", spi1);
-		return SS_SW_WARN_UNCHANGED;
-	}
-	p->in_cc = (spi1 & SPI1_INTEGRITY) == SPI1_INTEGRITY_CC;
+	p->in_int = (enum integrity)(spi1 & SPI1_INTEGRITY);
 	p->in_cipher = spi1 & SPI1_CIPHER;
 	p->cntr_mode = (enum cntr_mode)((spi1 >> SPI1_CNTR_SHIFT) & 0x03);
-
-	if ((spi2 & SPI2_POR) == 0x03 ||
-	    ((spi2 & SPI2_INTEGRITY) != 0 && (spi2 & SPI2_INTEGRITY) != SPI2_INTEGRITY_CC)) {
-		SS_LOGP(SREMOTECMD, LERROR, "SPI2 %02x not supported\n", spi2);
-		return SS_SW_WARN_UNCHANGED;
-	}
 	p->por = (enum por_mode)(spi2 & SPI2_POR);
-	p->out_cc = (spi2 & SPI2_INTEGRITY) == SPI2_INTEGRITY_CC;
+	p->out_int = (enum integrity)((spi2 & SPI2_INTEGRITY) >> SPI2_INTEGRITY_SHIFT);
 	p->out_cipher = spi2 & SPI2_CIPHER;
 	p->por_by_submit = spi2 & SPI2_SUBMIT;
+	p->kic_alg = pkt[CMD_KIC] & 0x0F;
+	p->kid_alg = pkt[CMD_KID] & 0x0F;
 
+	if (p->in_int == INT_DS || p->out_int == INT_DS || p->por == 0x03) {
+		SS_LOGP(SREMOTECMD, LERROR, "SPI %02x%02x: digital signature or reserved PoR\n", spi1, spi2);
+		return SS_SW_WARN_UNCHANGED;
+	}
+	/* one KID: coded for the command's integrity, or the response's */
+	if (p->in_int != INT_NONE && p->out_int != INT_NONE && p->in_int != p->out_int) {
+		SS_LOGP(SREMOTECMD, LERROR, "SPI %02x%02x: RC and CC with one KID\n", spi1, spi2);
+		return SS_SW_WARN_UNCHANGED;
+	}
+	if ((p->in_int == INT_RC || p->out_int == INT_RC) && p->kid_alg != ALG_CRC16 && p->kid_alg != ALG_CRC32) {
+		SS_LOGP(SREMOTECMD, LERROR, "KID %02x: no CRC 16 or CRC 32\n", pkt[CMD_KID]);
+		return SS_SW_WARN_UNCHANGED;
+	}
+	if ((p->in_int == INT_CC || p->out_int == INT_CC) && p->kid_alg != ALG_IMPLICIT && p->kid_alg != ALG_AES &&
+	    p->kid_alg != ALG_DES_CBC && p->kid_alg != ALG_TDES2 && p->kid_alg != ALG_TDES3) {
+		SS_LOGP(SREMOTECMD, LERROR, "KID %02x: algorithm not supported\n", pkt[CMD_KID]);
+		return SS_SW_WARN_UNCHANGED;
+	}
+	if ((p->in_cipher || p->out_cipher) && p->kic_alg != ALG_IMPLICIT && p->kic_alg != ALG_AES &&
+	    p->kic_alg != ALG_DES_CBC && p->kic_alg != ALG_TDES2 && p->kic_alg != ALG_TDES3 &&
+	    p->kic_alg != ALG_DES_ECB) {
+		SS_LOGP(SREMOTECMD, LERROR, "KIc %02x: algorithm not supported\n", pkt[CMD_KIC]);
+		return SS_SW_WARN_UNCHANGED;
+	}
 	if (pkt[CMD_CHL] != CHL_BASE + in_cc_len(p)) {
 		SS_LOGP(SREMOTECMD, LERROR, "CHL %u does not fit SPI1 %02x\n", pkt[CMD_CHL], spi1);
-		return SS_SW_WARN_UNCHANGED;
-	}
-	if ((p->in_cipher || p->out_cipher) && (pkt[CMD_KIC] & 0x0F) != KEY_ALG_AES) {
-		SS_LOGP(SREMOTECMD, LERROR, "KIc %02x: only AES-CBC is supported\n", pkt[CMD_KIC]);
-		return SS_SW_WARN_UNCHANGED;
-	}
-	if ((p->in_cc || p->out_cc || p->in_cipher || p->out_cipher) && (pkt[CMD_KID] & 0x0F) != KEY_ALG_AES) {
-		SS_LOGP(SREMOTECMD, LERROR, "KID %02x: only AES-CMAC is supported\n", pkt[CMD_KID]);
 		return SS_SW_WARN_UNCHANGED;
 	}
 	p->kic_indication = pkt[CMD_KIC] >> 4;
@@ -251,18 +376,49 @@ static bool indication_matches(uint8_t record, uint8_t packet)
 	return record != 0xFF && (packet == 0 || record == packet);
 }
 
+/* A record of the key file in the layout with algorithms; false for
+ * another length */
+static bool key_record_read(const struct ss_buf *buf, struct key_record *rec)
+{
+	const struct key_record_aes *aes = (const struct key_record_aes *)buf->data;
+
+	if (buf->len == sizeof(*rec)) {
+		memcpy(rec, buf->data, sizeof(*rec));
+		return true;
+	}
+	if (buf->len != sizeof(*aes))
+		return false;
+	memset(rec, 0, sizeof(*rec));
+	memcpy(rec->tar, aes->tar, TAR_LEN);
+	rec->msl = aes->msl;
+	rec->kic_indication = aes->kic_indication;
+	rec->kid_indication = aes->kid_indication;
+	rec->kic_alg = rec->kid_alg = ALG_AES;
+	rec->kic_len = rec->kid_len = OTA_KEY_LEN;
+	memcpy(rec->kic, aes->kic, OTA_KEY_LEN);
+	memcpy(rec->kid, aes->kid, OTA_KEY_LEN);
+	return true;
+}
+
+/* A key of a record fits: indication, algorithm, length */
+static bool key_fits(uint8_t rec_ind, uint8_t rec_alg, uint8_t rec_len, uint8_t pkt_ind, uint8_t pkt_alg, bool kic)
+{
+	return indication_matches(rec_ind, pkt_ind) && (pkt_alg == ALG_IMPLICIT || pkt_alg == rec_alg) &&
+	       rec_len <= KEY_MAX && key_len_ok(rec_alg, rec_len, kic);
+}
+
 /* Look up the MSL and the keys the packet needs; false when the TAR or a
  * needed key is unknown. The keys are found also when the MSL is not met,
  * so that an authenticated sender can be told. */
 static bool find_keys(const struct packet *p, struct keys *keys, bool *msl_ok)
 {
 	bool need_kic = p->in_cipher || p->out_cipher;
-	bool need_kid = p->in_cc || p->out_cc;
+	bool need_kid = p->in_int == INT_CC || p->out_int == INT_CC;
 	bool have_msl = false;
 	struct ss_buf *buf;
 	struct ss_file *file;
 	struct ss_list path;
-	struct key_record *rec;
+	struct key_record rec;
 	size_t no, records = 0;
 
 	ss_fs_init(&path);
@@ -273,27 +429,33 @@ static bool find_keys(const struct packet *p, struct keys *keys, bool *msl_ok)
 		buf = ss_fs_read_file_record(&path, no);
 		if (!buf)
 			break;
-		rec = (struct key_record *)buf->data;
-		if (buf->len == sizeof(*rec) && memcmp(rec->tar, p->tar, TAR_LEN) == 0) {
+		if (!key_record_read(buf, &rec)) {
+			SS_LOGP(SREMOTECMD, LERROR, "key file record %zu has %zu bytes\n", no, buf->len);
+			no = records;
+		} else if (memcmp(rec.tar, p->tar, TAR_LEN) == 0) {
 			if (!have_msl) {
-				*msl_ok = msl_met(p->spi1, rec->msl);
+				*msl_ok = msl_met(p->spi1, rec.msl);
 				have_msl = true;
 				if (!*msl_ok)
 					SS_LOGP(SREMOTECMD, LERROR, "SPI1 %02x below the MSL %02x of the TAR\n",
-						p->spi1, rec->msl);
+						p->spi1, rec.msl);
 			}
-			if (need_kic && indication_matches(rec->kic_indication, p->kic_indication)) {
-				memcpy(keys->kic, rec->kic, OTA_KEY_LEN);
+			if (need_kic && key_fits(rec.kic_indication, rec.kic_alg, rec.kic_len, p->kic_indication,
+						 p->kic_alg, true)) {
+				memcpy(keys->kic, rec.kic, rec.kic_len);
+				keys->kic_len = rec.kic_len;
+				keys->kic_alg = rec.kic_alg;
 				need_kic = false;
 			}
-			if (need_kid && indication_matches(rec->kid_indication, p->kid_indication)) {
-				memcpy(keys->kid, rec->kid, OTA_KEY_LEN);
+			if (need_kid && key_fits(rec.kid_indication, rec.kid_alg, rec.kid_len, p->kid_indication,
+						 p->kid_alg, false)) {
+				memcpy(keys->kid, rec.kid, rec.kid_len);
+				keys->kid_len = rec.kid_len;
+				keys->kid_alg = rec.kid_alg;
 				need_kid = false;
 			}
-		} else if (buf->len != sizeof(*rec)) {
-			SS_LOGP(SREMOTECMD, LERROR, "key file record %zu has %zu bytes\n", no, buf->len);
-			no = records;
 		}
+		ss_memzero(&rec, sizeof(rec));
 		ss_memzero(buf->data, buf->len);
 		ss_buf_free(buf);
 	}
@@ -442,7 +604,8 @@ static size_t build_response(uint8_t *buf, size_t buf_size, size_t data_len, uin
 	uint8_t pcntr = 0, cc[OTA_INTEGRITY_LEN];
 
 	if (p->out_cipher)
-		pcntr = ss_utils_ota_calc_pcnt(AES_CBC, CNTR_LEN + 2 + cc_len + data_len);
+		pcntr = ss_utils_ota_calc_pcnt(keys->kic_alg == ALG_AES ? AES_CBC : DES_CBC,
+					       CNTR_LEN + 2 + cc_len + data_len);
 	len = data_at + data_len + pcntr;
 	assert(len <= buf_size);
 	if (pcntr) {
@@ -461,18 +624,14 @@ static size_t build_response(uint8_t *buf, size_t buf_size, size_t data_len, uin
 	buf[RSP_PCNTR] = pcntr;
 	buf[RSP_RSC] = rsc;
 
-	if (p->out_cc) {
-		if (ss_utils_ota_calc_cc(cc, cc_len, (uint8_t *)keys->kid, OTA_KEY_LEN, AES_CMAC, buf, RSP_HDR_LEN,
-					 buf + data_at, data_len + pcntr) < 0)
+	if (p->out_int != INT_NONE) {
+		if (integrity(p->out_int, p, keys, cc, buf, RSP_HDR_LEN, buf + data_at, data_len + pcntr) < 0)
 			goto fail;
 		memcpy(buf + RSP_HDR_LEN, cc, cc_len);
 	}
-	if (p->out_cipher) {
-		/* CNTR to the end */
-		if ((len - RSP_CNTR) % AES_BLOCKSIZE != 0)
-			goto fail;
-		ss_utils_aes_encrypt(buf + RSP_CNTR, len - RSP_CNTR, keys->kic, OTA_KEY_LEN);
-	}
+	/* CNTR to the end */
+	if (p->out_cipher && cipher(keys, buf + RSP_CNTR, len - RSP_CNTR, false) < 0)
+		goto fail;
 	return len;
 
 fail:
@@ -546,15 +705,12 @@ static int open_packet(struct packet *p, struct keys *keys, uint8_t *pkt, size_t
 	if (!find_keys(p, keys, &msl_ok))
 		return SS_SW_WARN_UNCHANGED;
 	/* nothing authenticates a sender below the MSL without checksum */
-	if (!msl_ok && !p->in_cc)
+	if (!msl_ok && p->in_int != INT_CC)
 		return SS_SW_WARN_UNCHANGED;
 
-	if (p->in_cipher) {
-		if (sec_len % AES_BLOCKSIZE != 0) {
-			SS_LOGP(SREMOTECMD, LERROR, "ciphered part of %zu bytes is no whole blocks\n", sec_len);
-			return SS_SW_WARN_UNCHANGED;
-		}
-		ss_utils_aes_decrypt(sec, sec_len, keys->kic, OTA_KEY_LEN);
+	if (p->in_cipher && cipher(keys, sec, sec_len, true) < 0) {
+		SS_LOGP(SREMOTECMD, LERROR, "ciphered part of %zu bytes is no whole blocks\n", sec_len);
+		return SS_SW_WARN_UNCHANGED;
 	}
 	if (sec_len < CMD_SECURED_HDR_LEN)
 		return SS_SW_ERR_LENGTH;
@@ -568,12 +724,13 @@ static int open_packet(struct packet *p, struct keys *keys, uint8_t *pkt, size_t
 	*script = sec + CMD_SECURED_HDR_LEN + cc_len;
 	*script_len = sec_len - CMD_SECURED_HDR_LEN - cc_len;
 
-	if (p->in_cc) {
+	if (p->in_int != INT_NONE) {
 		/* CPL to PCNTR (16 bytes, now in clear), then data and padding */
-		if (ss_utils_ota_calc_cc(cc, cc_len, keys->kid, OTA_KEY_LEN, AES_CMAC, pkt,
-					 CMD_CLEAR_LEN + CMD_SECURED_HDR_LEN, *script, *script_len) < 0 ||
+		if (integrity(p->in_int, p, keys, cc, pkt, CMD_CLEAR_LEN + CMD_SECURED_HDR_LEN, *script, *script_len) <
+			    0 ||
 		    ss_ct_memcmp(cc, sec + CMD_SECURED_HDR_LEN, cc_len) != 0) {
-			SS_LOGP(SREMOTECMD, LERROR, "cryptographic checksum wrong\n");
+			SS_LOGP(SREMOTECMD, LERROR, "%s wrong\n",
+				p->in_int == INT_CC ? "cryptographic checksum" : "redundancy check");
 			return SS_SW_WARN_UNCHANGED;
 		}
 	}
@@ -616,8 +773,8 @@ int ss_uicc_remote_cmd_receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_
 	}
 	rsc = check_cntr(&p, &cntr);
 	if (rsc != RSC_POR_OK) {
-		rc = p.in_cc ? answer_error(rsc, &p, &keys, response_len, response, sms_response) :
-			       SS_SW_WARN_UNCHANGED;
+		rc = p.in_int == INT_CC ? answer_error(rsc, &p, &keys, response_len, response, sms_response) :
+					  SS_SW_WARN_UNCHANGED;
 		goto out;
 	}
 	if (store_cntr(&cntr_path, cntr_record, cntr) < 0) {

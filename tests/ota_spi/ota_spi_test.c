@@ -7,7 +7,8 @@
  *   checksum, which an MSL asking for a checksum refuses;
  * - SPI2 PoR modes: required ('01'), not required ('00'), on error only
  *   ('10'), also when a remote command fails;
- * - redundancy check and reserved PoR coding are refused.
+ * - a redundancy check with an AES KID and a reserved PoR coding are
+ *   refused (redundancy checks with CRC: tests/ota_des).
  * The response packets here are not ciphered, so their status is read
  * directly after the checksum has been checked.
  */

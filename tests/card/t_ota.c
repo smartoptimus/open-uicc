@@ -6,12 +6,14 @@
  * TS 31.111 7.1.1), with AES ciphering and an AES CMAC checksum, the
  * counter from the clock so that it is higher than any earlier one; the
  * PoR comes back in the response to the ENVELOPE. Also a wrong checksum
- * and a replayed counter.
+ * and a replayed counter, and the same remote APDUs with Triple DES
+ * ciphering and the Triple DES CBC MAC (feature ota3des).
  */
 
 #include <string.h>
 #include <time.h>
 #include "crypto/ss_aes.h"
+#include "crypto/ss_des.h"
 #include "test.h"
 
 /* the last counter sent, so that each packet has a higher one */
@@ -36,8 +38,8 @@ size_t ota_envelope_hdr(uint8_t *env, size_t env_size, const char *cmds, uint64_
 			uint8_t kic, uint8_t kid, bool bad_cc)
 {
 	static const uint8_t zero_iv[16];
-	uint8_t data[160], hdr[16], sec[192], cc[16], ud[240];
-	size_t data_len = hex2bin(data, sizeof(data), cmds), pad, sec_len, cc_len, ud_len = 0, env_len = 0;
+	uint8_t data[160], hdr[16], sec[192], cc[16];
+	size_t data_len = hex2bin(data, sizeof(data), cmds), pad, sec_len, cc_len;
 	bool cipher = spi1 & 0x04;
 	struct ss_aes_ctx aes;
 	unsigned int i;
@@ -76,6 +78,18 @@ size_t ota_envelope_hdr(uint8_t *env, size_t env_size, const char *cmds, uint64_
 		ss_aes_clear(&aes);
 	}
 
+	return ota_wrap(env, env_size, hdr, sec, sec_len);
+}
+
+/* The ENVELOPE (SMS-PP DOWNLOAD) of a command packet: the first 10 bytes of
+ * the header in clear, then the secured part */
+size_t ota_wrap(uint8_t *env, size_t env_size, const uint8_t *hdr, const uint8_t *sec, size_t sec_len)
+{
+	uint8_t ud[240];
+	size_t ud_len = 0, env_len;
+
+	if (3 + 10 + sec_len > 140 || env_size < 40 + 140)
+		return 0;
 	/* user data: UDH with the command packet IEI '70', then the packet */
 	ud[ud_len++] = 0x02;
 	ud[ud_len++] = 0x70;
@@ -206,4 +220,100 @@ void t_ota_replay(void)
 	/* '02' CNTR low */
 	REQUIRE(n > 0);
 	CHECK(por[15] == 0x02);
+}
+
+/* The keys byte of the Triple DES key version: algorithm '9' for three
+ * keys, '5' for two (TS 102 225 5.1.2) */
+static uint8_t des_key_byte(void)
+{
+	return (uint8_t)(conf.ota_des_key_index << 4 | (conf.ota_des_kic_len == 24 ? 0x09 : 0x05));
+}
+
+/* SPI 16 19 with Triple DES: ciphered, CC (CBC MAC), counter higher; PoR
+ * ciphered with CC. The deciphered PoR goes to por[], its length is
+ * returned, 0 when there is none. */
+static size_t ota_send_des(const char *cmds, uint64_t cntr, uint8_t *por, uint16_t *sw_out)
+{
+	uint8_t data[160], hdr[16], sec[192], env[260], iv[8] = { 0 }, mac[8], key = des_key_byte();
+	size_t data_len = hex2bin(data, sizeof(data), cmds), pad, sec_len, env_len, len, mac_len;
+	struct ss_tdes_key kic, kid;
+	unsigned int i;
+
+	pad = (8 - (6 + 8 + data_len) % 8) % 8;
+	sec_len = 6 + 8 + data_len + pad;
+	hdr[0] = 0x00;
+	hdr[1] = (uint8_t)(8 + sec_len);
+	hdr[2] = 13 + 8;
+	hdr[3] = 0x16;
+	hdr[4] = 0x19;
+	hdr[5] = key;
+	hdr[6] = key;
+	memcpy(hdr + 7, conf.ota_tar, 3);
+	for (i = 0; i < 5; i++)
+		hdr[10 + i] = (uint8_t)(cntr >> (8 * (4 - i)));
+	hdr[15] = (uint8_t)pad;
+	memset(sec, 0, sizeof(sec));
+	memcpy(sec, hdr + 10, 6);
+	memcpy(sec + 14, data, data_len);
+	REQUIRE(ss_tdes_setkey(&kic, conf.ota_des_kic, conf.ota_des_kic_len) == 0);
+	REQUIRE(ss_tdes_setkey(&kid, conf.ota_des_kid, conf.ota_des_kid_len) == 0);
+	/* CBC MAC over CPL to PCNTR, then the data and padding (whole blocks) */
+	memcpy(mac, hdr, 8);
+	ss_tdes_cbc(&kid, false, iv, mac, 8);
+	memcpy(mac, hdr + 8, 8);
+	ss_tdes_cbc(&kid, false, iv, mac, 8);
+	for (i = 0; i < data_len + pad; i += 8) {
+		memcpy(mac, sec + 14 + i, 8);
+		ss_tdes_cbc(&kid, false, iv, mac, 8);
+	}
+	memcpy(sec + 6, iv, 8);
+	memset(iv, 0, sizeof(iv));
+	ss_tdes_cbc(&kic, false, iv, sec, sec_len);
+	env_len = ota_wrap(env, sizeof(env), hdr, sec, sec_len);
+	REQUIRE(env_len > 0);
+	*sw_out = tx_bin(env, env_len);
+	if (rsp_len < 16 || rsp[0] != 0x02 || rsp[1] != 0x71) {
+		ss_tdes_wipe(&kic);
+		ss_tdes_wipe(&kid);
+		return 0;
+	}
+	len = 5u + (size_t)(rsp[3] << 8 | rsp[4]);
+	REQUIRE(len == rsp_len && len >= 24 && (len - 9) % 8 == 0);
+	memcpy(por, rsp, len);
+	memset(iv, 0, sizeof(iv));
+	ss_tdes_cbc(&kic, true, iv, por + 9, len - 9);
+	/* CC over the header (16) and the data after the CC */
+	memset(iv, 0, sizeof(iv));
+	mac_len = len - 24;
+	memcpy(mac, por, 8);
+	ss_tdes_cbc(&kid, false, iv, mac, 8);
+	memcpy(mac, por + 8, 8);
+	ss_tdes_cbc(&kid, false, iv, mac, 8);
+	for (i = 0; i < mac_len; i += 8) {
+		memset(mac, 0, 8);
+		memcpy(mac, por + 24 + i, mac_len - i < 8 ? mac_len - i : 8);
+		ss_tdes_cbc(&kid, false, iv, mac, 8);
+	}
+	CHECK(memcmp(iv, por + 16, 8) == 0);
+	ss_tdes_wipe(&kic);
+	ss_tdes_wipe(&kid);
+	return len;
+}
+
+/* RFM with Triple DES: SELECT and READ BINARY of EF.ICCID */
+void t_ota_3des(void)
+{
+	uint8_t por[256];
+	uint16_t sw;
+	size_t n;
+
+	if (conf.ota_des_kic_len != 16 && conf.ota_des_kic_len != 24)
+		skip("no Triple DES keys (ota_des_kic, ota_des_kid)");
+	start();
+	n = ota_send_des("00A40004023F00 00A40004022FE2 00B000000A", fresh_cntr(), por, &sw);
+	CHECK(sw == 0x9000 || (sw >> 8) == 0x91);
+	REQUIRE(n > 0);
+	note("PoR status %02x", por[15]);
+	CHECK(por[15] == 0x00);
+	CHECK(por[24] == 3 && por[25] == 0x90 && por[26] == 0x00);
 }

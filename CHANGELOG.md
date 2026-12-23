@@ -26,6 +26,10 @@ CC BY-SA 4.0.
 - Storage transactions: an undo journal makes each write, and a group of changes
   (`ss_storage_begin()`/`commit()`/`abort()`), all or nothing over a power loss; a
   cyclic record and the ISD's content management commands use them.
+- OTA with Triple DES (two and three keys) and DES for ciphering and the
+  cryptographic checksum, redundancy checks with CRC 16 and CRC 32, an algorithm
+  taken from the key; OTA key records with the algorithm and length of each key
+  (AES-192/256 too); DES and Triple DES in the crypto library.
 - Master image and cards: the master card is packed as an image before it is locked;
   each card is made from it with its own ICCID, IMSI, K, OPc and PINs, then locked and
   tested with its own card description (`utils/image.py`).

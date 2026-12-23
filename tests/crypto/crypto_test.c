@@ -8,6 +8,11 @@
  * - AES-CMAC: RFC 4493 4 (also split over two buffers),
  * - MILENAGE: 3GPP TS 35.208 4.3 test sets 1, 3, 4, 5 and 6 (OPc, f1, f1*,
  *   f2, f3, f4, f5, f5*), and the GSM conversion of TS 33.102 6.8.1.2,
+ * - DES: the example of FIPS 46 (key 133457799BBCDFF1) and the first block
+ *   of the TDEA example of NIST SP 800-67; two-key Triple DES in CBC and
+ *   three-key Triple DES in ECB against values from another implementation
+ *   (tests/ota_des/gen_vectors.py's library); decryption gives the plaintext
+ *   back; parts of a CBC message chain like the whole;
  * - the constant time comparison.
  */
 
@@ -18,6 +23,7 @@
 #include <string.h>
 #include <open-uicc/softsim/utils.h>
 #include "crypto/ss_aes.h"
+#include "crypto/ss_des.h"
 #include "milenage/ss_milenage.h"
 
 #define h2b(out, hex) ss_binary_from_hexstr(out, sizeof(out), hex)
@@ -229,6 +235,58 @@ static void test_usim_check(void)
 	printf("USIM check (TS 33.102 Annex C): ok\n");
 }
 
+static void test_des(void)
+{
+	struct ss_tdes_key ks;
+	uint8_t key[24], in[16], out[16], want[16], iv[8] = { 0 };
+
+	printf("== DES\n");
+	h2b(key, "133457799BBCDFF1");
+	h2b(in, "0123456789ABCDEF");
+	h2b(want, "85E813540F0AB405");
+	assert(ss_tdes_setkey(&ks, key, 8) == 0);
+	ss_tdes_block(&ks, false, in, out);
+	assert(!memcmp(out, want, 8));
+	ss_tdes_block(&ks, true, out, out);
+	assert(!memcmp(out, in, 8));
+	printf("FIPS 46 example: ok\n");
+
+	h2b(key, "0123456789ABCDEF23456789ABCDEF01456789ABCDEF0123");
+	h2b(in, "5468652071756663");
+	h2b(want, "A826FD8CE53B855F");
+	assert(ss_tdes_setkey(&ks, key, 24) == 0);
+	ss_tdes_block(&ks, false, in, out);
+	assert(!memcmp(out, want, 8));
+	ss_tdes_block(&ks, true, out, out);
+	assert(!memcmp(out, in, 8));
+	printf("SP 800-67 TDEA example, first block: ok\n");
+
+	h2b(key, "61626364656667687172737475767778");
+	h2b(in, "000102030405060708090a0b0c0d0e0f");
+	h2b(want, "fe8c099a040a28fb64cf97fcc9e95e71");
+	assert(ss_tdes_setkey(&ks, key, 16) == 0);
+	memcpy(out, in, 16);
+	ss_tdes_cbc(&ks, false, iv, out, 8);
+	ss_tdes_cbc(&ks, false, iv, out + 8, 8);
+	assert(!memcmp(out, want, 16));
+	memset(iv, 0, sizeof(iv));
+	ss_tdes_cbc(&ks, true, iv, out, 16);
+	assert(!memcmp(out, in, 16));
+	printf("two keys, CBC in two parts and back: ok\n");
+
+	h2b(key, "010203040506070811121314151617182122232425262728");
+	h2b(want, "dbe4039cd6d58b84c5a57d327f71a825");
+	assert(ss_tdes_setkey(&ks, key, 24) == 0);
+	memcpy(out, in, 16);
+	ss_tdes_ecb(&ks, false, out, 16);
+	assert(!memcmp(out, want, 16));
+	ss_tdes_ecb(&ks, true, out, 16);
+	assert(!memcmp(out, in, 16));
+	assert(ss_tdes_setkey(&ks, key, 12) < 0);
+	ss_tdes_wipe(&ks);
+	printf("three keys, ECB and back; a key of 12 bytes refused: ok\n");
+}
+
 int main(void)
 {
 	uint8_t a[4] = { 1, 2, 3, 4 }, b[4] = { 1, 2, 3, 4 };
@@ -236,6 +294,7 @@ int main(void)
 	setvbuf(stdout, NULL, _IONBF, 0);
 	test_aes();
 	test_cmac();
+	test_des();
 	test_milenage();
 	test_usim_check();
 	assert(ss_ct_memcmp(a, b, 4) == 0);

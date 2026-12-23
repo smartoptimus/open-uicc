@@ -20,7 +20,7 @@
 
 uint8_t ss_utils_ota_calc_pcnt(enum enc_algorithm algorithm, size_t data_len)
 {
-	size_t block = algorithm == AES_CBC ? AES_BLOCKSIZE : 1;
+	size_t block = algorithm == AES_CBC ? AES_BLOCKSIZE : (algorithm == DES_CBC || algorithm == DES_ECB) ? 8 : 1;
 
 	return (uint8_t)((block - data_len % block) % block);
 }

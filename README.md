@@ -36,8 +36,10 @@ What the card does
 **Card application toolkit and OTA**
 - TERMINAL PROFILE, ENVELOPE, FETCH, TERMINAL RESPONSE; REFRESH after files changed
   over the air; SEND SHORT MESSAGE.
-- SMS-PP data download with secured packets (ETSI TS 102 225): AES ciphering and
-  CMAC in any combination, the counter modes, PoR in the DELIVER-REPORT or by SMS,
+- SMS-PP data download with secured packets (ETSI TS 102 225): ciphering with AES or
+  Triple DES (and DES of earlier releases), cryptographic checksums with AES-CMAC or
+  the DES CBC MAC, redundancy checks with CRC 16 or CRC 32, in any combination, the
+  counter modes, PoR in the DELIVER-REPORT or by SMS,
   the minimum security level; remote file management (TS 102 226) of the shared file
   system and ADF.USIM; concatenated SMs.
 

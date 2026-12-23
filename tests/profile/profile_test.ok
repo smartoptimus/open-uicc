@@ -8,7 +8,7 @@ EF.IMSI: 082926540000000057
 ADM: the new value verifies, 3 tries
 AUTHENTICATE: RES, CK, IK of the new K and OPc
 A001: f0e1d2c3b4a5968778695a4b3c2d1e0f0f1e2d3c4b5a69788796a5b4c3d2e1f00000
-A004 record 1: b00011160303a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0
+A004 record 1: b000111603030210a1a2a3a4a5a6a7a8a9aaabacadaeafb0ffffffffffffffffffffffffffffffff0210b1b2b3b4b5b6b7b8b9babbbcbdbebfc0ffffffffffffffffffffffffffffffff
 A003 record 1: 0003000a000131313131ffffffff3132333435363738
 EF.SMSP record 1: ffffffffffffffffffffffffffffffffffffffffffffffffe5ffffffffffffffffffffffff0891447779079584ffffffffff00a8
 refused without ICCID; decoder errors returned; no PIN file: written without PINs

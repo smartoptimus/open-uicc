@@ -116,7 +116,9 @@ int main(void)
 	assert(send("UPDATE BINARY a001 (K) with ADM", "00d6000010000102030405060708090a0b0c0d0e0f") == SW_OK);
 	select_fid("a004");
 	assert(send("UPDATE RECORD a004 with ADM",
-		    "00dc010426b0001116030300112233445566778899aabbccddeeff0123456789abcdef0123456701234567") == SW_OK);
+		    "00dc01044ab00011160303021000112233445566778899aabbccddeeffffffffffffff"
+		    "ffffffffffffffffffff02100123456789abcdef0123456701234567ffffffffffffffffffffffffffffffff") ==
+	       SW_OK);
 	/* the PIN file is still used by the card */
 	assert(send("VERIFY ADM wrong", "0020000a0839393939ffffffff") == 0x63c2);
 	assert(send("VERIFY ADM", VERIFY_ADM) == SW_OK);

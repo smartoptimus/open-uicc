@@ -70,7 +70,7 @@ and the PUK of the description before `--modify` or `--destructive`.
 | `chan` | MANAGE CHANNEL, a current application and file on each channel, all channels, closing | TS 102 221 11.1.17 |
 | `suci` | GET IDENTITY, deconcealed with the home network private key (X25519 or P-256, X9.63 KDF, MAC tag, AES-CTR); the SUPI against the IMSI; a fresh ephemeral key each time | TS 31.102 7.5; TS 33.501 C.3; TS 24.501 9.11.3.4 |
 | `cat` | TERMINAL PROFILE, FETCH and TERMINAL RESPONSE until nothing is pending | TS 31.111 5, 6.6 |
-| `ota` | RFM over SMS-PP DOWNLOAD with AES ciphering and CMAC, PoR in the SMS-DELIVER-REPORT; wrong checksum; replayed counter | TS 102 225; TS 102 226; TS 31.115 |
+| `ota` | RFM over SMS-PP DOWNLOAD with AES ciphering and CMAC, PoR in the SMS-DELIVER-REPORT; wrong checksum; replayed counter; the same with Triple DES ciphering and CBC MAC (feature `ota3des`) | TS 102 225; TS 102 226; TS 31.115 |
 | `suspend` | SUSPEND UICC, reset, RESUME with the token; the token is used up | TS 102 221 11.1.22 |
 | `gp` | SCP03 INITIALIZE UPDATE (card cryptogram), EXTERNAL AUTHENTICATE with C-MAC, a command with C-MAC, a wrong C-MAC | GP Card Specification v2.3 Amendment D |
 | `admin` | CREATE FILE, UPDATE and READ BINARY, DELETE FILE with ADM; skipped when the MF does not allow it | TS 102 222 |
@@ -100,6 +100,7 @@ are skipped or fail. The description of the test profile in `files/` is
 | `ota_tar` | TAR of the RFM application, 3 bytes |
 | `ota_kic`, `ota_kid` | AES keys, 16 bytes |
 | `ota_key_index` | key version number in KIc and KID |
+| `ota_des_kic`, `ota_des_kid`, `ota_des_key_index` | Triple DES keys (24 bytes for three keys, 16 for two) and their key version, same TAR (feature `ota3des`) |
 | `isd_aid` | AID of the issuer security domain |
 | `scp03_kvn`, `scp03_enc`, `scp03_mac` | SCP03 key version (hex) and keys |
 | `suci_priv_a`, `suci_priv_b` | home network private keys of protection schemes A and B, 32 bytes |
@@ -108,7 +109,7 @@ are skipped or fail. The description of the test profile in `files/` is
 
 `features` names what the card has; tests of other features are skipped:
 `usim`, `5gs` (DF.5GS), `suci` (SUCI calculation by the USIM, service n°125),
-`lchan`, `ota`, `suspend`, `gp`.
+`lchan`, `ota`, `ota3des` (OTA with Triple DES keys), `suspend`, `gp`.
 
 ## Through PC/SC with the softsim program
 

@@ -10,8 +10,10 @@ add_library(crypto
 		ss_x25519.c
 		ss_p256.c
 		ss_keccak.c
+		ss_des.c
 		# MILENAGE's E_K calls ss_utils_aes_encrypt in every build
 		../uicc/utils_aes.c
+		../uicc/utils_des.c
 )
 
 target_include_directories(crypto
