@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: CC-BY-SA-4.0
 """Vectors of tests/csim: the CSIM of the test profile (3GPP2 C.S0065-C)
-with the CAVE and the AKA commands, as a handset and a network see them.
+with the CAVE, the AKA and the OTASP commands, as a handset and a network
+see them.
 
 CAVE (3GPP2 S.S0053-0 section 2), the SHA-1 based AKA functions (S.S0055-A
-2.2.2) and UMAC_Generation (S.S0078-B 2.1.2.3) are written here a second
-time from the specifications and checked first with their test vectors;
-the inputs of the commands follow C.S0023 4.4, 4.12, C.S0004 2.1.1.1.2.1
-and C.S0005 2.3.12.1, 2.3.12.5.2; the SQN check TS 33.102 Annex C.
+2.2.2, f0 too), ESP_AES (S.S0055-A 2.3.2.2) and UMAC_Generation (S.S0078-B
+2.1.2.3) are written here a second time from the specifications and checked
+first with their test vectors; the inputs of the commands follow C.S0023
+4.4, 4.5, 4.12, C.S0004 2.1.1.1.2.1 and C.S0005 2.3.12.1, 2.3.12.5.2; the
+SQN check TS 33.102 Annex C; the OTASP messages, parameter blocks and key
+exchanges C.S0016-D 3.3, 3.5, 4.5 and 5 (both sides with Python's
+integers), AES from the cryptography package.
 
     python3 tests/csim/gen_vectors.py > tests/csim/vectors.h
     clang-format -i tests/csim/vectors.h
 
 ss_utils_random() is replaced by the test: call n (from 1) gives the bytes
-n0 n1 n2 ... The card asks for one value at each BASE STATION CHALLENGE.
+n0 n1 n2 ... (n and the low four bits of the index). The card asks for one
+value at each BASE STATION CHALLENGE, MS KEY REQUEST (X), SECURE MODE start
+(the first FRESH) and OTAPA REQUEST start with the NAM locked (RAND_OTAPA).
 """
 
 import hashlib
@@ -233,7 +239,7 @@ calls = 0
 def rand(n):
     global calls
     calls += 1
-    return bytes(((calls << 4) | i) & 0xFF for i in range(n))
+    return bytes(((calls << 4) | (i & 0x0F)) & 0xFF for i in range(n))
 
 
 steps = []
@@ -430,6 +436,573 @@ step("RUN CAVE with PIN1", run_cave(0, bytes(4), 0, 0, 0, ESN), b3(s).hex() + "9
 step("DISABLE PIN1", "0026000108" + "31323334ffffffff")
 step("SELECT ADF.USIM", "00a4040c10a0000000871002ffffffff8907090000")
 step("BASE STATION CHALLENGE in the USIM: no such command", "808a000004a1a2a3a404", "6d00")
+
+
+# ------------------------------------------------------------- OTASP, OTAPA
+# C.S0016-D 3.3.1, 3.5, 4.5 and 5 as the network and the handset see them;
+# the commands coded as C.S0023-D 4.5 with C.S0065-C table 1
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+P1024 = int("FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74020BBEA63B139B22"
+            "514A08798E3404DDEF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245E485B576625E7EC6"
+            "F44C42E9A637ED6B0BFF5CB6F406B7EDEE386BFB5A899FA5AE9F24117C4B1FE649286651ECE65381"
+            "FFFFFFFFFFFFFFFF", 16)
+MS_PW = b"OPEN-UICC MS_PW!"
+SKGK = bytes.fromhex("534B474B")
+
+
+def aka_fn_fmk(k, fi, fmk, places):
+    blk = bytearray([0x5C] * 64)
+    for off, val in places + [(12, fmk), (11, bytes([fi]))]:
+        for i, v in enumerate(val):
+            blk[off + i] ^= v
+    return whiten(sha1_compress(keyed_iv(k), bytes(blk)))
+
+
+def f0(seed, fmk, n):
+    """S.S0055 2.2.2.2: the 64-bit counter from 0 at bytes 0, 16, 32, 48"""
+    out = b""
+    for c in range(n):
+        cb = c.to_bytes(8, "big")
+        out += aka_fn_fmk(seed, 0x41, fmk, [(0, cb), (16, cb), (32, cb), (48, cb)])[:8]
+    return out
+
+
+def f3_fmk(k, r, fmk):
+    return b"".join(aka_fn_fmk(k, 0x45, fmk, [(24, r)] + [(o, bytes([j])) for o in (3, 19, 35, 51)])[:8]
+                    for j in range(2))
+
+
+assert f0(bytes.fromhex("b0abb99d6ac6a74eb98eb6c2dab1a551"), FMK, 2).hex() == "4b052b20e2a06c8ff700da512b4e111e"
+assert f3_fmk(AK_K, AK_R, FMK) == f_twice(AK_K, 0x45, AK_R)
+
+
+def esp(key, fresh, data):
+    """ESP_AES of S.S0055 2.3.2.2 from bit 0: AES of fresh and the counter
+    bytes (i mod 4 of the 32-bit counter, most significant first)"""
+    enc = Cipher(algorithms.AES(key), modes.ECB()).encryptor()
+    stream, c = b"", 0
+    while len(stream) < len(data):
+        blk = fresh + bytes((c >> (8 * (3 - i % 4))) & 0xFF for i in range(len(fresh), 16))
+        stream += enc.update(blk)
+        c += 1
+    return xor(data, stream[:len(data)])
+
+
+# exhibit 4-1, bit offset 0
+assert esp(b"Test key 128bits", bytes(7) + b"\x01", bytes(41)).hex() == \
+    "ad2308ad191d9371d950f4d7a3a1480c7b9cce3d629a33396167e6a2a0ec3cc67b3a2a73b5f89b0a98"
+
+
+def sm_fresh(fresh, from_network, block):
+    return ((fresh << 9) | (from_network << 8) | block).to_bytes(3, "big")
+
+
+class Bits:
+    def __init__(s):
+        s.b = []
+
+    def put(s, v, n):
+        s.b += [(v >> (n - 1 - i)) & 1 for i in range(n)]
+        return s
+
+    def bytes(s):
+        b = s.b + [0] * (-len(s.b) % 8)
+        return bytes(int("".join(map(str, b[i:i + 8])), 2) for i in range(0, len(b), 8))
+
+
+def crc16(data):
+    r = 0xFFFF
+    for byte in data:
+        for i in range(8):
+            fb = ((r >> 15) ^ (byte >> (7 - i))) & 1
+            r = ((r << 1) & 0xFFFF) ^ (0x1021 if fb else 0)
+    return r ^ 0xFFFF
+
+
+def prl(pr_id, channel, sid):
+    def body(size):
+        b = Bits()
+        b.put(size, 16).put(pr_id, 16).put(0, 1).put(1, 8).put(1, 9).put(1, 14)
+        b.put(6, 4).put(1, 5).put(channel, 11)
+        b.put(sid, 15).put(0, 2).put(1, 1).put(0, 1).put(0, 1).put(0, 9).put(1, 8)
+        return b.bytes()
+    n = len(body(0)) + 2
+    p = body(n)
+    return p + crc16(p).to_bytes(2, "big")
+
+
+PRL1 = prl(1, 25, 1)
+
+
+def nbytes(v, n):
+    return v.to_bytes(n, "big")
+
+
+class Card:
+    """what the card holds: the profile and the changes of the test so far"""
+    a_key = AKEY
+    ssd = NEW_A + NEW_B
+    k = K3G
+    kwlan = KWLAN
+    imsi_m = dict(cls=0, addr=0, mcc=d3("001"), i1112=(10 * 10 + 1 - 11) & 0x7F, s2=IMSI_S2, s1=IMSI_S1)
+    imsi_t = dict(imsi_m)
+    cdmahome = [(1, 0xFFFF, 1)]
+    accolc, term, mecrp = 1, 7, bytes(3)
+    mdn = "5551234567"
+    prl = PRL1
+    spc = "000000"
+
+
+def imsi_bits(b, m):
+    b.put(m["cls"], 1).put(m["addr"], 3).put(m["mcc"], 10).put(m["i1112"], 7).put(m["s2"], 10).put(m["s1"], 24)
+
+
+def nam_config(block):
+    b = Bits()
+    if block == 1:
+        b.put(len(Card.mdn), 4)
+        for c in Card.mdn:
+            b.put(10 if c == "0" else int(c), 4)
+        return b.bytes()
+    if block == 3:
+        imsi_bits(b, Card.imsi_t)
+        return b.put(0, 1).bytes()
+    if block == 0:
+        b.put(0, 11).put(0, 15).put(0, 1).put(Card.mecrp[0], 8).put(Card.mecrp[1], 8)
+    else:
+        b.put(0, 2).put((Card.mecrp[0] >> 5) & 1, 1).put(0, 5).put(Card.mecrp[1], 8)
+    imsi_bits(b, Card.imsi_m)
+    b.put(Card.accolc, 4).put((Card.mecrp[2] >> (0 if block == 0 else 1)) & 1, 1)
+    b.put((Card.term >> 2) & 1, 1).put((Card.term >> 1) & 1, 1).put(Card.term & 1, 1)
+    used = [r for r in Card.cdmahome if r[0] != 0x7FFF + 0x8000]
+    b.put(len(Card.cdmahome), 8).put(len(used), 8)
+    for sid, nid, band in used:
+        b.put(sid, 15).put(nid, 16)
+    return b.bytes()
+
+
+def prl_dims(extended_rev=None):
+    b = Bits().put(1024, 16).put(len(Card.prl), 16).put(int.from_bytes(Card.prl[2:4], "big"), 16)
+    if extended_rev:
+        b.put(extended_rev, 8)
+    h = int.from_bytes(Card.prl[4:8], "big")
+    b.put(0, 1).put((h >> 14) & 0x1FF, 9).put(h & 0x3FFF, 14)
+    return b.bytes()
+
+
+def esn_otasp():
+    return UIMID
+
+
+def imsi_s1_now():
+    m = Card.imsi_m
+    return m["s1"]
+
+
+def cfg(block):
+    return "8054000001%02x" % block + "00"
+
+
+def cfg_rsp(block, data, rc=0, key=None, fresh=None):
+    if key is not None and data:
+        data = esp(key, sm_fresh(fresh, 0, block), data)
+    return "%02x%02x%02x" % (block, len(data), rc) + data.hex() + "9000"
+
+
+def dl(p2, block, data, key=None, fresh=None):
+    if key is not None and data:
+        data = esp(key, sm_fresh(fresh, 1, block), data)
+    return bytes([0x80, 0x56, 0x00, p2, 2 + len(data), block, len(data)]) + data + b"\x00"
+
+
+def validate(block, data):
+    return bytes([0x80, 0xCE, 0x00, 0x00, 2 + len(data), block, len(data)]) + data + b"\x02"
+
+
+def ms_key(rev, seed, p=b"", g=b""):
+    d = seed + bytes([rev, len(p), len(g)]) + p + g
+    return bytes([0x80, 0x50, 0x00, 0x00, len(d)]) + d + b"\x01"
+
+
+def key_gen(bs):
+    return bytes([0x80, 0x50, 0x00, 0x01, 1 + len(bs), len(bs)]) + bs + b"\x00"
+
+
+def pw_hash(prefix, pw, sha256):
+    out = b""
+    if sha256:
+        for i in range(1, 6):
+            d = hashlib.sha256(nbytes(prefix, 4) + nbytes(i, 4) + pw).digest()
+            out += d if i < 5 else d[16:]
+    else:
+        for i in range(1, 10):
+            out += hashlib.sha1(nbytes(prefix, 4) + nbytes(i, 4) + pw).digest()[4:]
+    assert len(out) == 144
+    return int.from_bytes(out, "big")
+
+
+def key_exchange(rev, seed, y, p=None, g=None):
+    """the card's X from the test's random bytes, MS_RESULT, the network's
+    BS_RESULT and the keys of the exchange"""
+    xlen = {2: 20, 3: 32, 4: 32, 7: 32, 5: 48, 8: 48}[rev]
+    x = bytearray(rand(xlen))
+    for i in range(min(20, xlen)):
+        x[i] ^= seed[i]
+    x[0] |= 0x80
+    x = int.from_bytes(x, "big")
+    if rev == 2:
+        plen = len(p)
+        P, G = int.from_bytes(p, "big"), int.from_bytes(g, "big")
+    else:
+        plen, P, G = 128, P1024, (13 if rev in (5, 8) else 2)
+    gx = pow(G, x, P)
+    if rev in (5, 8):
+        sha256 = rev == 8
+        ms = pw_hash(1, MS_PW, sha256) * gx % P
+        bs = pw_hash(2, MS_PW, sha256) * pow(G, y, P) % P
+        # the network's side (5.6.3, 5.10.3)
+        t = ms * pow(pw_hash(1, MS_PW, sha256), -1, P) % P
+        param = MS_PW + nbytes(t, 128) + nbytes(pow(G, y, P), 128) + nbytes(pow(t, y, P), 128)
+        h = hashlib.sha256 if sha256 else hashlib.sha1
+        key = h(nbytes(3, 4) + nbytes(len(param) * 8, 4) + param + param).digest()[-16:]
+        return nbytes(ms, plen), nbytes(bs, plen), {"rk" if rev == 5 else "ehrpd": key}
+    ms = gx
+    bs = pow(G, y, P)
+    k = nbytes(pow(ms, y, P), plen)
+    if rev == 2:
+        keys = {"a_key": k[-8:]}
+    elif rev == 3:
+        out = f0(k[-16:], FMK, 3)
+        keys = {"a_key": out[:8], "rk": out[8:]}
+    elif rev == 4:
+        keys = {"rk": k[-16:]}
+    else:
+        keys = {"ehrpd": k[-16:]}
+    return nbytes(ms, plen), nbytes(bs, plen), keys
+
+
+def aka_ok(k, r):
+    return "00" + (f_twice(k, 0x45, r) + f_twice(k, 0x46, r) + bytes([RES_LEN]) + f_twice(k, 0x44, r)[:RES_LEN]).hex()
+
+
+step("SELECT ADF.CSIM", "00a4040c10" + AID.hex())
+step("VERIFY ADM1", "0020000a08" + "31323334ffffffff")
+
+# configuration: the NAM blocks of the profile (C.S0023 annex F)
+for blk, nm in ((0, "CDMA/Analog NAM"), (1, "Mobile Directory Number"), (2, "CDMA NAM"), (3, "IMSI_T")):
+    step("CONFIGURATION REQUEST, %s" % nm, cfg(blk), cfg_rsp(blk, nam_config(blk)))
+step("CONFIGURATION REQUEST, eHRPD IMSI: not supported", cfg(4), cfg_rsp(4, b"", 0x07))
+step("CONFIGURATION REQUEST, Lc 2", "805400000202000000", "6700")
+step("PUZL CONFIGURATION REQUEST: not supported", "80540002040000000000", "6a81")
+step("SSPR CONFIGURATION REQUEST, PRL dimensions", "80540001040000000000",
+     "0000%02x" % len(prl_dims()) + prl_dims().hex() + "9000")
+assert len(PRL1) == 18
+step("SSPR CONFIGURATION REQUEST, PRL from 0, at most 16 octets", "80540001040100001000",
+     "010014" + "000000" + "10" + PRL1[:16].hex() + "9000")
+step("SSPR CONFIGURATION REQUEST, PRL from 8 to the end", "805400010401000810" + "00",
+     "0100%02x" % (4 + len(PRL1) - 8) + "01" + "0008" + "%02x" % (len(PRL1) - 8) + PRL1[8:].hex() + "9000")
+step("SSPR CONFIGURATION REQUEST, PRL offset past the end", "8054000104010100" + "10" + "00",
+     "010204" + "00" + "0100" + "00" + "9000")
+step("SSPR CONFIGURATION REQUEST, extended dimensions without EF.EPRL: those of EF.PRL",
+     "80540001040200000000", "0200%02x" % len(prl_dims(1)) + prl_dims(1).hex() + "9000")
+step("SSPR CONFIGURATION REQUEST, block 3", "80540001040300000000", "030700" + "9000")
+
+# validation: the default SPC, SPASM in a user-initiated session
+step("VALIDATE, Verify SPC 000000", validate(0, bytes(3)), "00009000")
+step("VALIDATE, Verify SPC 999999: invalid SPC", validate(0, bytes.fromhex("999999")), "000b9000")
+step("VALIDATE, Verify SPC not BCD", validate(0, bytes.fromhex("00000a")), "00049000")
+step("VALIDATE, Verify SPC of 2 octets", validate(0, bytes(2)), "00029000")
+step("VALIDATE, Validate SPASM in a user-initiated session", validate(2, b"\x40"), "020e9000")
+step("VALIDATE, block 3", validate(3, b"\x00"), "03079000")
+
+# key exchanges
+step("KEY GENERATION REQUEST before MS KEY REQUEST", key_gen(b"\x02"), "06009000")
+step("MS KEY REQUEST, A_KEY_P_REV 9: protocol version mismatch", ms_key(9, bytes(20)), "039000")
+step("MS KEY REQUEST, A_KEY_P_REV 3 with P", ms_key(3, bytes(20), b"\x05", b"\x02"), "6a80")
+step("MS KEY REQUEST, Lc not that of P and G", "8050000017" + bytes(20).hex() + "02" + "0101" + "01", "6700")
+P512 = (1 << 511) | int.from_bytes(hashlib.sha256(b"P").digest() * 2, "big") | 1
+P512 = P512 & ((1 << 512) - 1)
+G160 = int.from_bytes(hashlib.sha1(b"G").digest(), "big")
+seed = bytes(range(0xB0, 0xC4))
+ms, bs, keys = key_exchange(2, seed, 0x1234567890ABCDEF, nbytes(P512, 64), nbytes(G160, 20))
+step("MS KEY REQUEST, A_KEY_P_REV 2 with P and G of the network", ms_key(2, seed, nbytes(P512, 64), nbytes(G160, 20)),
+     "009000")
+step("KEY GENERATION REQUEST, BS_RESULT zero", key_gen(bytes(64)), "01009000")
+step("KEY GENERATION REQUEST after a failed one: not expected", key_gen(bs), "06009000")
+ms, bs, keys = key_exchange(2, seed, 0x1234567890ABCDEF, nbytes(P512, 64), nbytes(G160, 20))
+step("MS KEY REQUEST, A_KEY_P_REV 2", ms_key(2, seed, nbytes(P512, 64), nbytes(G160, 20)), "009000")
+step("KEY GENERATION REQUEST: MS_RESULT", key_gen(bs), "0040" + ms.hex() + "9000")
+step("KEY GENERATION REQUEST again: not expected", key_gen(bs), "06009000")
+step("COMMIT: the A-key", "80cc000001", "009000")
+Card.a_key = keys["a_key"]
+seed4 = bytes.fromhex("B1B2B3B4")
+randbs = xor(rand(4), seed4)
+step("BASE STATION CHALLENGE", "808a000004" + seed4.hex() + "04", randbs.hex() + "9000")
+step("UPDATE SSD with the committed A-key", "808200000f" + RANDSSD.hex() + "00" + esn_me(ESN).hex())
+na, nb = ssd_gen(Card.a_key, RANDSSD, UIMID)
+authbs, _ = auth_sig(randbs, UIMID, b3(IMSI_S1), na)
+step("CONFIRM SSD: the SSD of the new A-key", "8082000103" + b3(authbs).hex())
+Card.ssd = na + nb
+
+# A_KEY_P_REV 3: the A-key and the root key; the SSD update of OTASP waits
+# for COMMIT (process control bit 3)
+seed = bytes(range(0xC0, 0xD4))
+ms, bs, keys = key_exchange(3, seed, 0xA5A5A5A5A5A5A5A5A5A5)
+step("MS KEY REQUEST, A_KEY_P_REV 3", ms_key(3, seed), "009000")
+step("KEY GENERATION REQUEST, A-key and root key", key_gen(bs), "0080" + ms.hex() + "9000")
+randbs = xor(rand(4), seed4)
+step("BASE STATION CHALLENGE", "808a000004" + seed4.hex() + "04", randbs.hex() + "9000")
+step("UPDATE SSD of OTASP: the A-key of the exchange", "808200000f" + RANDSSD.hex() + "04" + esn_me(ESN).hex())
+ta, tb = ssd_gen(keys["a_key"], RANDSSD, UIMID)
+authbs, _ = auth_sig(randbs, UIMID, b3(IMSI_S1), ta)
+step("CONFIRM SSD: the new SSD waits for COMMIT", "8082000103" + b3(authbs).hex())
+s, saved = expect_cave(0, bytes.fromhex("0A0B0C0D"), 0, 0, ta, UIMID)
+step("RUN CAVE of the re-authentication (bit 3, save): the new SSD",
+     run_cave(0, bytes.fromhex("0A0B0C0D"), 0, 0, 0x14, ESN), b3(s).hex() + "9000")
+key, vpm = key_vpm(saved, tb, UIMID)
+step("GENERATE KEY/VPM: the new SSD_B", "808e000002ffff08", key.hex() + "9000")
+s, _ = expect_cave(0, bytes.fromhex("0A0B0C0D"), 0, 0, Card.ssd[:8], UIMID)
+step("RUN CAVE without bit 3: the SSD in use", run_cave(0, bytes.fromhex("0A0B0C0D"), 0, 0, 0, ESN),
+     b3(s).hex() + "9000")
+step("COMMIT: A-key, SSD and root key", "80cc000001", "009000")
+Card.a_key, Card.ssd, Card.k = keys["a_key"], ta + tb, keys["rk"]
+s, _ = expect_cave(0, bytes.fromhex("0A0B0C0D"), 0, 0, Card.ssd[:8], UIMID)
+step("RUN CAVE: the committed SSD", run_cave(0, bytes.fromhex("0A0B0C0D"), 0, 0, 0, ESN), b3(s).hex() + "9000")
+seq3g = Seq()
+R3 = bytes(range(0x80, 0x90))
+sqn = seq3g.fresh()
+step("3G ACCESS AKA with the root key of the exchange, its SQN from the start", aka_cmd(0x81, R3, autn(Card.k, R3, sqn)),
+     aka_ok(Card.k, R3) + "9000")
+seq3g.accept(sqn)
+
+# A_KEY_P_REV 4 and 5: root keys
+for rev, y in ((4, 0x77777777777777777777777777), (5, 0x5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A)):
+    seed = bytes(range(rev, rev + 20))
+    ms, bs, keys = key_exchange(rev, seed, y)
+    step("MS KEY REQUEST, A_KEY_P_REV %d" % rev, ms_key(rev, seed), "009000")
+    step("KEY GENERATION REQUEST, A_KEY_P_REV %d" % rev, key_gen(bs), "0080" + ms.hex() + "9000")
+    step("COMMIT: the root key", "80cc000001", "009000")
+    Card.k = keys["rk"]
+    seq3g = Seq()
+    r = bytes([rev]) * 16
+    sqn = seq3g.fresh()
+    step("3G ACCESS AKA with the root key of A_KEY_P_REV %d" % rev, aka_cmd(0x81, r, autn(Card.k, r, sqn)),
+         aka_ok(Card.k, r) + "9000")
+    seq3g.accept(sqn)
+
+# A_KEY_P_REV 7 and 8: the eHRPD root key
+for rev, y in ((7, 0x31415926535897932384626433832795), (8, 0x2718281828459045235360287471352662497757)):
+    seed = bytes(range(0x40 + rev, 0x40 + rev + 20))
+    ms, bs, keys = key_exchange(rev, seed, y)
+    step("MS KEY REQUEST, A_KEY_P_REV %d" % rev, ms_key(rev, seed), "009000")
+    step("KEY GENERATION REQUEST, eHRPD root key", key_gen(bs), "0080" + ms.hex() + "9000")
+    step("COMMIT: the eHRPD root key", "80cc000001", "009000")
+
+# service keys from the root key (C.S0016 3.3.10): the WLAN root key for EAP
+itm = f0(Card.k, SKGK, 2)
+step("SERVICE KEY GENERATION REQUEST, Lc 1", "805000020180" + "01", "6700")
+step("SERVICE KEY GENERATION REQUEST: IMS, BCMCS and WLAN root keys", "8050000202e000" + "01", "009000")
+step("COMMIT: the service keys", "80cc000001", "009000")
+Card.kwlan = f3_fmk(itm, b"WLAN" + bytes(12), SKGK)
+seqwlan = Seq()
+r = bytes([0x99]) * 16
+sqn = seqwlan.fresh()
+step("EAP AKA with the WLAN root key of the service keys", aka_cmd(0x82, r, autn(Card.kwlan, r, sqn)),
+     aka_ok(Card.kwlan, r) + "9000")
+step("GENERIC KEY GENERATION REQUEST, P2 '03'", "805000030100" + "01", "6b00")
+
+# secure mode (C.S0016 3.3.8): SMCK from the SSD or the root key, FRESH, the
+# parameter data encrypted with ESP_AES
+step("FRESH without the secure mode", "804c0100" + "02", "9862")
+rand_sm = bytes.fromhex("0102030405060708")
+r2 = rand(2)
+fresh = (r2[0] << 8 | r2[1]) & 0x7FFF
+smck = f3_fmk(Card.ssd, rand_sm * 2, FMK)
+step("SECURE MODE start, KEY_IN_USE 0 (SSD)", "804a000008" + rand_sm.hex() + "01", "009000")
+step("CONFIGURATION REQUEST in the secure mode before FRESH", cfg(3), "9834")
+step("FRESH get", "804c0100" + "02", "%04x" % fresh + "9000")
+step("CONFIGURATION REQUEST, IMSI_T encrypted", cfg(3), cfg_rsp(3, nam_config(3), key=smck, fresh=fresh))
+step("CONFIGURATION REQUEST, MDN encrypted with the same FRESH", cfg(1), cfg_rsp(1, nam_config(1), key=smck, fresh=fresh))
+step("FRESH get: the next value", "804c0100" + "02", "%04x" % (fresh + 1) + "9000")
+fresh += 1
+step("SSPR CONFIGURATION REQUEST, PRL dimensions encrypted", "80540001040000000000",
+     "0000%02x" % len(prl_dims()) + esp(smck, sm_fresh(fresh, 0, 0), prl_dims()).hex() + "9000")
+new_t = dict(cls=0, addr=0, mcc=d3("310"), i1112=(10 * 1 + 4 - 11) & 0x7F, s2=d3("555"),
+             s1=d3("123") << 14 | 4 << 10 | d3("567"))
+tb = Bits()
+imsi_bits(tb, new_t)
+imsi_t_block = tb.put(0, 1).bytes()
+step("FRESH put: the network's crypto-sync", "804c00000212" + "34")
+step("DOWNLOAD REQUEST, IMSI_T encrypted", dl(0, 3, imsi_t_block, smck, 0x1234), "03009000")
+step("SECURE MODE stop", "804a0100" + "01", "009000")
+step("COMMIT: IMSI_T", "80cc000001", "009000")
+Card.imsi_t = new_t
+step("CONFIGURATION REQUEST, IMSI_T in clear", cfg(3), cfg_rsp(3, nam_config(3)))
+step("SELECT EF.IMSI_T", "00a4000c026f23")
+step("READ BINARY EF.IMSI_T: programmed", "00b000000a",
+     bytes([0, new_t["s2"] & 0xFF, new_t["s2"] >> 8, new_t["s1"] & 0xFF, (new_t["s1"] >> 8) & 0xFF,
+            new_t["s1"] >> 16, new_t["i1112"], 0x80, new_t["mcc"] & 0xFF, new_t["mcc"] >> 8]).hex() + "9000")
+r2 = rand(2)
+fresh = (r2[0] << 8 | r2[1]) & 0x7FFF
+smck = f3_fmk(Card.k, b"\x11" * 16, FMK)
+step("SECURE MODE start, KEY_IN_USE 1 (root key)", "804a000108" + "11" * 8 + "01", "009000")
+step("FRESH get", "804c0100" + "02", "%04x" % fresh + "9000")
+step("CONFIGURATION REQUEST, CDMA NAM encrypted with the SMCK of the root key", cfg(2),
+     cfg_rsp(2, nam_config(2), key=smck, fresh=fresh))
+step("SECURE MODE, KEY_IN_USE 2", "804a000208" + "11" * 8 + "01", "6b00")
+step("SECURE MODE stop", "804a0100" + "01", "009000")
+
+# OTAPA (C.S0016 3.3.1.11) and SPASM (3.3.7)
+otapa_esn = esn_me(ESN)
+step("OTAPA REQUEST in a user-initiated session", "80ee00000c" + "80" + "01020304" + otapa_esn.hex() + "06",
+     "06009000")
+step("SELECT EF.NAMLOCK", "00a4000c026f35")
+step("UPDATE BINARY EF.NAMLOCK: a network-initiated session", "00d600000104")
+step("OTAPA REQUEST start: the NAM not locked", "80ee00000c" + "80" + "01020304" + otapa_esn.hex() + "06",
+     "00009000")
+step("VALIDATE, Validate SPASM: NAM_LOCK 1, no AUTH_OTAPA", validate(2, b"\x40"), "02009000")
+step("COMMIT: NAM_LOCK", "80cc000001", "009000")
+step("READ BINARY EF.NAMLOCK: NAM_LOCK set", "00b0000001", "069000")
+step("UPDATE BINARY EF.NAMLOCK with bits 1 and 2 cleared: kept", "00d600000104")
+step("READ BINARY EF.NAMLOCK", "00b0000001", "069000")
+step("OTAPA REQUEST stop", "80ee00000c" + "00" + "01020304" + otapa_esn.hex() + "06", "00009000")
+seed4 = bytes.fromhex("0A0B0C0D")
+rand_otapa = xor(rand(4), seed4)
+auth_otapa, _ = auth_sig(rand_otapa, UIMID, b3(imsi_s1_now()), xor(Card.ssd[:8], Card.a_key))
+step("OTAPA REQUEST start: NAM_LOCK_STATE 1, RAND_OTAPA",
+     "80ee00000c" + "80" + seed4.hex() + otapa_esn.hex() + "06", "0001" + rand_otapa.hex() + "9000")
+step("READ BINARY EF.NAMLOCK: NAM locked", "00b0000001", "079000")
+step("CONFIGURATION REQUEST, the NAM locked", cfg(2), cfg_rsp(2, b"", 0x0A))
+step("COMMIT, the NAM locked", "80cc000001", "0a9000")
+step("SECURE MODE, the NAM locked", "804a000008" + rand_sm.hex() + "01", "0a9000")
+
+
+def spasm(auth, nam_lock):
+    return Bits().put(1, 1).put(auth, 18).put(nam_lock, 1).bytes()
+
+
+step("VALIDATE, Validate SPASM without AUTH_OTAPA", validate(2, b"\x00"), "020d9000")
+step("VALIDATE, Validate SPASM, a wrong AUTH_OTAPA", validate(2, spasm(auth_otapa ^ 1, 0)), "020d9000")
+step("VALIDATE, Validate SPASM of 2 octets", validate(2, spasm(auth_otapa, 0)[:2]), "02029000")
+step("VALIDATE, Validate SPASM: AUTH_OTAPA, NAM_LOCK 0", validate(2, spasm(auth_otapa, 0)), "02009000")
+step("READ BINARY EF.NAMLOCK: unlocked for the session", "00b0000001", "069000")
+step("CONFIGURATION REQUEST, unlocked", cfg(3), cfg_rsp(3, nam_config(3)))
+step("COMMIT: NAM_LOCK 0", "80cc000001", "009000")
+step("READ BINARY EF.NAMLOCK", "00b0000001", "049000")
+step("SELECT EF.OTAPASPC", "00a4000c026f34")
+step("UPDATE BINARY EF.OTAPASPC: OTAPA not allowed, SPC change denied", "00d600000111")
+step("OTAPA REQUEST, OTAPA not allowed by the user", "80ee00000c" + "80" + seed4.hex() + otapa_esn.hex() + "06",
+     "06009000")
+
+# the service programming lock (C.S0016 3.3.6)
+step("SELECT EF.NAMLOCK", "00a4000c026f35")
+step("UPDATE BINARY EF.NAMLOCK: a user-initiated session", "00d600000100")
+step("VALIDATE, Change SPC from the default: denied by the user", validate(1, bytes.fromhex("123456")), "010c9000")
+step("SELECT EF.OTAPASPC", "00a4000c026f34")
+step("UPDATE BINARY EF.OTAPASPC: OTAPA and SPC change allowed", "00d600000100")
+step("VALIDATE, Change SPC 123456", validate(1, bytes.fromhex("123456")), "01009000")
+step("COMMIT: the SPC", "80cc000001", "009000")
+step("SELECT EF.SPC", "00a4000c026f33")
+step("READ BINARY EF.SPC", "00b0000003", "1234569000")
+step("SELECT EF.SPCS", "00a4000c026f46")
+step("READ BINARY EF.SPCS: not the default", "00b0000001", "019000")
+step("SELECT EF.NAMLOCK", "00a4000c026f35")
+step("UPDATE BINARY EF.NAMLOCK: a new session, SP locked", "00d600000100")
+step("CONFIGURATION REQUEST, SP locked", cfg(0), cfg_rsp(0, b"", 0x0A))
+step("SSPR CONFIGURATION REQUEST, SP locked", "80540001040000000000", "000a00" + "9000")
+step("VALIDATE, Change SPC while SP locked", validate(1, bytes(3)), "010a9000")
+step("COMMIT, SP locked", "80cc000001", "0a9000")
+step("VALIDATE, Verify SPC 000000: invalid", validate(0, bytes(3)), "000b9000")
+step("VALIDATE, Verify SPC 123456", validate(0, bytes.fromhex("123456")), "00009000")
+step("CONFIGURATION REQUEST, unlocked", cfg(1), cfg_rsp(1, nam_config(1)))
+step("VALIDATE, Change SPC back to 000000", validate(1, bytes(3)), "01009000")
+step("COMMIT: the default SPC", "80cc000001", "009000")
+step("SELECT EF.SPCS", "00a4000c026f46")
+step("READ BINARY EF.SPCS: the default", "00b0000001", "009000")
+
+# NAM download (C.S0016 4.5.2, C.S0023 annex F)
+new_m = dict(cls=0, addr=0, mcc=d3("311"), i1112=(10 * 2 + 1 - 11) & 0x7F, s2=d3("987"),
+             s1=d3("654") << 14 | 3 << 10 | d3("219"))
+
+
+def cdma_nam(m, accolc, local, term, pairs, analog=False):
+    b = Bits()
+    if analog:
+        b.put(283, 11).put(4321, 15).put(1, 1)
+    imsi_bits(b, m)
+    b.put(accolc, 4).put(local, 1).put((term >> 2) & 1, 1).put((term >> 1) & 1, 1).put(term & 1, 1)
+    b.put(len(pairs), 8)
+    for sid, nid in pairs:
+        b.put(sid, 15).put(nid, 16)
+    return b.bytes()
+
+
+blk = cdma_nam(new_m, 9, 1, 5, [(4660, 22136)])
+step("DOWNLOAD REQUEST, CDMA NAM with 2 SID/NID pairs: one record", dl(0, 2, cdma_nam(new_m, 9, 1, 5,
+                                                                                     [(1, 2), (3, 4)])), "02059000")
+step("DOWNLOAD REQUEST, CDMA NAM one octet short", dl(0, 2, blk[:-1]), "02029000")
+bad = dict(new_m, i1112=120)
+step("DOWNLOAD REQUEST, CDMA NAM with IMSI_M_11_12 120", dl(0, 2, cdma_nam(bad, 9, 1, 5, [(4660, 22136)])), "02049000")
+step("DOWNLOAD REQUEST, block 5", dl(0, 5, b"\x00"), "05079000")
+step("DOWNLOAD REQUEST, Lc not that of the block", "8056000004020300000000", "6700")
+step("DOWNLOAD REQUEST, CDMA NAM", dl(0, 2, blk), "02009000")
+mdn_blk = Bits().put(7, 4)
+for c in "8005551":
+    mdn_blk.put(10 if c == "0" else int(c), 4)
+step("DOWNLOAD REQUEST, MDN 8005551", dl(0, 1, mdn_blk.bytes()), "01009000")
+step("COMMIT: the NAM", "80cc000001", "009000")
+Card.imsi_m, Card.accolc, Card.term = new_m, 9, 5
+Card.cdmahome = [(4660, 22136, 1)]
+Card.mecrp = bytes([0, 0, 0x02])
+Card.mdn = "8005551"
+for blk_id in (0, 1, 2):
+    step("CONFIGURATION REQUEST after COMMIT, block %d" % blk_id, cfg(blk_id), cfg_rsp(blk_id, nam_config(blk_id)))
+step("SELECT EF.CDMAHOME", "00a4000c026f28")
+step("READ RECORD EF.CDMAHOME: the pair, the band class kept", "00b2010405", "3412785601" + "9000")
+step("SELECT EF.MDN", "00a4000c026f44")
+step("READ RECORD EF.MDN: the digits, 0 coded 10", "00b201040b", "07" + "a85a55f1" + "ffffffff" + "0000" + "9000")
+s = auth_sig(bytes.fromhex("A1B2C3") + bytes([new_m["s2"] & 0xFF]), UIMID, b3(new_m["s1"]), Card.ssd[:8])[0]
+step("RUN CAVE, unique challenge: IMSI_S of the new IMSI_M", run_cave(1, bytes.fromhex("00A1B2C3"), 0, 0, 0, ESN),
+     b3(s).hex() + "9000")
+zero = dict(cls=0, addr=0, mcc=999, i1112=99, s2=999, s1=999 << 14 | 10 << 10 | 999)
+zb = Bits()
+imsi_bits(zb, zero)
+step("DOWNLOAD REQUEST, IMSI_T of zeros", dl(0, 3, zb.put(0, 1).bytes()), "03009000")
+step("COMMIT", "80cc000001", "009000")
+step("SELECT EF.IMSI_T", "00a4000c026f23")
+step("READ BINARY EF.IMSI_T: not programmed", "00b000000a",
+     bytes([0, 999 & 0xFF, 999 >> 8, zero["s1"] & 0xFF, (zero["s1"] >> 8) & 0xFF, zero["s1"] >> 16, 99, 0x00,
+            999 & 0xFF, 999 >> 8]).hex() + "9000")
+
+# SSPR download: a new PRL in two segments, its CRC (C.S0016 3.3.1.9)
+PRL2 = prl(2, 300, 4660)
+
+
+def sspr(last, off, data):
+    return bytes([last]) + off.to_bytes(2, "big") + bytes([len(data)]) + data
+
+
+step("SSPR DOWNLOAD REQUEST, EPRL without EF.EPRL", dl(1, 1, sspr(1, 0, PRL2)), "0107" + "000000" + "9000")
+step("SSPR DOWNLOAD REQUEST, block 2", dl(1, 2, sspr(1, 0, PRL2)), "0207" + "9000")
+step("SSPR DOWNLOAD REQUEST, PRL segment 1", dl(1, 0, sspr(0, 0, PRL2[:8])), "0000" + "000008" + "9000")
+bad = bytearray(PRL2)
+bad[-1] ^= 1
+step("SSPR DOWNLOAD REQUEST, last segment with a wrong CRC", dl(1, 0, sspr(1, 8, bytes(bad[8:]))),
+     "0009" + "0008%02x" % (len(PRL2) - 8) + "9000")
+step("SSPR DOWNLOAD REQUEST, a segment past EF.MAXPRL", dl(1, 0, sspr(0, 1020, b"\x00" * 8)), "0008" + "03fc08" + "9000")
+step("SSPR DOWNLOAD REQUEST, segment 1 again", dl(1, 0, sspr(0, 0, PRL2[:8])), "0000" + "000008" + "9000")
+step("SSPR DOWNLOAD REQUEST, block size not that of the segment", dl(1, 0, bytes([1, 0, 8, 5]) + PRL2[8:]),
+     "0002" + "000805" + "9000")
+step("SSPR DOWNLOAD REQUEST, last segment", dl(1, 0, sspr(1, 8, PRL2[8:])), "0000" + "0008%02x" % (len(PRL2) - 8) + "9000")
+step("COMMIT: the PRL", "80cc000001", "009000")
+Card.prl = PRL2
+step("SSPR CONFIGURATION REQUEST, PRL dimensions of the new PRL", "80540001040000000000",
+     "0000%02x" % len(prl_dims()) + prl_dims().hex() + "9000")
+step("SSPR CONFIGURATION REQUEST, the new PRL", "805400010401000040" + "00",
+     "0100%02x" % (4 + len(PRL2)) + "01" + "0000" + "%02x" % len(PRL2) + PRL2.hex() + "9000")
+step("COMMIT with P1 '01'", "80cc010001", "6b00")
+step("COMMIT with P2 '01'", "80cc000101", "6b00")
 
 print("/* SPDX-License-Identifier: CC-BY-SA-4.0 */")
 print("/* made by gen_vectors.py: name, command ('reset': a card reset), response (data and SW) */")

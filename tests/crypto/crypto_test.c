@@ -18,6 +18,12 @@
  * - the SHA-1 based AKA functions of 3GPP2 S.S0055-A 4.2 (f1, f1*, f2, f3,
  *   f4, f5, f5*, f11) and the UMAC of S.S0078-B 4.2, also through the USIM
  *   check with the algorithm SS_AKA_3GPP2;
+ * - f0 of S.S0055-A 4.2 (the RAND of its vectors from the seed), f3 with a
+ *   family key, ESP_AES of S.S0055-A 4.1 (exhibit 4-1, four bit offsets);
+ * - the modular arithmetic of the OTASP key exchanges: small known values,
+ *   Fermat's little theorem for the 1024-bit prime of C.S0016 5.3.1, G^X and
+ *   an inverse modulo that prime against Python's integers, the modulus
+ *   checks;
  * - SHA-1: NIST FIPS 180-4 examples "abc" and the 448-bit message, one
  *   million 'a'; HMAC-SHA-1: RFC 2202 test cases 1, 2 and 6;
  * - the FIPS 186-2 generator of EAP-SIM/AKA: RFC 4186 Appendix A (MK to
@@ -32,10 +38,12 @@
 #include <string.h>
 #include <open-uicc/softsim/utils.h>
 #include "crypto/ss_aes.h"
+#include "crypto/ss_bn.h"
 #include "crypto/ss_des.h"
 #include "crypto/ss_sha1.h"
 #include "milenage/ss_aka3gpp2.h"
 #include "milenage/ss_cave.h"
+#include "milenage/ss_esp.h"
 #include "milenage/ss_milenage.h"
 
 #define h2b(out, hex) ss_binary_from_hexstr(out, sizeof(out), hex)
@@ -467,6 +475,105 @@ static void test_aka3gpp2(void)
 	printf("USIM check with the 3GPP2 functions (RES of 12 bytes, resynchronisation): ok\n");
 }
 
+static void test_f0_esp(void)
+{
+	static const uint8_t fmk[4] = { 0x41, 0x48, 0x41, 0x47 };
+	static const struct {
+		unsigned int offset, count;
+		const char *want;
+	} esp[] = {
+		{ 0, 328, "ad2308ad191d9371d950f4d7a3a1480c7b9cce3d629a33396167e6a2a0ec3cc67b3a2a73b5f89b0a98" },
+		{ 9, 318, "00569184568c8ec9b8eca87a6bd1d0a4063dce671eb14d199cb0b3f35150761e633d9d1539dafc4d84" },
+		{ 5, 320, "0569184568c8ec9b8eca87a6bd1d0a4063dce671eb14d199cb0b3f35150761e633d9d1539dafc4d850" },
+		{ 3, 259, "15a46115a323b26e3b2a1e9af47429018f7399c7ac5346672c2cfcd4541d8798cc0000000000000000" },
+	};
+	uint8_t seed[16], out[41], want[41], k[16], rnd[16];
+	unsigned int i;
+
+	h2b(seed, "b0abb99d6ac6a74eb98eb6c2dab1a551");
+	ss_aka3gpp2_f0(seed, fmk, out, 2);
+	h2b(want, "4b052b20e2a06c8ff700da512b4e111e");
+	assert(!memcmp(out, want, 16));
+	h2b(k, "ad1b5a159be86b2ca66c7ae40bba9b9d");
+	h2b(rnd, "4b052b20e2a06c8ff700da512b4e111e");
+	ss_aka3gpp2_f3_fmk(k, rnd, fmk, out);
+	h2b(want, "6efdd832f6ffd4dca84a5496fa6e2993");
+	assert(!memcmp(out, want, 16));
+	printf("S.S0055 f0, f3 with a family key: ok\n");
+
+	for (i = 0; i < SS_ARRAY_SIZE(esp); i++) {
+		uint8_t fresh[8] = { 0, 0, 0, 0, 0, 0, 0, 1 };
+
+		memset(out, 0, sizeof(out));
+		assert(ss_esp_aes((const uint8_t *)"Test key 128bits", fresh, 8, out, esp[i].offset, esp[i].count) ==
+		       0);
+		h2b(want, esp[i].want);
+		assert(!memcmp(out, want, sizeof(out)));
+		/* twice: the buffer back */
+		assert(ss_esp_aes((const uint8_t *)"Test key 128bits", fresh, 8, out, esp[i].offset, esp[i].count) ==
+		       0);
+		memset(want, 0, sizeof(want));
+		assert(!memcmp(out, want, sizeof(out)));
+	}
+	assert(ss_esp_aes(k, rnd, 13, out, 0, 8) < 0 && ss_esp_aes(k, rnd, 0, out, 0, 8) < 0);
+	printf("S.S0055 ESP_AES (exhibit 4-1): ok\n");
+}
+
+static void test_bn(void)
+{
+	static const char p1024[] =
+		"ffffffffffffffffc90fdaa22168c234c4c6628b80dc1cd129024e088a67cc74020bbea63b139b22514a08798e3404dd"
+		"ef9519b3cd3a431b302b0a6df25f14374fe1356d6d51c245e485b576625e7ec6f44c42e9a637ed6b0bff5cb6f406b7ed"
+		"ee386bfb5a899fa5ae9f24117c4b1fe649286651ece65381ffffffffffffffff";
+	uint8_t p[128], e[128], x[48], out[128], want[128], a[144], one[128] = { 0 };
+	unsigned int i;
+
+	/* 7^560 mod 561 = 1 (561 is a Carmichael number), 3^5 mod 7 = 5 */
+	h2b(e, "0230");
+	h2b(p, "0231");
+	assert(ss_bn_modexp(out, (const uint8_t *)"\x07", 1, e, 2, p, 2) == 0 && out[0] == 0 && out[1] == 1);
+	assert(ss_bn_modexp(out, (const uint8_t *)"\x03", 1, (const uint8_t *)"\x05", 1, (const uint8_t *)"\x07", 1) ==
+		       0 &&
+	       out[0] == 5);
+	/* a zero exponent gives 1; an even, a zero or a too long modulus none */
+	assert(ss_bn_modexp(out, (const uint8_t *)"\x09", 1, (const uint8_t *)"\x00", 1, (const uint8_t *)"\x07", 1) ==
+		       0 &&
+	       out[0] == 1);
+	assert(ss_bn_modexp(out, (const uint8_t *)"\x03", 1, (const uint8_t *)"\x05", 1, (const uint8_t *)"\x08", 1) <
+	       0);
+	assert(ss_bn_modexp(out, (const uint8_t *)"\x03", 1, (const uint8_t *)"\x05", 1, (const uint8_t *)"\x00", 1) <
+	       0);
+	memset(a, 0xFF, sizeof(a));
+	assert(ss_bn_modexp(out, a, 1, a, 1, a, 129) < 0);
+
+	/* Fermat: 2^(P-1) mod P = 1 */
+	h2b(p, p1024);
+	memcpy(e, p, 128);
+	e[127] -= 1;
+	assert(ss_bn_modexp(out, (const uint8_t *)"\x02", 1, e, 128, p, 128) == 0);
+	one[127] = 1;
+	assert(!memcmp(out, one, 128));
+	/* 13^X mod P (values from Python's pow) */
+	h2b(x, "a5a7a5abadafadaba5a7a5bbbdbfbdbbb5b7b5bba4a5a6a7a8a9aaabacadaeafa0a1a2a3a4a5a6a7a8a9aaabacadaeaf");
+	assert(ss_bn_modexp(out, (const uint8_t *)"\x0d", 1, x, 48, p, 128) == 0);
+	h2b(want, "65d2aec4b0068e25ab0b14f8dcaaddc694aa32eaf5acdaf1b562894681fbd99620eb798337f7be4c21664d7cb8477e08"
+		  "db93a1e861ec56e4d3f29cd11344c7efde3dabdb0be72060e49a475348c671dc56c8f67a8cde0b5f57d5019ff82045"
+		  "9cbadf6df5a23e09fe83ab200d664667e7876c680e29d8f2cc3837dd3b7f28868b");
+	assert(!memcmp(out, want, 128));
+	/* the inverse of a 1152-bit number 01 02 .. 90, and back to 1 */
+	for (i = 0; i < sizeof(a); i++)
+		a[i] = (uint8_t)(i + 1);
+	assert(ss_bn_modinv_prime(out, a, sizeof(a), p, 128) == 0);
+	h2b(want, "c3b1b194fefadc00246b2f78d3d7cd38003fabe7fb0f0cda1ec9f8bafe56b882919b82d23d3e87e623d88dfecea72a6c"
+		  "2126a3d126ca4adc0bcac952705709607affdb2d009e279a99e47a9cc16debd53477dee9384a97f1d0472d527771c0"
+		  "eee02d61a7c0e2dbaa836b94a13854b7be39c42f69e469d85472380c3bcb00c094");
+	assert(!memcmp(out, want, 128));
+	assert(ss_bn_modmul(want, out, 128, a, sizeof(a), p, 128) == 0 && !memcmp(want, one, 128));
+	assert(ss_bn_modinv_prime(out, p, 128, p, 128) < 0);
+	assert(ss_bn_is_zero(one, 127) && !ss_bn_is_zero(one, 128));
+	printf("modular arithmetic of the OTASP key exchanges: ok\n");
+}
+
 int main(void)
 {
 	uint8_t a[4] = { 1, 2, 3, 4 }, b[4] = { 1, 2, 3, 4 };
@@ -480,6 +587,8 @@ int main(void)
 	test_sha1();
 	test_cave();
 	test_aka3gpp2();
+	test_f0_esp();
+	test_bn();
 	assert(ss_ct_memcmp(a, b, 4) == 0);
 	b[3] = 5;
 	assert(ss_ct_memcmp(a, b, 4) == 1);

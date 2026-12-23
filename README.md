@@ -46,6 +46,12 @@ What the card does
   privacy mask), STORE ESN_MEID_ME with the ESN_ME or the UIMID of the card.
 - AKA of 3GPP2 with the SHA-1 based functions of S.S0055: 3G ACCESS AKA and EAP AKA
   with their own SQN, CONFIRM_KEYS into EF.3GCIK, UMAC GENERATION with UAK.
+- OTASP and OTAPA of C.S0016: the Diffie-Hellman key exchanges of A_KEY_P_REV 2, 3, 4,
+  5, 7 and 8 (A-key, root key, eHRPD root key; the password-based ones too), service
+  keys (IMS, BCMCS, WLAN), the SSD update and re-authentication that wait for COMMIT,
+  VALIDATE (SPC, SPASM), configuration and download of the NAM blocks and of the
+  preferred roaming list with its CRC, COMMIT into the EFs, OTAPA REQUEST with
+  AUTH_OTAPA, the secure mode with ESP_AES (S.S0055) and FRESH.
 
 **Card application toolkit and OTA**
 - TERMINAL PROFILE, ENVELOPE, FETCH, TERMINAL RESPONSE; REFRESH after files changed
@@ -100,8 +106,8 @@ What the card does
 **Not there (yet)**: a Java Card virtual machine, the TS 31.130 USSD events, access
 rules from the file system (ARF) in the ARA-M's answers,
 R-MAC for SCP02 and SCP81, supplementary security domains, BIP, eUICC (SGP.22/32); for
-the CSIM, OTASP/OTAPA and the packet data commands (in progress), the R-UIM with class
-`A0`.
+the CSIM, the PUZL, 3GPD, MMS, MMD, System Tag and MMSS blocks of OTASP and the packet
+data commands (in progress), the R-UIM with class `A0`.
 
 Building
 --------

@@ -15,7 +15,8 @@
 #include "ss_aka3gpp2.h"
 
 /* Family key and type identifiers (2.2.2.1) */
-static const uint8_t fmk[4] = { 0x41, 0x48, 0x41, 0x47 };
+static const uint8_t fmk_aka[4] = { 0x41, 0x48, 0x41, 0x47 };
+#define FI_F0 0x41
 #define FI_F1 0x42
 #define FI_F1S 0x43
 #define FI_F2 0x44
@@ -112,7 +113,7 @@ static void single(const uint8_t k[16], uint8_t fi, const uint8_t rand[16], cons
 	uint8_t block[64];
 
 	memset(block, 0x5C, sizeof(block));
-	put(block, 12, fmk, 4);
+	put(block, 12, fmk_aka, 4);
 	put(block, 16, rand, 16);
 	if (sqn) {
 		put(block, 34, sqn, 6);
@@ -124,7 +125,7 @@ static void single(const uint8_t k[16], uint8_t fi, const uint8_t rand[16], cons
 
 /* f2, f3, f4, f11: two applications with the counter 0 and 1 at bytes 3,
  * 19, 35, 51 and RAND at 24..39; the first 64 bits of each */
-static void twice(const uint8_t k[16], uint8_t fi, const uint8_t rand[16], uint8_t out[16])
+static void twice(const uint8_t k[16], uint8_t fi, const uint8_t fmk[4], const uint8_t rand[16], uint8_t out[16])
 {
 	uint8_t block[64], x[20];
 	uint8_t j;
@@ -166,13 +167,13 @@ void ss_aka3gpp2_f2345(const uint8_t k[16], const uint8_t rand[16], uint8_t *res
 	uint8_t x[20];
 
 	if (res && res_len) {
-		twice(k, FI_F2, rand, x);
+		twice(k, FI_F2, fmk_aka, rand, x);
 		memcpy(res, x, res_len > 16 ? 16 : res_len);
 	}
 	if (ck)
-		twice(k, FI_F3, rand, ck);
+		twice(k, FI_F3, fmk_aka, rand, ck);
 	if (ik)
-		twice(k, FI_F4, rand, ik);
+		twice(k, FI_F4, fmk_aka, rand, ik);
 	if (ak) {
 		single(k, FI_F5, rand, NULL, NULL, x);
 		memcpy(ak, x, 6);
@@ -186,7 +187,38 @@ void ss_aka3gpp2_f2345(const uint8_t k[16], const uint8_t rand[16], uint8_t *res
 
 void ss_aka3gpp2_f11(const uint8_t k[16], const uint8_t rand[16], uint8_t uak[16])
 {
-	twice(k, FI_F11, rand, uak);
+	twice(k, FI_F11, fmk_aka, rand, uak);
+}
+
+void ss_aka3gpp2_f3_fmk(const uint8_t k[16], const uint8_t rand[16], const uint8_t fmk[4], uint8_t out[16])
+{
+	twice(k, FI_F3, fmk, rand, out);
+}
+
+void ss_aka3gpp2_f0(const uint8_t seed[16], const uint8_t fmk[4], uint8_t *out, size_t n)
+{
+	uint8_t block[64], x[20];
+	uint64_t counter;
+	int i;
+
+	/* the 64-bit counter from zero (2.2.2.2), most significant byte first
+	 * at bytes 0..7, 16..23, 32..39, 48..55 */
+	for (counter = 0; counter < n; counter++) {
+		memset(block, 0x5C, sizeof(block));
+		for (i = 0; i < 8; i++) {
+			uint8_t c = (uint8_t)(counter >> (8 * (7 - i)));
+
+			block[i] ^= c;
+			block[16 + i] ^= c;
+			block[32 + i] ^= c;
+			block[48 + i] ^= c;
+		}
+		block[11] ^= FI_F0;
+		put(block, 12, fmk, 4);
+		apply(seed, block, x);
+		memcpy(out + 8 * counter, x, 8);
+	}
+	ss_ct_memzero(x, sizeof(x));
 }
 
 void ss_aka3gpp2_umac(const uint8_t uak[16], const uint8_t *mac, size_t mac_len, uint8_t *umac)

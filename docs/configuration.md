@@ -65,6 +65,11 @@ values change the behaviour of the card.
 | `3f00/7ff2/6f38` | EF.ESN_MEID_ME | Written by STORE ESN_MEID_ME | C.S0065 §5.2.24 |
 | `3f00/7ff2/6f30`, `6f45` | EF.PRL, EF.MAXPRL | Preferred roaming list (SSPR_P_REV 1) with its CRC; the test profile: SID 1 on PCS channel 25 | C.S0016 §3.5.5 |
 | `3f00/7ff2/6f6b` | EF.3GCIK | CK and IK of the last 3G ACCESS AKA, written by CONFIRM_KEYS. The AKA needs service n16 of EF.CSIM_ST | C.S0065 §5.2.70 |
+| `3f00/7ff2/6f35` | EF.NAMLOCK | Bit 3 (OTA_MODE), written by the ME, starts an OTASP session: what the last one received is forgotten, SP_LOCK_STATE comes from EF.SPCS. The card keeps bits 1 (NAM_LOCK_STATE) and 2 (NAM_LOCK) and clears bit 1 in a user-initiated session; OTAPA REQUEST sets bit 1 to bit 2, Validate SPASM clears it, COMMIT writes bit 2 | C.S0065 §5.2.21 |
+| `3f00/7ff2/6f33`, `6f46`, `6f34` | EF.SPC, EF.SPCS, EF.OTAPASPC | The service programming code (BCD, default `000000`) and its status, which COMMIT writes; bit 1 of EF.OTAPASPC `1` refuses OTAPA, bit 5 `1` refuses a change of the SPC from the default | C.S0065 §5.2.19, 5.2.20, 5.2.37 |
+| `3f00/7ff2/6f36` | EF.OTA | The OTASP features of the card: NAM download 2, key exchange 2–8, SSPR 1, service programming lock 1, OTASP 1, secure mode 2 (C.S0016 table 3.5.1.7-1) | C.S0065 §5.2.22 |
+| `3f00/7ff2/6f28`, `6f2c`, `6f2d`, `6f44`, `6f55` | EF.CDMAHOME, EF.ACCOLC, EF.TERM, EF.MDN, EF.MECRP | The NAM of the CONFIGURATION and DOWNLOAD REQUEST blocks (C.S0023 annex F): SID/NID pairs (MAX_SID_NID is the number of records, unused ones all `FF`), the access overload class, the termination preferences, the directory number (test profile: 5551234567), SCM, MOB_P_REV and the local control bits; EF.AH, EF.AOP and EF.ACP for the analog fields when present | C.S0065 §5.2.8, 5.2.12, 5.2.13, 5.2.35, 5.2.52 |
+| `3f00/7ff2/6f5a`, `6f58` | EF.EPRL, EF.CSSPR | The extended PRL and its protocol revision, when present (not in the test profile: the extended dimensions are those of EF.PRL with CUR_SSPR_P_REV 1, its download is refused) | C.S0065 §5.2.55, 5.2.57 |
 
 The access rule of the proprietary files below is EF.ARR record 6 of the MF, and
 record 7 for the secret files (section 1.4). In the test profile, both records give
@@ -193,7 +198,7 @@ test profile: 3 records, all free. A secret file (EF.ARR record 7).
 
 #### `3f00/a018`: CDMA secrets of the CSIM (optional)
 
-Transparent, 128 bytes, a secret file (EF.ARR record 7). Numbers with the most
+Transparent, 160 bytes, a secret file (EF.ARR record 7). Numbers with the most
 significant byte first:
 
 | Offset | Length | Field |
@@ -206,7 +211,12 @@ significant byte first:
 | 56 | 16 | UAK of the last confirmed AKA |
 | 72 | 1 | RES length of the AKA, 1 to 16 bytes |
 | 73 | 1 | Flags: `01` root key present, `02` WLAN root key present, `04` UAK present, `08` the card supports UAK |
-| 74 | 54 | Reserved (`00`) |
+| 74 | 16 | eHRPD root key (A_KEY_P_REV 7, 8) |
+| 90 | 16 | IMS root key (SERVICE KEY GENERATION REQUEST) |
+| 106 | 16 | BCMCS root key |
+| 122 | 16 | User password MS_PW of A_KEY_P_REV 5 and 8 (C.S0016 §5.5, 5.9) |
+| 138 | 1 | Flags: `01` eHRPD root key present, `02` IMS root key, `04` BCMCS root key, `08` the password present (else A_KEY_P_REV 5 and 8 answer "protocol version mismatch") |
+| 139 | 21 | Reserved (`00`) |
 
 The CSIM ([`uicc_csim.c`](../src/softsim/uicc/uicc_csim.c)) runs CAVE (3GPP2 S.S0053,
 [`ss_cave.c`](../src/softsim/milenage/ss_cave.c)) on the first three: SSD_A for RUN
@@ -214,9 +224,14 @@ CAVE, SSD_B for GENERATE KEY/VPM, the A-key for UPDATE SSD; CONFIRM SSD writes t
 SSD. AUTHENTICATE (3G ACCESS AKA, EAP AKA) runs the SHA-1 based functions of S.S0055
 ([`ss_aka3gpp2.c`](../src/softsim/milenage/ss_aka3gpp2.c)) with the root keys;
 CONFIRM_KEYS writes UAK (f11) when the card supports it, which UMAC GENERATION uses.
+OTASP ([`uicc_csim_otasp.c`](../src/softsim/uicc/uicc_csim_otasp.c)) writes the keys of
+its key exchanges and service keys here at COMMIT, the SSD of an SSD update with the
+process control bit 3 too; a new root key or WLAN root key starts its SQN state in
+`a019` again.
 Without the file the commands answer `6985`. The test profile: the A-key and SSD of the
 test vectors of S.S0053 §3.1, the root key of those of S.S0055 §4.2, WLAN root key
-`0F0E…00`, RES of 8 bytes, UAK supported.
+`0F0E…00`, RES of 8 bytes, UAK supported, no eHRPD, IMS or BCMCS root key, the password
+`OPEN-UICC MS_PW!`.
 
 #### `3f00/a019`: SQN of the CSIM's AKA (optional)
 

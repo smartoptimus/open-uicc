@@ -3,6 +3,7 @@
 add_library(milenage
 	STATIC
 		ss_aka3gpp2.c
+		ss_esp.c
 		ss_cave.c
 		ss_milenage.c
 		ss_milenage_usim.c

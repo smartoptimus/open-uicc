@@ -2,8 +2,9 @@
  * SPDX-License-Identifier: CC-BY-SA-4.0
  *
  * The SHA-1 based AKA functions of 3GPP2 S.S0055-A v4.0 2.2.2 (f1, f1*,
- * f2, f3, f4, f5, f5*, f11 with the family key 0x41484147) and the
- * UIM-present MAC of S.S0078-B 2.1.2.3.
+ * f2, f3, f4, f5, f5*, f11 with the family key 0x41484147; f0 and f3 also
+ * with other family keys, as the key derivations of C.S0016 3.3.8 and
+ * 3.3.10 use them) and the UIM-present MAC of S.S0078-B 2.1.2.3.
  */
 
 #pragma once
@@ -21,6 +22,13 @@ void ss_aka3gpp2_f2345(const uint8_t k[16], const uint8_t rand[16], uint8_t *res
 
 /* UAK */
 void ss_aka3gpp2_f11(const uint8_t k[16], const uint8_t rand[16], uint8_t uak[16]);
+
+/* f3 with the family key fmk (the CK of 2.2.2.6 for 0x41484147) */
+void ss_aka3gpp2_f3_fmk(const uint8_t k[16], const uint8_t rand[16], const uint8_t fmk[4], uint8_t out[16]);
+
+/* n 64-bit outputs of f0 (2.2.2.2) for the seed and the family key, the
+ * counter from 0 to n - 1, into out (8 n bytes) */
+void ss_aka3gpp2_f0(const uint8_t seed[16], const uint8_t fmk[4], uint8_t *out, size_t n);
 
 /* UMAC of a MAC of mac_len bytes (1 to 55) with UAK */
 void ss_aka3gpp2_umac(const uint8_t uak[16], const uint8_t *mac, size_t mac_len, uint8_t *umac);

@@ -9,8 +9,14 @@
  * STORE ESN_MEID_ME, the UIMID of EF.RUIMID for EF.USGIND bit 1; the AKA
  * of S.S0055: 3G ACCESS AKA (RES, CK, IK; AUTS; a wrong MAC-A '9862'),
  * CONFIRM_KEYS into EF.3GCIK, UMAC GENERATION with the UAK of f11, EAP AKA
- * with the WLAN root key and its own SQN, service 16 of EF.CSIM_ST; PIN1,
- * the state after a reset, the commands outside the CSIM.
+ * with the WLAN root key and its own SQN, service 16 of EF.CSIM_ST; OTASP
+ * and OTAPA of C.S0016: the key exchanges of A_KEY_P_REV 2 to 8 with COMMIT
+ * (the new A-key, SSD and root keys seen in CAVE and AKA), the SSD update
+ * and re-authentication with the process control bit 3, service keys, the
+ * secure mode (ESP_AES, FRESH), VALIDATE (SPC, SPASM), OTAPA REQUEST, the
+ * service programming lock and the NAM lock, configuration and download of
+ * the NAM and PRL blocks; PIN1, the state after a reset, the commands outside
+ * the CSIM.
  *
  * The commands and the answers come from gen_vectors.py; the card's random
  * values from the ss_utils_random() below, which gen_vectors.py knows.

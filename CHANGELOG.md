@@ -108,6 +108,19 @@ CC BY-SA 4.0.
   EF.3GCIK with UAK, UMAC GENERATION. EF `a018` grows to 128 bytes with the root keys,
   UAK and the RES length. Card test `csim/csim_aka` (description keys `csim_aka_k`,
   `csim_res_len`).
+- OTASP and OTAPA on the CSIM (C.S0016-D, C.S0023-D 4.5, C.S0065-C 9.4.2,
+  `uicc_csim_otasp.c`): GENERIC KEY GENERATION REQUEST (MS KEY REQUEST and KEY
+  GENERATION REQUEST for A_KEY_P_REV 2, 3, 4, 5, 7, 8; SERVICE KEY GENERATION
+  REQUEST), VALIDATE (Verify SPC, Change SPC, Validate SPASM), GENERIC CONFIGURATION
+  and DOWNLOAD REQUEST for the NAM blocks (C.S0023 annex F) and the SSPR blocks (PRL
+  and extended PRL with the CRC of 3.5.5.1), COMMIT, OTAPA REQUEST, SECURE MODE and
+  FRESH. UPDATE SSD and RUN CAVE take bit 3 of the process control (the SSD of the
+  session until COMMIT). The session follows EF.NAMLOCK, EF.SPCS and EF.OTAPASPC. New
+  in the crypto library: modular arithmetic for the key exchanges (`ss_bn.c`), f0 and
+  f3 with a family key, ESP_AES (`ss_esp.c`), with known-answer tests. EF `a018` grows
+  to 160 bytes (eHRPD, IMS, BCMCS root keys, the user password of A_KEY_P_REV 5 and
+  8); the test profile has EF.MDN and EF.OTA with the features. Test `csim` covers it
+  against an independent model; card test `csim/csim_otasp`.
 - The test algorithm of TS 34.108 §8.1.2 ("XOR-3G") as algorithm `02` of `a001`/`a012`:
   RES of a configurable length, CK, IK, AK, no SQN check, resynchronisation on AMF
   `FFFF`; the GSM context gives c2/c3 of it. A laboratory option bit in the key file

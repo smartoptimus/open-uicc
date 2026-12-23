@@ -23,5 +23,10 @@ bool ss_csim_active(const struct ss_lchan *lchan);
  * NULL (the commands of the file system apply) */
 const struct ss_command *ss_csim_command_match(const struct ss_apdu *apdu);
 
+/* UPDATE BINARY of EF.NAMLOCK of the CSIM by the ME: the bits it may
+ * change, the start of an OTASP session (C.S0065 5.2.21); 0 or a status
+ * word when done, -1 for any other EF */
+int ss_csim_namlock_update(struct ss_apdu *apdu);
+
 /* Forget the temporary state (card reset) */
 void ss_csim_free(struct ss_context *ctx);

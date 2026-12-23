@@ -17,12 +17,19 @@
  * - csim_aka: 3G ACCESS AKA with the root key of the description (S.S0055):
  *   SQN_MS from AUTS, RES, CK and IK of a fresh challenge, CONFIRM_KEYS and
  *   EF.3GCIK, UMAC GENERATION when the card has UAK; skipped without
- *   csim_aka_k.
+ *   csim_aka_k;
+ * - csim_otasp: the configuration of OTASP (C.S0016 via C.S0023 4.5): the
+ *   NAM blocks and the PRL dimensions as their formats have them, a PRL
+ *   segment, then an MS KEY REQUEST and a KEY GENERATION REQUEST of
+ *   A_KEY_P_REV 3 with the 1024-bit prime of C.S0016 5.3.1 (MS_RESULT below
+ *   P, one KEY GENERATION REQUEST per MS KEY REQUEST); without COMMIT the
+ *   card keeps nothing of it.
  */
 
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include "crypto/ss_bn.h"
 #include "milenage/ss_aka3gpp2.h"
 #include "milenage/ss_cave.h"
 #include "test.h"
@@ -273,4 +280,62 @@ void t_csim_aka(void)
 		CHECK(rsp_len == 1 && rsp[0] == 0x00);
 		note("no UAK");
 	}
+}
+
+/* The 1024-bit prime of C.S0016 5.3.1 */
+static const char p1024[] = "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74020BBEA63B139B22"
+			    "514A08798E3404DDEF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245E485B576625E7EC6"
+			    "F44C42E9A637ED6B0BFF5CB6F406B7EDEE386BFB5A899FA5AE9F24117C4B1FE649286651ECE65381"
+			    "FFFFFFFFFFFFFFFF";
+
+void t_csim_otasp(void)
+{
+	uint8_t p[128], y[32], bs[128], cmd[5 + 1 + 128 + 1] = { 0x80, 0x50, 0x00, 0x01, 129, 128 };
+	unsigned int seed = (unsigned int)time(NULL);
+	uint8_t block;
+	int i;
+
+	select_csim();
+	/* the NAM blocks: Block ID, Block Length, Result Code, Param Data */
+	for (block = 0; block < 4; block++) {
+		CHECK_SW(tx("8054 0000 01 %02X 00", block), 0x9000);
+		CHECK(rsp_len >= 3 && rsp[0] == block && rsp_len == 3u + rsp[1]);
+		if (rsp_len >= 3 && rsp[2] != 0x00)
+			note("NAM block %u: result code %02X", block, rsp[2]);
+		else if (block == 3)
+			CHECK(rsp[1] == 7);
+		else if (block == 1)
+			CHECK(rsp_len > 3 && rsp[1] == (4 + 4 * (rsp[3] >> 4) + 7) / 8);
+	}
+	/* SSPR: the PRL dimensions (9 octets), a first segment */
+	CHECK_SW(tx("8054 0001 04 00 0000 00 00"), 0x9000);
+	CHECK(rsp_len >= 3 && rsp[0] == 0x00 && rsp_len == 3u + rsp[2]);
+	if (rsp_len == 12 && rsp[1] == 0x00) {
+		size_t cur = (size_t)rsp[5] << 8 | rsp[6];
+
+		note("PRL of %u octets, identifier %u", (unsigned int)cur, (unsigned int)(rsp[7] << 8 | rsp[8]));
+		CHECK_SW(tx("8054 0001 04 01 0000 10 00"), 0x9000);
+		CHECK(rsp_len >= 7 && rsp[0] == 0x01 && rsp[1] == 0x00 && rsp[4] == 0 && rsp[5] == 0 &&
+		      rsp_len == 7u + rsp[6] && rsp[6] == (cur < 16 ? cur : 16) && (rsp[3] & 1) == (cur <= 16));
+	}
+	/* key exchange of A_KEY_P_REV 3, no COMMIT */
+	REQUIRE(hex2bin(p, sizeof(p), p1024) == 128);
+	CHECK_SW(tx("8050 0001 02 01 00 00"), 0x9000);
+	CHECK(rsp_len == 2 && rsp[0] == 0x06);
+	CHECK_SW(tx("8050 0000 17 %08X%08X%08X%08X%08X 03 0000 01", rand_r(&seed), rand_r(&seed), rand_r(&seed),
+		    rand_r(&seed), rand_r(&seed)),
+		 0x9000);
+	if (rsp_len != 1 || rsp[0] != 0x00) {
+		note("A_KEY_P_REV 3: result code %02X", rsp_len ? rsp[0] : 0xFF);
+		return;
+	}
+	for (i = 0; i < 32; i++)
+		y[i] = (uint8_t)rand_r(&seed);
+	REQUIRE(ss_bn_modexp(bs, (const uint8_t *)"\x02", 1, y, sizeof(y), p, sizeof(p)) == 0);
+	memcpy(cmd + 6, bs, 128);
+	CHECK_SW(tx_bin(cmd, sizeof(cmd)), 0x9000);
+	CHECK(rsp_len == 130 && rsp[0] == 0x00 && rsp[1] == 128 && memcmp(rsp + 2, p, 128) < 0 &&
+	      !ss_bn_is_zero(rsp + 2, 128));
+	CHECK_SW(tx_bin(cmd, sizeof(cmd)), 0x9000);
+	CHECK(rsp_len == 2 && rsp[0] == 0x06);
 }

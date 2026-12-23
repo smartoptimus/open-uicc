@@ -30,6 +30,7 @@
 #include "sfi.h"
 #include "sw.h"
 #include "uicc_btlv_file.h"
+#include "uicc_csim.h"
 #include "uicc_file_ops.h"
 #include "uicc_eap.h"
 #include "uicc_lchan.h"
@@ -264,7 +265,11 @@ int ss_uicc_file_ops_cmd_update_binary(struct ss_apdu *apdu)
 	}
 	if (offset + apdu->lc > file_len)
 		return SS_SW_ERR_LENGTH;
-	if (ss_storage_write_file(&apdu->lchan->fs_path, apdu->cmd, offset, apdu->lc) < 0)
+	/* EF.NAMLOCK of the CSIM: the card keeps two of its bits */
+	sw = ss_csim_namlock_update(apdu);
+	if (sw > 0)
+		return sw;
+	if (sw < 0 && ss_storage_write_file(&apdu->lchan->fs_path, apdu->cmd, offset, apdu->lc) < 0)
 		return SS_SW_ERR_NO_SPACE;
 	record_file_change(apdu);
 	return 0;

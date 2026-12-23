@@ -21,4 +21,7 @@ S.S0053 CAVE vectors 1, 2, 3: ok
 S.S0055 f1, f1*, f2, f3, f4, f5, f5*, f11: ok
 S.S0078 UMAC_Generation: ok
 USIM check with the 3GPP2 functions (RES of 12 bytes, resynchronisation): ok
+S.S0055 f0, f3 with a family key: ok
+S.S0055 ESP_AES (exhibit 4-1): ok
+modular arithmetic of the OTASP key exchanges: ok
 constant time comparison: ok

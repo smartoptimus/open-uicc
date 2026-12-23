@@ -49,6 +49,7 @@
 #include "fs_utils.h"
 #include "sw.h"
 #include "uicc_csim.h"
+#include "uicc_csim_i.h"
 #include "uicc_lchan.h"
 #include "uicc_pin.h"
 #include "utils.h"
@@ -56,58 +57,12 @@
 /* RID of 3GPP2 and the application code of the CSIM (TS 101 220 annex E) */
 static const uint8_t aid_csim[7] = { 0xA0, 0x00, 0x00, 0x03, 0x43, 0x10, 0x02 };
 
-/* EFs of the ADF (C.S0065 5.2) */
-#define EF_IMSI_M 0x6F22
-#define EF_IMSI_T 0x6F23
-#define EF_RUIMID 0x6F31
-#define EF_ESN_MEID_ME 0x6F38
-#define EF_USGIND 0x6F42
-#define EF_3GCIK 0x6F6B
-#define EF_CSIM_ST 0x6F32
-#define SERVICE_AKA 16
-
-/* 3F00/A018: A-key, SSD_A, SSD_B, the AKA root key, the WLAN root key,
- * UAK, the RES length, flags */
-#define KEYS_FID 0xA018
-#define KEYS_A_KEY 0
-#define KEYS_SSD_A 8
-#define KEYS_SSD_B 16
-#define KEYS_K 24
-#define KEYS_K_WLAN 40
-#define KEYS_UAK 56
-#define KEYS_RES_LEN 72
-#define KEYS_FLAGS 73
-#define KEYS_LEN 74
-#define FLAG_K 0x01
-#define FLAG_K_WLAN 0x02
-#define FLAG_UAK 0x04
-#define FLAG_UAK_SUPPORTED 0x08
-
-/* 3F00/A019: SEQ_MS of the 32 IND and the delta (8 bytes each) for the AKA
- * root key, then for the WLAN root key */
-#define SEQ_FID 0xA019
-#define SEQ_BLOCK ((32 + 1) * 8)
-
 /* Process_Control (C.S0023 4.4.1, 4.4.4) */
 #define PC_COMMIT 0x04
 #define PC_SAVE 0x10
 
 /* GENERATE KEY/VPM: no VPM */
 #define VPM_NONE 0xFF
-
-struct ss_csim {
-	/* BASE STATION CHALLENGE, UPDATE SSD, CONFIRM SSD */
-	enum { SEQ_NONE, SEQ_CHALLENGE, SEQ_UPDATED } seq;
-	uint8_t randbs[4];
-	uint8_t ssd_a_new[8], ssd_b_new[8];
-	uint32_t authbs;
-	/* RUN CAVE with "save registers" */
-	struct ss_cave_saved saved;
-	uint8_t saved_esn[4];
-	/* 3G ACCESS AKA until CONFIRM_KEYS */
-	bool pending;
-	uint8_t ck[16], ik[16], uak[16];
-};
 
 /* ------------------------------------------------------------------------
  * The application and its files
@@ -133,7 +88,7 @@ bool ss_csim_active(const struct ss_lchan *lchan)
 
 /* Content of an EF of the ADF (or the MF with mf), up to len bytes; the
  * number of bytes or -1 */
-static int ef_read(const struct ss_lchan *lchan, bool mf, uint16_t fid, uint8_t *out, size_t len)
+int ss_csim_ef_read(const struct ss_lchan *lchan, bool mf, uint16_t fid, uint8_t *out, size_t len)
 {
 	struct ss_list path;
 	struct ss_buf *data = NULL;
@@ -162,7 +117,7 @@ static int ef_read(const struct ss_lchan *lchan, bool mf, uint16_t fid, uint8_t 
 	return rc;
 }
 
-static int ef_write(const struct ss_lchan *lchan, bool mf, uint16_t fid, size_t off, const uint8_t *data, size_t len)
+int ss_csim_ef_write(const struct ss_lchan *lchan, bool mf, uint16_t fid, size_t off, const uint8_t *data, size_t len)
 {
 	struct ss_list path;
 	int rc = -1;
@@ -177,23 +132,93 @@ static int ef_write(const struct ss_lchan *lchan, bool mf, uint16_t fid, size_t 
 	return rc;
 }
 
-/* A-key, SSD_A and SSD_B */
-static int keys_read(const struct ss_lchan *lchan, uint8_t keys[KEYS_LEN])
+int ss_csim_ef_size(const struct ss_lchan *lchan, uint16_t fid)
 {
-	return ef_read(lchan, true, KEYS_FID, keys, KEYS_LEN) == KEYS_LEN ? 0 : -1;
+	struct ss_list path;
+	int rc = -1;
+
+	if (ss_fs_utils_path_select(&path, &lchan->adf_path) < 0)
+		return -1;
+	if (ss_fs_select(&path, fid) == 0)
+		rc = (int)ss_storage_get_file_len(&path);
+	ss_path_reset(&path);
+	return rc;
+}
+
+/* The linear fixed EF fid of the ADF selected in path; its record length
+ * and number of records */
+static int select_records(const struct ss_lchan *lchan, struct ss_list *path, uint16_t fid, uint16_t *rec_len,
+			  uint8_t *n)
+{
+	const struct ss_file *file;
+
+	if (ss_fs_utils_path_select(path, &lchan->adf_path) < 0)
+		return -1;
+	if (ss_fs_select(path, fid) < 0 || !(file = ss_get_file_from_path(path)) || !file->fcp_file_descr ||
+	    file->fcp_file_descr->structure != SS_FCP_LINEAR_FIXED) {
+		ss_path_reset(path);
+		return -1;
+	}
+	*rec_len = file->fcp_file_descr->record_len;
+	*n = file->fcp_file_descr->number_of_records;
+	return 0;
+}
+
+int ss_csim_record_read(const struct ss_lchan *lchan, uint16_t fid, uint8_t rec, uint8_t *out, size_t len, uint8_t *n)
+{
+	struct ss_list path;
+	struct ss_buf *data = NULL;
+	uint16_t rec_len;
+	uint8_t count;
+	int rc = -1;
+
+	if (select_records(lchan, &path, fid, &rec_len, &count) < 0)
+		return -1;
+	if (n)
+		*n = count;
+	if (rec >= 1 && rec <= count && rec_len <= len)
+		data = ss_fs_read_file_record(&path, rec);
+	if (data && data->len == rec_len) {
+		memcpy(out, data->data, rec_len);
+		rc = rec_len;
+	}
+	ss_buf_free(data);
+	ss_path_reset(&path);
+	return rc;
+}
+
+int ss_csim_record_write(const struct ss_lchan *lchan, uint16_t fid, uint8_t rec, const uint8_t *data, size_t len)
+{
+	struct ss_list path;
+	uint16_t rec_len;
+	uint8_t count;
+	int rc = -1;
+
+	if (select_records(lchan, &path, fid, &rec_len, &count) < 0)
+		return -1;
+	if (rec >= 1 && rec <= count && len == rec_len)
+		rc = ss_fs_write_file_record(&path, rec, data, len) < 0 ? -1 : 0;
+	ss_path_reset(&path);
+	return rc;
+}
+
+/* The secrets of 3F00/A018 */
+int ss_csim_keys_read(const struct ss_lchan *lchan, uint8_t keys[KEYS_LEN])
+{
+	return ss_csim_ef_read(lchan, true, KEYS_FID, keys, KEYS_LEN) == KEYS_LEN ? 0 : -1;
 }
 
 /* The ESN of the algorithms (most significant byte first): the ESN_ME of
  * the command (lowest-order byte first) or the UIMID (EF.USGIND bit 1) */
-static int esn_of(const struct ss_lchan *lchan, const uint8_t *esn_me, uint8_t esn[4])
+int ss_csim_esn(const struct ss_lchan *lchan, const uint8_t *esn_me, uint8_t esn[4])
 {
 	uint8_t usg = 0, uimid[8];
 	int i;
 
-	if (ef_read(lchan, false, EF_USGIND, &usg, 1) != 1)
+	if (ss_csim_ef_read(lchan, false, EF_USGIND, &usg, 1) != 1)
 		usg = 0;
 	if (usg & 0x01) {
-		if (ef_read(lchan, false, EF_RUIMID, uimid, sizeof(uimid)) < 5 || uimid[0] < 4)
+		if (ss_csim_ef_read(lchan, false, EF_RUIMID, uimid, sizeof(uimid)) < 5 || uimid[0] < 4)
 			return -1;
 		for (i = 0; i < 4; i++)
 			esn[i] = uimid[4 - i];
@@ -206,12 +231,12 @@ static int esn_of(const struct ss_lchan *lchan, const uint8_t *esn_me, uint8_t e
 
 /* IMSI_S1 (24 bits) and IMSI_S2 (10 bits) of IMSI_M if programmed, else
  * of IMSI_T (C.S0065 5.2.2, coded lowest-order byte first) */
-static int imsi_s(const struct ss_lchan *lchan, uint32_t *s1, uint16_t *s2)
+int ss_csim_imsi_s(const struct ss_lchan *lchan, uint32_t *s1, uint16_t *s2)
 {
 	uint8_t imsi[10];
 
-	if (ef_read(lchan, false, EF_IMSI_M, imsi, sizeof(imsi)) != 10 || !(imsi[7] & 0x80)) {
-		if (ef_read(lchan, false, EF_IMSI_T, imsi, sizeof(imsi)) != 10)
+	if (ss_csim_ef_read(lchan, false, EF_IMSI_M, imsi, sizeof(imsi)) != 10 || !(imsi[7] & 0x80)) {
+		if (ss_csim_ef_read(lchan, false, EF_IMSI_T, imsi, sizeof(imsi)) != 10)
 			return -1;
 	}
 	*s2 = (uint16_t)((imsi[2] & 0x03) << 8 | imsi[1]);
@@ -241,6 +266,7 @@ void ss_csim_free(struct ss_context *ctx)
 {
 	if (!ctx || !ctx->csim)
 		return;
+	ss_csim_otasp_free(ctx->csim);
 	ss_memzero(ctx->csim, sizeof(*ctx->csim));
 	SS_FREE(ctx->csim);
 	ctx->csim = NULL;
@@ -248,7 +274,7 @@ void ss_csim_free(struct ss_context *ctx)
 
 /* The conditions of every CSIM command: the CSIM selected, the current
  * file in it, PIN1; the state */
-static struct ss_csim *start(struct ss_apdu *apdu)
+struct ss_csim *ss_csim_start(struct ss_apdu *apdu)
 {
 	struct ss_csim *c;
 
@@ -287,7 +313,7 @@ static bool check(struct ss_apdu *apdu, uint8_t p1, uint8_t p2, size_t lc)
  * again */
 static int cmd_bs_challenge(struct ss_apdu *apdu)
 {
-	struct ss_csim *c = start(apdu);
+	struct ss_csim *c = ss_csim_start(apdu);
 	uint8_t r[4];
 	int i;
 
@@ -308,46 +334,53 @@ static int cmd_bs_challenge(struct ss_apdu *apdu)
 }
 
 /* UPDATE SSD (C.S0023 4.4.1): SSD_NEW from RANDSSD and the A-key, the
- * expected AUTHBS */
+ * expected AUTHBS. With the process control bit 3 (an SSD update of OTASP
+ * or OTAPA, C.S0023 4.3.2.4) the A-key is that of the key exchange if
+ * there is one, and the new SSD waits for COMMIT; outside a session '9834'. */
 static int update_ssd(struct ss_apdu *apdu, struct ss_csim *c)
 {
 	uint8_t keys[KEYS_LEN], esn[4], data[3];
+	const uint8_t *a_key;
 	uint32_t s1;
 	uint16_t s2;
+	bool commit;
 	int rc = 0;
 
 	if (apdu->lc != 15) {
 		c->seq = SEQ_NONE;
 		return SS_SW_ERR_LENGTH;
 	}
-	/* after BASE STATION CHALLENGE only; the trigger of the COMMIT of
-	 * OTASP needs a key generation */
-	if (c->seq != SEQ_CHALLENGE || (apdu->cmd[7] & PC_COMMIT)) {
+	commit = (apdu->cmd[7] & PC_COMMIT) != 0;
+	/* after BASE STATION CHALLENGE only */
+	if (c->seq != SEQ_CHALLENGE || (commit && !ss_csim_otasp_session(c))) {
 		c->seq = SEQ_NONE;
 		return SS_SW_ERR_OUT_OF_SEQUENCE;
 	}
-	if (keys_read(apdu->lchan, keys) < 0 || esn_of(apdu->lchan, apdu->cmd + 8, esn) < 0 ||
-	    imsi_s(apdu->lchan, &s1, &s2) < 0) {
+	if (ss_csim_keys_read(apdu->lchan, keys) < 0 || ss_csim_esn(apdu->lchan, apdu->cmd + 8, esn) < 0 ||
+	    ss_csim_imsi_s(apdu->lchan, &s1, &s2) < 0) {
 		c->seq = SEQ_NONE;
 		rc = SS_SW_ERR_CONDITIONS;
 		goto out;
 	}
-	ss_cave_ssd_generation(keys + KEYS_A_KEY, apdu->cmd, esn, c->ssd_a_new, c->ssd_b_new);
+	a_key = commit && ss_csim_otasp_a_key(c) ? ss_csim_otasp_a_key(c) : keys + KEYS_A_KEY;
+	ss_cave_ssd_generation(a_key, apdu->cmd, esn, c->ssd_a_new, c->ssd_b_new);
 	/* AUTHBS: RANDBS, IMSI_S1, SSD_A_NEW (C.S0005 2.3.12.1.5) */
 	put24(data, s1);
 	c->authbs = ss_cave_auth_signature(c->randbs, esn, data, c->ssd_a_new, NULL);
+	c->ssd_commit = commit;
 	c->seq = SEQ_UPDATED;
 out:
 	ss_memzero(keys, sizeof(keys));
 	return rc;
 }
 
-/* CONFIRM SSD (C.S0065 9.4.1.1): the network's AUTHBS; SSD = SSD_NEW */
+/* CONFIRM SSD (C.S0065 9.4.1.1): the network's AUTHBS; SSD = SSD_NEW, now or
+ * at COMMIT */
 static int confirm_ssd(struct ss_apdu *apdu, struct ss_csim *c)
 {
 	uint32_t authbs;
 	uint8_t ssd[16];
-	int rc;
+	int rc = 0;
 
 	if (apdu->lc != 3) {
 		c->seq = SEQ_NONE;
@@ -365,7 +398,10 @@ static int confirm_ssd(struct ss_apdu *apdu, struct ss_csim *c)
 	}
 	memcpy(ssd, c->ssd_a_new, 8);
 	memcpy(ssd + 8, c->ssd_b_new, 8);
-	rc = ef_write(apdu->lchan, true, KEYS_FID, KEYS_SSD_A, ssd, sizeof(ssd)) < 0 ? SS_SW_ERR_MEMORY : 0;
+	if (c->ssd_commit)
+		ss_csim_otasp_set_ssd(c, ssd);
+	else if (ss_csim_ef_write(apdu->lchan, true, KEYS_FID, KEYS_SSD_A, ssd, sizeof(ssd)) < 0)
+		rc = SS_SW_ERR_MEMORY;
 	ss_memzero(ssd, sizeof(ssd));
 out:
 	ss_memzero(c->ssd_a_new, 8);
@@ -376,7 +412,7 @@ out:
 /* MANAGE SSD: P2 '00' UPDATE SSD, '01' CONFIRM SSD */
 static int cmd_manage_ssd(struct ss_apdu *apdu)
 {
-	struct ss_csim *c = start(apdu);
+	struct ss_csim *c = ss_csim_start(apdu);
 
 	if (!c)
 		return 0;
@@ -385,10 +421,12 @@ static int cmd_manage_ssd(struct ss_apdu *apdu)
 	return apdu->hdr.p2 == 0x00 ? update_ssd(apdu, c) : confirm_ssd(apdu, c);
 }
 
-/* AUTHENTICATE, RUN CAVE (C.S0023 4.4.4): AUTHR or AUTHU */
+/* AUTHENTICATE, RUN CAVE (C.S0023 4.4.4): AUTHR or AUTHU; with the process
+ * control bit 3 (the re-authentication of OTASP, C.S0023 4.3.2.5) with the
+ * SSD waiting for COMMIT if there is one */
 static int run_cave(struct ss_apdu *apdu, struct ss_csim *c)
 {
-	const uint8_t *d = apdu->cmd;
+	const uint8_t *d = apdu->cmd, *ssd;
 	uint8_t keys[KEYS_LEN], esn[4], rand_c[4], data[3];
 	uint32_t s1, digits, mask, sig;
 	uint16_t s2;
@@ -399,11 +437,12 @@ static int run_cave(struct ss_apdu *apdu, struct ss_csim *c)
 	/* RANDTYPE: RAND or RANDU; DigLength at most 24 bits */
 	if (d[0] > 1 || d[5] > 24)
 		return SS_SW_ERR_DATA;
-	if (keys_read(apdu->lchan, keys) < 0 || esn_of(apdu->lchan, d + 10, esn) < 0 ||
-	    imsi_s(apdu->lchan, &s1, &s2) < 0) {
+	if (ss_csim_keys_read(apdu->lchan, keys) < 0 || ss_csim_esn(apdu->lchan, d + 10, esn) < 0 ||
+	    ss_csim_imsi_s(apdu->lchan, &s1, &s2) < 0) {
 		rc = SS_SW_ERR_CONDITIONS;
 		goto out;
 	}
+	ssd = (d[9] & PC_COMMIT) && ss_csim_otasp_ssd(c) ? ss_csim_otasp_ssd(c) : keys + KEYS_SSD_A;
 	if (d[0] == 0) {
 		/* RAND (C.S0004 2.1.1.1.2.1) */
 		memcpy(rand_c, d + 1, 4);
@@ -418,9 +457,11 @@ static int run_cave(struct ss_apdu *apdu, struct ss_csim *c)
 	digits = (uint32_t)d[6] << 16 | (uint32_t)d[7] << 8 | d[8];
 	mask = d[5] ? (uint32_t)((1ul << d[5]) - 1) : 0;
 	put24(data, (s1 & ~mask) | (digits & mask));
-	sig = ss_cave_auth_signature(rand_c, esn, data, keys + KEYS_SSD_A, (d[9] & PC_SAVE) ? &c->saved : NULL);
-	if (d[9] & PC_SAVE)
+	sig = ss_cave_auth_signature(rand_c, esn, data, ssd, (d[9] & PC_SAVE) ? &c->saved : NULL);
+	if (d[9] & PC_SAVE) {
 		memcpy(c->saved_esn, esn, 4);
+		memcpy(c->saved_ssd_b, ssd + 8, 8);
+	}
 	put24(apdu->rsp, sig);
 	apdu->rsp_len = 3;
 out:
@@ -434,7 +475,7 @@ static int seq_load(const struct ss_lchan *lchan, bool wlan, struct ss_milenage_
 	uint8_t raw[SEQ_BLOCK * 2];
 	unsigned int i, j;
 
-	if (ef_read(lchan, true, SEQ_FID, raw, sizeof(raw)) != (int)sizeof(raw))
+	if (ss_csim_ef_read(lchan, true, SEQ_FID, raw, sizeof(raw)) != (int)sizeof(raw))
 		return -1;
 	memset(seq, 0, sizeof(*seq));
 	for (i = 0; i <= 32; i++) {
@@ -465,14 +506,21 @@ static int seq_store(const struct ss_lchan *lchan, bool wlan, const struct ss_mi
 		raw[j] = (uint8_t)v;
 		v >>= 8;
 	}
-	return ef_write(lchan, true, SEQ_FID, (wlan ? SEQ_BLOCK : 0) + 8 * (size_t)seq->dirty_ind, raw, 8);
+	return ss_csim_ef_write(lchan, true, SEQ_FID, (wlan ? SEQ_BLOCK : 0) + 8 * (size_t)seq->dirty_ind, raw, 8);
+}
+
+int ss_csim_seq_reset(const struct ss_lchan *lchan, bool wlan)
+{
+	uint8_t zero[32 * 8] = { 0 };
+
+	return ss_csim_ef_write(lchan, true, SEQ_FID, wlan ? SEQ_BLOCK : 0, zero, sizeof(zero));
 }
 
 /* Whether a service is available in EF.CSIM_ST */
 static bool service(const struct ss_lchan *lchan, unsigned int n)
 {
 	uint8_t st[16];
-	int len = ef_read(lchan, false, EF_CSIM_ST, st, sizeof(st));
+	int len = ss_csim_ef_read(lchan, false, EF_CSIM_ST, st, sizeof(st));
 
 	return len > 0 && (n - 1) / 8 < (unsigned int)len && ((st[(n - 1) / 8] >> ((n - 1) % 8)) & 1);
 }
@@ -495,7 +543,7 @@ static int aka(struct ss_apdu *apdu, struct ss_csim *c, bool wlan)
 		return SS_SW_ERR_DATA;
 	if (!service(apdu->lchan, SERVICE_AKA))
 		return SS_SW_ERR_CONDITIONS;
-	if (keys_read(apdu->lchan, keys) < 0 || !(keys[KEYS_FLAGS] & (wlan ? FLAG_K_WLAN : FLAG_K)) ||
+	if (ss_csim_keys_read(apdu->lchan, keys) < 0 || !(keys[KEYS_FLAGS] & (wlan ? FLAG_K_WLAN : FLAG_K)) ||
 	    seq_load(apdu->lchan, wlan, &seq) < 0) {
 		rc = SS_SW_ERR_CONDITIONS;
 		goto out;
@@ -542,7 +590,7 @@ out:
 /* CONFIRM_KEYS (C.S0023 4.12.2): CK and IK into EF.3GCIK, UAK kept */
 static int cmd_confirm_keys(struct ss_apdu *apdu)
 {
-	struct ss_csim *c = start(apdu);
+	struct ss_csim *c = ss_csim_start(apdu);
 	uint8_t cik[32], keys[KEYS_LEN] = { 0 }, flags;
 	int rc = 0;
 
@@ -552,14 +600,14 @@ static int cmd_confirm_keys(struct ss_apdu *apdu)
 		return SS_SW_ERR_OUT_OF_SEQUENCE;
 	memcpy(cik, c->ck, 16);
 	memcpy(cik + 16, c->ik, 16);
-	if (ef_write(apdu->lchan, false, EF_3GCIK, 0, cik, sizeof(cik)) < 0) {
+	if (ss_csim_ef_write(apdu->lchan, false, EF_3GCIK, 0, cik, sizeof(cik)) < 0) {
 		rc = SS_SW_ERR_MEMORY;
 		goto out;
 	}
-	if (keys_read(apdu->lchan, keys) == 0 && (keys[KEYS_FLAGS] & FLAG_UAK_SUPPORTED)) {
+	if (ss_csim_keys_read(apdu->lchan, keys) == 0 && (keys[KEYS_FLAGS] & FLAG_UAK_SUPPORTED)) {
 		flags = keys[KEYS_FLAGS] | FLAG_UAK;
-		if (ef_write(apdu->lchan, true, KEYS_FID, KEYS_UAK, c->uak, 16) < 0 ||
-		    ef_write(apdu->lchan, true, KEYS_FID, KEYS_FLAGS, &flags, 1) < 0)
+		if (ss_csim_ef_write(apdu->lchan, true, KEYS_FID, KEYS_UAK, c->uak, 16) < 0 ||
+		    ss_csim_ef_write(apdu->lchan, true, KEYS_FID, KEYS_FLAGS, &flags, 1) < 0)
 			rc = SS_SW_ERR_MEMORY;
 	}
 out:
@@ -575,14 +623,14 @@ out:
 /* UMAC GENERATION (C.S0023 4.12.1): the success tag and the UMAC of MAC-I */
 static int cmd_umac(struct ss_apdu *apdu)
 {
-	struct ss_csim *c = start(apdu);
+	struct ss_csim *c = ss_csim_start(apdu);
 	uint8_t keys[KEYS_LEN];
 
 	if (!c || !check(apdu, 0x00, 0x00, 4))
 		return 0;
 	apdu->rsp[0] = 0x00;
 	apdu->rsp_len = 1;
-	if (keys_read(apdu->lchan, keys) == 0 && (keys[KEYS_FLAGS] & FLAG_UAK_SUPPORTED) &&
+	if (ss_csim_keys_read(apdu->lchan, keys) == 0 && (keys[KEYS_FLAGS] & FLAG_UAK_SUPPORTED) &&
 	    (keys[KEYS_FLAGS] & FLAG_UAK)) {
 		ss_aka3gpp2_umac(keys + KEYS_UAK, apdu->cmd, 4, apdu->rsp + 1);
 		apdu->rsp[0] = 0x01;
@@ -596,7 +644,7 @@ static int cmd_umac(struct ss_apdu *apdu)
  * AKA */
 static int cmd_authenticate(struct ss_apdu *apdu)
 {
-	struct ss_csim *c = start(apdu);
+	struct ss_csim *c = ss_csim_start(apdu);
 
 	if (!c)
 		return 0;
@@ -617,10 +665,9 @@ static int cmd_authenticate(struct ss_apdu *apdu)
 /* GENERATE KEY/VPM (C.S0023 4.4.5): the CMEA key and VPM octets XX..YY */
 static int cmd_generate_key(struct ss_apdu *apdu)
 {
-	struct ss_csim *c = start(apdu);
-	uint8_t keys[KEYS_LEN], cmea[8], vpm[SS_CAVE_VPM_LEN];
+	struct ss_csim *c = ss_csim_start(apdu);
+	uint8_t cmea[8], vpm[SS_CAVE_VPM_LEN];
 	uint8_t first, last;
-	int rc = 0;
 
 	if (!c || !check(apdu, 0x00, 0x00, 2))
 		return 0;
@@ -630,29 +677,24 @@ static int cmd_generate_key(struct ss_apdu *apdu)
 		return SS_SW_ERR_DATA;
 	if (!c->saved.valid)
 		return SS_SW_ERR_OUT_OF_SEQUENCE;
-	if (keys_read(apdu->lchan, keys) < 0) {
-		rc = SS_SW_ERR_CONDITIONS;
-		goto out;
-	}
-	ss_cave_key_vpm(&c->saved, keys + KEYS_SSD_B, c->saved_esn, cmea, vpm);
+	/* SSD_B of the SSD of the RUN CAVE */
+	ss_cave_key_vpm(&c->saved, c->saved_ssd_b, c->saved_esn, cmea, vpm);
 	memcpy(apdu->rsp, cmea, 8);
 	apdu->rsp_len = 8;
 	if (first != VPM_NONE) {
 		memcpy(apdu->rsp + 8, vpm + first, (size_t)(last - first + 1));
 		apdu->rsp_len += (size_t)(last - first + 1);
 	}
-out:
-	ss_memzero(keys, sizeof(keys));
 	ss_memzero(cmea, sizeof(cmea));
 	ss_memzero(vpm, sizeof(vpm));
-	return rc;
+	return 0;
 }
 
 /* STORE ESN_MEID_ME (C.S0023 4.6.1): EF.ESN_MEID_ME; the change flag and
  * the usage indicator */
 static int cmd_store_esn(struct ss_apdu *apdu)
 {
-	struct ss_csim *c = start(apdu);
+	struct ss_csim *c = ss_csim_start(apdu);
 	uint8_t old[8], new_[8] = { 0 }, usg = 0;
 	size_t n;
 
@@ -668,11 +710,12 @@ static int cmd_store_esn(struct ss_apdu *apdu)
 		return SS_SW_ERR_DATA;
 	new_[0] = (uint8_t)n;
 	memcpy(new_ + 1, apdu->cmd + 1, n);
-	if (ef_read(apdu->lchan, false, EF_ESN_MEID_ME, old, sizeof(old)) != 8)
+	if (ss_csim_ef_read(apdu->lchan, false, EF_ESN_MEID_ME, old, sizeof(old)) != 8)
 		memset(old, 0, sizeof(old));
-	if (ef_read(apdu->lchan, false, EF_USGIND, &usg, 1) != 1)
+	if (ss_csim_ef_read(apdu->lchan, false, EF_USGIND, &usg, 1) != 1)
 		usg = 0;
-	if (memcmp(old, new_, sizeof(new_)) && ef_write(apdu->lchan, false, EF_ESN_MEID_ME, 0, new_, sizeof(new_)) < 0)
+	if (memcmp(old, new_, sizeof(new_)) &&
+	    ss_csim_ef_write(apdu->lchan, false, EF_ESN_MEID_ME, 0, new_, sizeof(new_)) < 0)
 		return SS_SW_ERR_MEMORY;
 	apdu->rsp[0] = (uint8_t)((memcmp(old, new_, sizeof(new_)) ? 0x01 : 0x00) | ((usg & 0x01) << 4) |
 				 (apdu->hdr.p1 ? (uint8_t)((usg & 0x02) << 4) : 0));
@@ -700,6 +743,22 @@ static const struct ss_command commands[] = {
 	  .case_ = SS_COMMAND_CASE_4 },
 	{ .name = "CONFIRM_KEYS", .cla = 0x80, .cla_mask = 0xF0, .ins = 0x5C, .handler = cmd_confirm_keys,
 	  .case_ = SS_COMMAND_CASE_1 },
+	{ .name = "GENERIC KEY GENERATION REQUEST", .cla = 0x80, .cla_mask = 0xF0, .ins = 0x50,
+	  .handler = ss_csim_cmd_key_generation, .case_ = SS_COMMAND_CASE_4 },
+	{ .name = "COMMIT", .cla = 0x80, .cla_mask = 0xF0, .ins = 0xCC, .handler = ss_csim_cmd_commit,
+	  .case_ = SS_COMMAND_CASE_2 },
+	{ .name = "VALIDATE", .cla = 0x80, .cla_mask = 0xF0, .ins = 0xCE, .handler = ss_csim_cmd_validate,
+	  .case_ = SS_COMMAND_CASE_4 },
+	{ .name = "GENERIC CONFIGURATION REQUEST", .cla = 0x80, .cla_mask = 0xF0, .ins = 0x54,
+	  .handler = ss_csim_cmd_configuration, .case_ = SS_COMMAND_CASE_4 },
+	{ .name = "GENERIC DOWNLOAD REQUEST", .cla = 0x80, .cla_mask = 0xF0, .ins = 0x56,
+	  .handler = ss_csim_cmd_download, .case_ = SS_COMMAND_CASE_4 },
+	{ .name = "OTAPA REQUEST", .cla = 0x80, .cla_mask = 0xF0, .ins = 0xEE, .handler = ss_csim_cmd_otapa,
+	  .case_ = SS_COMMAND_CASE_4 },
+	{ .name = "SECURE MODE", .cla = 0x80, .cla_mask = 0xF0, .ins = 0x4A, .handler = ss_csim_cmd_secure_mode,
+	  .case_ = SS_COMMAND_CASE_4, .case_of = ss_csim_secure_mode_case },
+	{ .name = "FRESH", .cla = 0x80, .cla_mask = 0xF0, .ins = 0x4C, .handler = ss_csim_cmd_fresh,
+	  .case_ = SS_COMMAND_CASE_3, .case_of = ss_csim_fresh_case },
 };
 /* clang-format on */
 
