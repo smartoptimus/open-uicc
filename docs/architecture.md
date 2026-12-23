@@ -248,6 +248,7 @@ Tests never build when the repo is consumed via `add_subdirectory` (project-name
 | `scripts/*.apdu` | APDU scripts run by `uicc-test`, one ctest each (`script_<name>`): SELECT/STATUS, read and record limits, access conditions, GET RESPONSE on T=0, the application entry point with extended lengths, modem start-up, PIN state, CREATE FILE templates, SMS-PP and OTA headers, REFRESH flows, SUSPEND |
 | `core` | APDU parser cases, BER-TLV depth and random input, FCP helpers |
 | `base` | Lists, hex and integer helpers, status words, BER-TLV, TLV8 |
+| `se_access` | Access rules referenced by SE ID: EFs of ADF.USIM and the MF with different EF.ARR records for SE00 and SE01, the rule following ENABLE/DISABLE PIN while the file stays selected, an active application or none, an EF without a rule for SE00 |
 | `fs_unit` | Access rule evaluation, loading rules from EF.ARR, a path not rooted at the MF, CREATE FILE cleanup, the REFRESH file list |
 | `storage_rw`, `storage_faults` | Storage layer in both encodings; the storage root and write failures through the weak port functions |
 | `storage_tx` | Transactions: abort and commit of writes, lengths and new files, what is refused while one is open, a full journal; a power loss at every change of an operation (a transaction over two files, one write, a cyclic record, lengths and a new file) gives the state before or after it, also with a second power loss at every point of the recovery |

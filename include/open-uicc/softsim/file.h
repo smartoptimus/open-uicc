@@ -44,6 +44,11 @@ struct ss_file {
 	 *  loaded, every access is refused. Set only by ss_access_populate(),
 	 *  which checks the rule first. */
 	struct ss_buf *access;
+
+	/*! the security environment (SE ID, TS 102 221 9.3) the rule was
+	 *  taken for when the FCP references EF.ARR records by SE ID; 0xFF:
+	 *  a rule that does not depend on it */
+	uint8_t access_se;
 };
 
 /*! The file at the tip of a path, NULL for an empty path. */

@@ -53,6 +53,11 @@ CC BY-SA 4.0.
   file system, READ/UPDATE BINARY and RECORD, SEARCH RECORD, INCREASE, RETRIEVE DATA
   and SET DATA of BER-TLV EFs, STATUS, ACTIVATE/DEACTIVATE, and CREATE/DELETE/RESIZE
   FILE for an AdminFileView.
+- Access rules referenced by SE ID (TS 102 221 table 9.0c): the EF.ARR record of the
+  channel's security environment, SE01 with the application PIN enabled (the global
+  PIN of the active application, or every application PIN without one) or the
+  Universal PIN enabled and not used, SE00 else (tables 9.0d, 9.1); taken again when
+  the SE changes while the file is selected. For the terminal and for file views.
 - POLL INTERVAL NEGOTIATION is answered with the Call control/Poll Interval
   Negotiation result: "Modified" with the shorter interval the applications ask for,
   else "Accepted" (TS 102 223 §7.5.22, TS 102 241 §6.2).

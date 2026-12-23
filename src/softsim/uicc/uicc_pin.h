@@ -37,5 +37,12 @@ bool ss_uicc_pin_verified(enum pin pin_no, const struct ss_lchan *lchan);
  *  means enabled. \returns 0, -EINVAL. */
 int ss_uicc_pin_update_pst_do(struct ss_buf *pin_stat_templ);
 
+/*! The security environment of a channel (TS 102 221 9.3.1, table 9.0d and
+ *  9.1): SE01 when the application PIN is enabled (the global PIN of the
+ *  active application, or, without one, every application PIN on the card),
+ *  or when it is disabled and the Universal PIN is enabled but not used for
+ *  it (this card has no replacement by the Universal PIN); SE00 else. */
+uint8_t ss_uicc_pin_se(const struct ss_lchan *lchan);
+
 /*! A PIN status template with PIN1, PIN2 and ADM1, PS_DO set. */
 struct ss_buf *ss_uicc_pin_gen_pst_do(void);

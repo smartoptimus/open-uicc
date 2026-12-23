@@ -1,0 +1,27 @@
+== MF, no active application, PIN 1 disabled: SE00
+SELECT 2FFA: 9000 
+READ BINARY (ALWAYS): 9000 ffffffff
+== ADF.USIM, PIN 1 disabled: SE00
+SELECT USIM: 9000 
+SELECT 6FFA: 9000 
+READ BINARY (ALWAYS): 9000 ffffffff
+== PIN 1 enabled: SE01, the same file stays selected
+ENABLE PIN 1: 9000 
+READ BINARY (PIN 1): 6982 
+VERIFY PIN 1: 9000 
+READ BINARY: 9000 ffffffff
+== an EF with a rule for SE01 only
+SELECT 6FFB: 9000 
+READ BINARY (PIN 1 verified): 9000 ffffffff
+== MF with PIN 1 enabled: SE01 (READ ADM)
+SELECT MF: 9000 
+SELECT 2FFA: 9000 
+READ BINARY (ADM): 6982 
+== PIN 1 disabled again: SE00
+VERIFY PIN 1: 9000 
+DISABLE PIN 1: 9000 
+READ BINARY 2FFA (ALWAYS): 9000 ffffffff
+SELECT USIM: 9000 
+SELECT 6FFB: 9000 
+READ BINARY (no rule for SE00): 6982 
+done

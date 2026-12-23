@@ -26,7 +26,8 @@ Each file is two entries under the storage path (default `./files`,
 
 * `<fid>.def`: the FCP template (TS 102 221 §11.1.1.3), as hex text. It gives the file
   type, the record size and count, the FID, the life cycle status (tag `8A`), the
-  access rule (tag `8B`, a record of EF.ARR) and the SFI (tag `88`).
+  access rule (tag `8B`: a record of EF.ARR, or pairs of SE ID and record, TS 102 221
+  table 9.0c) and the SFI (tag `88`).
 * `<fid>`: the content, as hex text. Records follow each other without a separator.
 
 A DF is a directory. The path is `%04x` per level (`%08x` for the 32-bit FIDs).

@@ -178,15 +178,25 @@ def cmd_check(root):
                 continue
             if f.size() is not None and n != f.size():
                 errors.append(f"{f.name}: {n} bytes, FCP says {f.size()}")
-        # the access rule reference: EF.ARR FID and record
+        # the access rule reference: EF.ARR FID and record, or EF.ARR FID
+        # and pairs of SE ID and record (TS 102 221 table 9.0c)
         ref = f.fcp.get(0x8B)
-        if ref is not None and len(ref) == 3:
+        if ref is not None and len(ref) >= 3:
+            if len(ref) == 3:
+                records = [ref[2]]
+            elif len(ref) % 2 == 0:
+                records = list(ref[3::2])
+            else:
+                errors.append(f"{f.name}: access rule reference of {len(ref)} bytes")
+                continue
             df = f.path if f.is_df else f.path.parent
             arr_name, recs = arr_records(root, df if f.is_df else f.path.parent)
             if arr_name != ref[:2].hex() and ref[:2].hex() not in ("2f06", "6f06"):
                 errors.append(f"{f.name}: rule in {ref[:2].hex()}, which is no EF.ARR")
-            elif recs and ref[2] not in recs:
-                errors.append(f"{f.name}: EF.ARR record {ref[2]} is not there")
+            else:
+                for r in records:
+                    if recs and r not in recs:
+                        errors.append(f"{f.name}: EF.ARR record {r} is not there")
     # SFI tables against the '88' objects
     for table in sorted(root.rglob(SFI_TABLE)):
         df = table.parent

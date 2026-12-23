@@ -54,7 +54,7 @@ endforeach()
 
 # Commands and applications
 foreach(dir admin applet auth_tuak cat_re fileview auth_ust btlv_file cyclic dispatch get_identity isim lchan lifecycle
-	    pin_tearing scp02 scp03 secret_access secret_scrub security suspend_state term_cap)
+	    pin_tearing scp02 scp03 se_access secret_access secret_scrub security suspend_state term_cap)
 	add_subdirectory(${dir})
 endforeach()
 

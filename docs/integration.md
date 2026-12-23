@@ -44,8 +44,9 @@ for it; NULL otherwise or for "no access". A view has its own current file, star
 the MF or the ADF and cannot select files outside them (`6A82`). The access rules of
 the files apply with the key references of the access domain (and ALWAYS only with its
 ALWAYS bit), not with the PINs verified at the terminal; full access passes everything
-but NEVER. The functions return the status word of the command. Not covered: the
-BER-TLV operations (RETRIEVE/SET DATA) and access rules referenced by SE ID.
+but NEVER. The functions return the status word of the command, also for RETRIEVE
+DATA and SET DATA of BER-TLV EFs; access rules referenced by SE ID follow the security
+environment of the view's channel.
 
 **Toolkit applications** ([`toolkit.h`](../include/open-uicc/softsim/toolkit.h), the
 CAT Runtime Environment of TS 102 241 §6 in

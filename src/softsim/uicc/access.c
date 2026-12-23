@@ -107,8 +107,18 @@ void ss_access_populate(struct ss_lchan *lchan)
 	struct ss_buf ref, other;
 	struct ss_buf *rule;
 	uint16_t arr_fid;
+	uint8_t record = 0, se = 0xFF;
+	size_t i;
 
 	assert(file);
+	/* a rule chosen by SE ID is taken again when the SE changed */
+	if (file->access && file->access_se != 0xFF) {
+		se = ss_uicc_pin_se(lchan);
+		if (se == file->access_se)
+			return;
+		ss_buf_free(file->access);
+		file->access = NULL;
+	}
 	if (file->access)
 		return;
 
@@ -121,15 +131,32 @@ void ss_access_populate(struct ss_lchan *lchan)
 		SS_LOGP(SACCESS, LDEBUG, "no access rule referenced, every access is refused\n");
 		return;
 	}
-	if (ref.len != ARR_REF_LEN) {
-		/* FID with pairs of SE ID and record number */
-		SS_LOGP(SACCESS, LERROR, "SE based access rule references are not supported\n");
+	if (ref.len == ARR_REF_LEN) {
+		record = ref.data[2];
+		se = 0xFF;
+	} else if (ref.len >= 4 && ref.len % 2 == 0) {
+		/* FID, then pairs of SE ID and record number (table 9.0c):
+		 * the record of the channel's security environment */
+		if (se == 0xFF)
+			se = ss_uicc_pin_se(lchan);
+		for (i = 2; i + 1 < ref.len; i += 2) {
+			if (ref.data[i] == se) {
+				record = ref.data[i + 1];
+				break;
+			}
+		}
+		if (!record) {
+			SS_LOGP(SACCESS, LERROR, "no access rule for SE%02x, every access is refused\n", se);
+			return;
+		}
+	} else {
+		SS_LOGP(SACCESS, LERROR, "access rule reference of %zu bytes, every access is refused\n", ref.len);
 		return;
 	}
 
 	arr_fid = (uint16_t)ss_uint32_from_array(ref.data, 2);
-	SS_LOGP(SACCESS, LDEBUG, "access rule in %04x record %u\n", arr_fid, ref.data[2]);
-	rule = ss_fs_read_relative_file_record(&lchan->fs_path, arr_fid, ref.data[2]);
+	SS_LOGP(SACCESS, LDEBUG, "access rule in %04x record %u\n", arr_fid, record);
+	rule = ss_fs_read_relative_file_record(&lchan->fs_path, arr_fid, record);
 	if (!rule)
 		return;
 	if (!rule_well_formed(rule)) {
@@ -139,6 +166,7 @@ void ss_access_populate(struct ss_lchan *lchan)
 		return;
 	}
 	file->access = rule;
+	file->access_se = se;
 }
 
 static bool am_byte_covers(enum ss_access_intention intention, uint8_t am)
@@ -433,6 +461,9 @@ bool ss_access_check_command(struct ss_apdu *apdu, enum ss_access_intention inte
 
 	file = ss_get_file_from_path(&apdu->lchan->fs_path);
 	SS_LOGP(SACCESS, LDEBUG, "access to %s for %02x\n", ss_fs_utils_dump_path(&apdu->lchan->fs_path), intention);
+	/* the security environment may have changed since the SELECT */
+	if (file->access && file->access_se != 0xFF)
+		ss_access_populate(apdu->lchan);
 	if (!file->access) {
 		SS_LOGP(SACCESS, LERROR, "no access rule loaded, access refused\n");
 		return false;

@@ -297,6 +297,52 @@ int ss_uicc_pin_cmd_unblock_pin(struct ss_apdu *apdu)
 	return sw;
 }
 
+/* Whether the PIN of key_ref is in the profile and enabled; -1 if absent */
+static int enabled_state(uint8_t key_ref)
+{
+	struct pin_slot slot;
+	int on;
+
+	if (load(&slot, key_ref) < 0)
+		return -1;
+	on = slot.rec.enabled ? 1 : 0;
+	wipe(&slot);
+	return on;
+}
+
+#define KEY_UNIVERSAL_PIN 0x11
+#define SE00 0x00
+#define SE01 0x01
+
+uint8_t ss_uicc_pin_se(const struct ss_lchan *lchan)
+{
+	bool appl_enabled = true, any = false;
+	uint8_t ref;
+	int on;
+
+	if (lchan && !ss_list_empty(&lchan->adf_path)) {
+		/* the global application PIN of the active application */
+		appl_enabled = enabled_state(SS_PIN_1) == 1;
+	} else {
+		/* no active application: all application PINs; one disabled
+		 * gives SE00 */
+		for (ref = 0x01; ref <= 0x08; ref++) {
+			on = enabled_state(ref);
+			if (on < 0)
+				continue;
+			any = true;
+			if (!on)
+				appl_enabled = false;
+		}
+		if (!any)
+			appl_enabled = false;
+	}
+	if (appl_enabled)
+		return SE01;
+	/* the Universal PIN enabled but not used ("do not use", DUUP) */
+	return enabled_state(KEY_UNIVERSAL_PIN) == 1 ? SE01 : SE00;
+}
+
 bool ss_uicc_pin_verified(enum pin pin_no, const struct ss_lchan *lchan)
 {
 	struct pin_slot slot;
