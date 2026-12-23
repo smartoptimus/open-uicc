@@ -52,7 +52,8 @@ What the card does
   indefinite length coding, found by the first byte): remote file management of the
   shared file system and ADF.USIM, remote application management on the ISD (TAR
   `000000`: INSTALL, LOAD over several scripts, DELETE, GET STATUS, PUT KEY under the
-  static DEK); Immediate and Error Actions (DISPLAY TEXT, PLAY TONE, REFRESH, also from
+  static DEK, PUT KEY of the OTA key sets: new KIc/KID/KIK or a new key set, AES or
+  Triple DES); Immediate and Error Actions (DISPLAY TEXT, PLAY TONE, REFRESH, also from
   EF.RMA), early response, Script Chaining with the file context and PIN status kept.
 
 **GlobalPlatform**
@@ -66,8 +67,8 @@ What the card does
   access domains given at INSTALL (full, UICC access mechanism with PINs, ADMs and
   ALWAYS, no access), independent of the PIN states at the terminal interface.
 
-**Not there (yet)**: a Java Card virtual machine, the 3GPP toolkit events of TS 31.130, PUT KEY of
-the OTA key sets, Script Chaining kept over a reset, R-MAC for SCP02 and SCP81,
+**Not there (yet)**: a Java Card virtual machine, the 3GPP toolkit events of TS 31.130,
+Script Chaining kept over a reset, R-MAC for SCP02 and SCP81,
 supplementary security domains, BIP, eUICC (SGP.22/32).
 
 Building

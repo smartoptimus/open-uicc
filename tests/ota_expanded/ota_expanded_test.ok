@@ -52,4 +52,11 @@ RAM: INSTALL [for install and make selectable]: 9000, response as expected
 RAM: GET STATUS of the application: 9000, response as expected
 RAM: DELETE of the application: 9000, response as expected
 RAM: GET STATUS, no application left: 9000, response as expected
+RAM: PUT KEY of OTA key set 6, KIc and KID: 9000, response as expected
+RAM with the new keys of key set 6: 9000, response as expected
+RAM: PUT KEY with a wrong KCV: 9000, response as expected
+RAM: PUT KEY of an AES key under a Triple DES DEK: 9000, response as expected
+RAM: PUT KEY of a new key set with a KVN in use: 9000, response as expected
+RAM with AES key set 8: PUT KEY of a new key set 9: 9000, response as expected
+RAM with key set 9 (AES): 9000, response as expected
 done

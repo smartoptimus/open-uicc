@@ -25,6 +25,7 @@
  * applications (A007, see applet.c) and the key sets (A008).
  */
 
+#include <errno.h>
 #include <string.h>
 #include <open-uicc/softsim/crypto.h>
 #include <open-uicc/softsim/storage.h>
@@ -45,6 +46,9 @@
 #include "scp03.h"
 #include "sw.h"
 #include "utils.h"
+#ifndef CONFIG_DISABLE_SMS
+#include "uicc_remote_cmd.h"
+#endif
 
 /* Instructions (GP Card Specification v2.3 table 11-10) */
 #define INS_DELETE 0xE4
@@ -904,6 +908,191 @@ static size_t key_data_parse(const struct isd_session *isd, const struct ss_scp0
 	return pos;
 }
 
+#ifndef CONFIG_DISABLE_SMS
+/* ------------------------------------------------------------------------
+ * PUT KEY of an OTA key set by remote application management (TS 102 226
+ * 8.2.1.5): key version '01'..'0F', key identifiers 1 KIc, 2 KID, 3 DEK
+ * (KIK). The keys are ciphered with the DEK of the key set whose keys
+ * change, or for a new key set with the DEK of the key version of the
+ * command packet: an AES DEK in CBC mode, each key preceded by its length
+ * and padded (8.2.1.5.1), a Triple DES DEK in ECB mode (8.2.1.5.2).
+ * ---------------------------------------------------------------------- */
+
+#define OTA_KVN_MAX 0x0F
+#define KEY_TYPE_3DES_CBC 0x82
+
+/* Algorithm nibble of a key type and length; 0 for none */
+static uint8_t ota_alg(uint8_t type, size_t len)
+{
+	if (type == KEY_TYPE_AES && (len == 16 || len == 24 || len == 32))
+		return 0x02;
+	if (type == KEY_TYPE_DES || type == KEY_TYPE_3DES_CBC)
+		return len == 16 ? 0x05 : len == 24 ? 0x09 : 0;
+	return 0;
+}
+
+static void ota_kcv(uint8_t out[3], uint8_t alg, const uint8_t *key, size_t len)
+{
+	uint8_t block[8] = { 0 };
+
+	if (alg == 0x02) {
+		ss_scp03_kcv(out, key, len);
+		return;
+	}
+	ss_utils_des_crypt(block, sizeof(block), key, len, DES_ECB, false);
+	memcpy(out, block, 3);
+	ss_memzero(block, sizeof(block));
+}
+
+/* One key data field: type, length, key data value, KCV. Returns the
+ * bytes used, 0 with *sw set. */
+static size_t ota_key_parse(const uint8_t *in, size_t avail, uint8_t id, const struct ss_ota_keyset *dek, uint8_t *alg,
+			    uint8_t *key, uint8_t *key_len, uint16_t *sw)
+{
+	uint8_t block[48], kcv[3];
+	size_t pos = 0, l, clear, cipher_len;
+	bool aes_dek = dek->k[2].alg == 0x02;
+	const uint8_t *v;
+	uint8_t type;
+
+	*sw = SS_SW_ERR_DATA;
+	if (avail < 3)
+		return 0;
+	type = in[pos++];
+	l = in[pos++];
+	if (l >= 0x80 || pos + l + 1 > avail)
+		return 0;
+	v = in + pos;
+	pos += l;
+	if (aes_dek) {
+		/* key length, ciphered key (whole blocks), MAC length of an
+		 * AES KID */
+		if (l < 17)
+			return 0;
+		clear = v[0];
+		cipher_len = (clear + 15) / 16 * 16;
+		if (1 + cipher_len != l && !(1 + cipher_len + 1 == l && type == KEY_TYPE_AES && id == 2))
+			return 0;
+		/* this card makes 8-byte checksums only */
+		if (1 + cipher_len + 1 == l && v[1 + cipher_len] != 8)
+			return 0;
+		if (cipher_len > sizeof(block))
+			return 0;
+		memcpy(block, v + 1, cipher_len);
+		ss_utils_aes_decrypt(block, cipher_len, dek->k[2].key, dek->k[2].len);
+	} else {
+		clear = cipher_len = l;
+		if (cipher_len % 8 || cipher_len > sizeof(block))
+			return 0;
+		memcpy(block, v, cipher_len);
+		if (ss_utils_des_crypt(block, cipher_len, dek->k[2].key, dek->k[2].len, DES_ECB, true) < 0) {
+			ss_memzero(block, sizeof(block));
+			return 0;
+		}
+	}
+	/* AES keys only under an AES DEK of the same or a greater length
+	 * (8.2.1.5.1) */
+	if (type == KEY_TYPE_AES && (!aes_dek || clear > dek->k[2].len)) {
+		ss_memzero(block, sizeof(block));
+		return 0;
+	}
+	*alg = ota_alg(type, clear);
+	if (!*alg || clear > SS_OTA_KEY_MAX) {
+		*sw = SW_ALGORITHM_NOT_SUPPORTED;
+		ss_memzero(block, sizeof(block));
+		return 0;
+	}
+	memcpy(key, block, clear);
+	*key_len = (uint8_t)clear;
+	ss_memzero(block, sizeof(block));
+	/* KCV: none or 3 bytes */
+	if (in[pos] != 0 && in[pos] != 3)
+		return 0;
+	if (in[pos] == 3) {
+		if (pos + 4 > avail)
+			return 0;
+		ota_kcv(kcv, *alg, key, clear);
+		if (memcmp(kcv, in + pos + 1, 3)) {
+			*sw = SW_INVALID_KCV;
+			return 0;
+		}
+	}
+	pos += 1 + in[pos];
+	*sw = SS_SW_OK;
+	return pos;
+}
+
+static uint16_t ota_put_key(struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+{
+	struct ss_ota_keyset ks, dek, other;
+	uint8_t new_kvn = data[0], first = cmd->p2 & 0x7F, id;
+	size_t pos = 1, n;
+	uint16_t sw = SS_SW_OK;
+	unsigned int count = 0;
+
+	if (first < 1 || first > 3 || cmd->p1 > OTA_KVN_MAX)
+		return SS_SW_ERR_P1P2_INCORRECT;
+	/* the new KVN must not name another key set */
+	if (new_kvn != cmd->p1 && ss_ota_keyset_read(new_kvn, &other) == 0) {
+		ss_memzero(&other, sizeof(other));
+		return SS_SW_ERR_DATA;
+	}
+	if (cmd->p1) {
+		if (ss_ota_keyset_read(cmd->p1, &ks) < 0)
+			return SS_SW_ERR_REF_NOT_FOUND;
+		if (ss_ota_keyset_read(cmd->p1, &dek) < 0)
+			return SS_SW_ERR_REF_NOT_FOUND;
+	} else {
+		memset(&ks, 0xFF, sizeof(ks));
+		if (ss_ota_keyset_read(ss_ota_packet_kvn(), &dek) < 0)
+			return SS_SW_ERR_CONDITIONS;
+	}
+	if (dek.k[2].alg == 0xFF || !dek.k[2].len) {
+		sw = SS_SW_ERR_CONDITIONS;
+		goto out;
+	}
+	for (id = first; pos < lc; id++) {
+		if (id > 3) {
+			sw = SS_SW_ERR_DATA;
+			goto out;
+		}
+		n = ota_key_parse(data + pos, lc - pos, id, &dek, &ks.k[id - 1].alg, ks.k[id - 1].key,
+				  &ks.k[id - 1].len, &sw);
+		if (!n)
+			goto out;
+		memset(ks.k[id - 1].key + ks.k[id - 1].len, 0xFF, SS_OTA_KEY_MAX - ks.k[id - 1].len);
+		pos += n;
+		count++;
+		/* the response: the KCV of each key */
+		ota_kcv(cmd->rsp + 1 + 3 * (count - 1), ks.k[id - 1].alg, ks.k[id - 1].key, ks.k[id - 1].len);
+	}
+	if (!count) {
+		sw = SS_SW_ERR_DATA;
+		goto out;
+	}
+	ks.kvn = new_kvn;
+	switch (ss_ota_keyset_write(cmd->p1, &ks)) {
+	case 0:
+		break;
+	case -ENOSPC:
+		sw = SS_SW_ERR_NO_SPACE;
+		goto out;
+	default:
+		sw = SS_SW_ERR_MEMORY;
+		goto out;
+	}
+	cmd->rsp[0] = new_kvn;
+	cmd->rsp_len = 1 + 3 * count;
+	SS_LOGP(SADMIN, LINFO, "OTA key set %02x stored\n", new_kvn);
+out:
+	if (sw != SS_SW_OK)
+		cmd->rsp_len = 0;
+	ss_memzero(&ks, sizeof(ks));
+	ss_memzero(&dek, sizeof(dek));
+	return sw;
+}
+#endif
+
 static uint16_t put_key(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
 {
 	struct keyset_rec ks, cur, other;
@@ -916,11 +1105,16 @@ static uint16_t put_key(struct isd_session *isd, struct ss_applet_cmd *cmd, cons
 	unsigned int i;
 	int rec, other_rec, nrec;
 
+	if (lc < 1)
+		return SS_SW_ERR_LENGTH;
+#ifndef CONFIG_DISABLE_SMS
+	/* OTA key sets by remote application management */
+	if (isd->remote && data[0] >= 0x01 && data[0] <= OTA_KVN_MAX)
+		return ota_put_key(cmd, data, lc);
+#endif
 	/* one command with the three keys of a key set, starting at KID 1 */
 	if ((cmd->p1 & 0x80) || cmd->p2 != (0x80 | KID_ENC))
 		return SS_SW_ERR_P1P2_INCORRECT;
-	if (lc < 1)
-		return SS_SW_ERR_LENGTH;
 	/* by remote application management a new key set would be ciphered
 	 * with the DEK of the key version of KIc and KID (TS 102 226
 	 * 8.2.1.5.0); the OTA key sets have no DEK here */

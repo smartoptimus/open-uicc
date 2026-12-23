@@ -227,6 +227,8 @@ struct keys {
 	uint8_t kid[KEY_MAX];
 	uint8_t kic_len, kid_len;
 	uint8_t kic_alg, kid_alg;
+	/* key version of the keys (KID first, else KIc), 0 for none */
+	uint8_t kvn;
 };
 
 /* Length of an RC or CC field */
@@ -415,6 +417,8 @@ static bool key_fits(uint8_t rec_ind, uint8_t rec_alg, uint8_t rec_len, uint8_t 
 /* Look up the MSL and the keys the packet needs; false when the TAR or a
  * needed key is unknown. The keys are found also when the MSL is not met,
  * so that an authenticated sender can be told. */
+static void find_keyset_keys(const struct packet *p, struct keys *keys, bool *need_kic, bool *need_kid);
+
 static bool find_keys(const struct packet *p, struct keys *keys, bool *msl_ok)
 {
 	bool need_kic = p->in_cipher || p->out_cipher;
@@ -425,6 +429,9 @@ static bool find_keys(const struct packet *p, struct keys *keys, bool *msl_ok)
 	struct ss_list path;
 	struct key_record rec;
 	size_t no, records = 0;
+
+	/* the key sets of the ISD first */
+	find_keyset_keys(p, keys, &need_kic, &need_kid);
 
 	ss_fs_init(&path);
 	if (ss_fs_select(&path, KEY_FILE_FID) == 0 && (file = ss_get_file_from_path(&path)) && file->fcp_file_descr)
@@ -450,6 +457,8 @@ static bool find_keys(const struct packet *p, struct keys *keys, bool *msl_ok)
 				memcpy(keys->kic, rec.kic, rec.kic_len);
 				keys->kic_len = rec.kic_len;
 				keys->kic_alg = rec.kic_alg;
+				if (!keys->kvn)
+					keys->kvn = rec.kic_indication;
 				need_kic = false;
 			}
 			if (need_kid && key_fits(rec.kid_indication, rec.kid_alg, rec.kid_len, p->kid_indication,
@@ -457,6 +466,7 @@ static bool find_keys(const struct packet *p, struct keys *keys, bool *msl_ok)
 				memcpy(keys->kid, rec.kid, rec.kid_len);
 				keys->kid_len = rec.kid_len;
 				keys->kid_alg = rec.kid_alg;
+				keys->kvn = rec.kid_indication;
 				need_kid = false;
 			}
 		}
@@ -471,6 +481,121 @@ static bool find_keys(const struct packet *p, struct keys *keys, bool *msl_ok)
 		return false;
 	}
 	return true;
+}
+
+/* ------------------------------------------------------------------------
+ * OTA key sets (file 3F00/A00F): records of KVN(1) and three keys of
+ * algorithm(1), length(1), key(32); a KVN 'FF' record is free. They are
+ * the key sets of the ISD for every TAR and are looked up before the keys
+ * in the TAR records of A004.
+ * ---------------------------------------------------------------------- */
+
+#define KEYSET_FILE_FID 0xA00F
+
+_Static_assert(sizeof(struct ss_ota_keyset) == 103, "key set record length");
+
+static int keyset_path(struct ss_list *path)
+{
+	struct ss_file *file;
+
+	ss_fs_init(path);
+	if (ss_fs_select(path, KEYSET_FILE_FID) < 0)
+		return -1;
+	file = ss_get_file_from_path(path);
+	if (!file || !file->fcp_file_descr || file->fcp_file_descr->record_len != sizeof(struct ss_ota_keyset))
+		return -1;
+	return file->fcp_file_descr->number_of_records;
+}
+
+/* Record no (from 1) into ks; false when unreadable */
+static bool keyset_rec(struct ss_list *path, size_t no, struct ss_ota_keyset *ks)
+{
+	struct ss_buf *buf = ss_fs_read_file_record(path, no);
+	bool ok = buf && buf->len == sizeof(*ks);
+
+	if (ok)
+		memcpy(ks, buf->data, sizeof(*ks));
+	if (buf) {
+		ss_memzero(buf->data, buf->len);
+		ss_buf_free(buf);
+	}
+	return ok;
+}
+
+int ss_ota_keyset_read(uint8_t kvn, struct ss_ota_keyset *ks)
+{
+	struct ss_list path;
+	int n = keyset_path(&path), rc = -ENOENT;
+	size_t no;
+
+	for (no = 1; kvn && kvn != 0xFF && n > 0 && no <= (size_t)n && rc; no++) {
+		if (keyset_rec(&path, no, ks) && ks->kvn == kvn)
+			rc = 0;
+	}
+	if (rc)
+		ss_memzero(ks, sizeof(*ks));
+	ss_path_reset(&path);
+	return rc;
+}
+
+int ss_ota_keyset_write(uint8_t old_kvn, const struct ss_ota_keyset *ks)
+{
+	struct ss_ota_keyset cur;
+	struct ss_list path;
+	int n = keyset_path(&path), rc = -ENOSPC;
+	size_t no, target = 0;
+
+	for (no = 1; n > 0 && no <= (size_t)n && !target; no++) {
+		if (!keyset_rec(&path, no, &cur))
+			continue;
+		if ((old_kvn && cur.kvn == old_kvn) || (!old_kvn && cur.kvn == 0xFF))
+			target = no;
+	}
+	ss_memzero(&cur, sizeof(cur));
+	if (target)
+		rc = ss_fs_write_file_record(&path, target, (const uint8_t *)ks, sizeof(*ks)) < 0 ? -EIO : 0;
+	ss_path_reset(&path);
+	return rc;
+}
+
+/* KIc and KID from the key sets: the key set of the indication (any for
+ * 0) whose key has the packet's algorithm */
+static void find_keyset_keys(const struct packet *p, struct keys *keys, bool *need_kic, bool *need_kid)
+{
+	struct ss_ota_keyset ks;
+	struct ss_list path;
+	int n = keyset_path(&path);
+	size_t no;
+
+	for (no = 1; n > 0 && no <= (size_t)n && (*need_kic || *need_kid); no++) {
+		if (!keyset_rec(&path, no, &ks) || ks.kvn == 0xFF)
+			continue;
+		if (*need_kic && key_fits(ks.kvn, ks.k[0].alg, ks.k[0].len, p->kic_indication, p->kic_alg, true)) {
+			memcpy(keys->kic, ks.k[0].key, ks.k[0].len);
+			keys->kic_len = ks.k[0].len;
+			keys->kic_alg = ks.k[0].alg;
+			keys->kvn = ks.kvn;
+			*need_kic = false;
+		}
+		if (*need_kid && key_fits(ks.kvn, ks.k[1].alg, ks.k[1].len, p->kid_indication, p->kid_alg, false)) {
+			memcpy(keys->kid, ks.k[1].key, ks.k[1].len);
+			keys->kid_len = ks.k[1].len;
+			keys->kid_alg = ks.k[1].alg;
+			keys->kvn = ks.kvn;
+			*need_kid = false;
+		}
+	}
+	ss_memzero(&ks, sizeof(ks));
+	ss_path_reset(&path);
+}
+
+/* The key version of the packet whose commands run (for PUT KEY of a new
+ * key set, TS 102 226 8.2.1.5.0) */
+static uint8_t packet_kvn;
+
+uint8_t ss_ota_packet_kvn(void)
+{
+	return packet_kvn;
 }
 
 /* The counter record of the TAR (TAR mask applied); its record number or 0 */
@@ -1584,7 +1709,9 @@ int ss_uicc_remote_cmd_receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_
 		goto out;
 	}
 	data_at = RSP_HDR_LEN + out_cc_len(&p);
+	packet_kvn = keys.kvn;
 	res = run_script(main_ctx, p.tar, script, script_len, msg->data + data_at, SCRIPT_RSP_MAX + 16);
+	packet_kvn = 0;
 	/* EVENT_REMOTE_FILE_UPDATE for the files the command string updated */
 	if (main_ctx)
 		ss_cat_re_remote_done(main_ctx);

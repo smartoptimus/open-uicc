@@ -113,6 +113,22 @@ the range of the SIM file system), other TARs to the MF. The test profile has no
 binds the standard's TARs. The ISD takes `000000` and `B20100` (remote application
 management). EF.ARR record 6.
 
+#### `3f00/a00f`: OTA key sets (optional)
+
+Linear fixed, records of 103 bytes: key version number (KVN, `01`–`0F`; `FF` = free
+record), then KIc, KID and DEK (KIK), each as algorithm (1, the nibble of the KIc/KID
+coding: `05`/`09` Triple DES with 2/3 keys, `02` AES; `FF` none), length (1) and key
+(32, padded with `FF`). A packet whose KIc/KID key index names a KVN of this file takes
+KIc and KID from here, for every TAR, before the keys of `a004`. PUT KEY on the ISD by
+remote application management (TS 102 226 §8.2.1.5) writes it: P1 = 0 makes a key set
+in a free record, its keys ciphered with the DEK of the packet's key set; P1 = KVN
+changes the keys of that key set (P2 = first key identifier: 1 KIc, 2 KID, 3 DEK),
+ciphered with that key set's own DEK. An AES DEK ciphers in CBC mode with each key
+preceded by its length (AES keys only under an AES DEK at least as long), a Triple DES
+DEK in ECB mode. The response is the new KVN and a KCV of each key; a wrong KCV gives
+`9485`. The test profile has key version 6 (the Triple DES keys of TAR `000000` with a
+DEK) and 8 (AES-128 KIc, KID and DEK), and two free records. EF.ARR record 7.
+
 #### `3f00/a00b`: Tuak keys and lengths
 
 Transparent, 68 bytes, a secret file (EF.ARR record 7). Used when `a001` names Tuak.
@@ -327,13 +343,13 @@ ISIM → `7FF1`. See [`df_name.c`](../src/softsim/uicc/df_name.c).
 
 ### 1.4 Access to the secret files
 
-The 16-bit proprietary files (`a001`–`a00b`, `a100`–`a120`) can be selected with
+The 16-bit proprietary files (`a001`–`a00f`, `a100`–`a120`) can be selected with
 SELECT by FID, like other EFs. Only the 32-bit files (`5f100001`, `a1df1d01`) are
 unreachable by SELECT. The access rules come from EF.ARR (`3f00/2f06`):
 
 | EF.ARR record | Files | Test profile | Production profile |
 |---|---|---|---|
-| 7 | Secret files: `a001` (K, OPc), `a003` (PIN, PUK, ADM values), `a004` (OTA keys), `a008` (SCP03 keys), `a00b` (Tuak keys) | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | READ: NEVER, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM |
+| 7 | Secret files: `a001` (K, OPc), `a003` (PIN, PUK, ADM values), `a004` (OTA keys), `a008` (SCP03 keys), `a00b` (Tuak keys), `a00f` (OTA key sets) | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | READ: NEVER, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM |
 | 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a00d`, `a00e`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
 
 The card reads its own keys without an access check: AUTHENTICATE, VERIFY and the
@@ -474,7 +490,8 @@ Functions that the integrator can replace (details in
    own K and TOPc in `a00b`.
 2. `a003`: own ADM code for each card, own PUKs; PIN1 enabled if the product needs it.
 3. `a004`: own KIc/KID for each TAR (and remove the test keys of other algorithms
-   and the TAR `B00012` that needs only a redundancy check); MSL `16` or higher.
+   and the TAR `B00012` that needs only a redundancy check); MSL `16` or higher;
+   `a00f`: own OTA key sets with own DEKs, or the file deleted.
 4. `a005`: counters at 0.
 5. `a008`: own SCP03 or SCP02 keys (or PUT KEY at personalization), the test key sets
    (KVN `30` and `20`) deleted.

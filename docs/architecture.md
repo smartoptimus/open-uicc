@@ -142,7 +142,10 @@ For TAR `000000` or `B20100` (remote application management) the inner context s
 and sets `remote_admin`; `ss_gp_isd_process()` then treats the commands as protected,
 as in a secure channel session with C-MAC, since the OTA layer checked the packet
 (a cryptographic checksum is required). PUT KEY takes the static DEK of the key set
-whose keys change.
+whose keys change. With a KVN `01`–`0F` in its data PUT KEY works on the OTA key sets
+of EF `a00f` (TS 102 226 §8.2.1.5): a new key set is ciphered with the DEK of the key
+version of the command packet (`ss_ota_packet_kvn()`), new keys of a key set with its
+own DEK.
 
 The inner context normally ends with the script. It is kept in the outer context
 (`remote_chain`, with its TAR) in two cases: a Script Chaining TLV `01` or `02`, until
@@ -210,7 +213,7 @@ Tests never build when the repo is consumed via `add_subdirectory` (project-name
 | `sms_codec`, `sms_tpdu` | TPDUs (all types), the send queue, concatenation |
 | `ota_crypto`, `ota_security`, `ota_spi` | OTA padding and checksum helpers, the DES CBC MAC, CRC 16 and CRC 32 against TS 102 225 annex B; security levels, counters, SPI combinations |
 | `ota_des` | Packets with Triple DES (three and two keys), DES and DES-ECB, the algorithm of the key, CRC 16 and CRC 32; refused codings. Packets and expected response packets come from [`gen_vectors.py`](../tests/ota_des/gen_vectors.py) with another DES implementation; the card must answer them byte for byte |
-| `ota_expanded` | Remote scripts of TS 102 226: the expanded format (definite and indefinite), R-APDUs kept, Le, errors, Bad format TLVs, Immediate and Error Actions with FETCH of their proactive commands, EF.RMA, Script Chaining; remote application management on the ISD in both formats (GET STATUS, PUT KEY, a load file over three compact scripts, INSTALL, DELETE). Packets and expected responses from [`gen_vectors.py`](../tests/ota_expanded/gen_vectors.py) with another Triple DES implementation, byte for byte |
+| `ota_expanded` | Remote scripts of TS 102 226: the expanded format (definite and indefinite), R-APDUs kept, Le, errors, Bad format TLVs, Immediate and Error Actions with FETCH of their proactive commands, EF.RMA, Script Chaining; remote application management on the ISD in both formats (GET STATUS, PUT KEY, a load file over three compact scripts, INSTALL, DELETE); PUT KEY of OTA key sets (new KIc and KID of a Triple DES key set and a packet with them, a new AES key set under an AES DEK and a packet with it, a wrong KCV, an AES key under a Triple DES DEK, a KVN in use). Packets and expected responses from [`gen_vectors.py`](../tests/ota_expanded/gen_vectors.py) with other Triple DES, AES and CMAC implementations, byte for byte |
 | `cat_re` | The CAT Runtime Environment with two native toolkit applications installed by the ISD: registration at installation, SET UP MENU (EF.SUME title, Menu Entries' list, help, next actions), SET UP EVENT LIST, POLL INTERVAL, menu selection with and without help, proactive commands with their TERMINAL RESPONSE and the commands refused, timer expiration, an unrecognized ENVELOPE with a posted response, event download, STATUS, EXTERNAL_FILE_UPDATE, PROACTIVE_HANDLER_AVAILABLE, DELETE |
 | `fileview` | File views of applications installed with access parameters: the UICC access mechanism with and without ALWAYS, full access, no access, the SIM access domain, views confined to their file system, rules applied with the access domain and not the PIN states, an AdminFileView, DELETE |
 | `sms_off` | Only with `CONFIG_DISABLE_SMS`: the card still works, SMS-PP DOWNLOAD answered `6F00` (TS 31.111 7.1.1.1), the reason in the log, no OTA AES linked |

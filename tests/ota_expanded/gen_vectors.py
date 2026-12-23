@@ -30,7 +30,8 @@ import warnings
 
 warnings.filterwarnings("ignore")
 from cryptography.hazmat.decrepit.ciphers.algorithms import TripleDES  # noqa: E402
-from cryptography.hazmat.primitives.ciphers import Cipher, modes  # noqa: E402
+from cryptography.hazmat.primitives import cmac  # noqa: E402
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILES = os.path.join(HERE, "..", "..", "files", "3f00")
@@ -57,6 +58,30 @@ def mac(key, data):
     return tdes(key, data)[-8:]
 
 
+def is_aes(app):
+    return len(app) > 4 and app[4]
+
+
+def blk(app):
+    return 16 if is_aes(app) else 8
+
+
+def enc(app, key, data, decrypt=False):
+    if not is_aes(app):
+        return tdes(key, data, decrypt)
+    c = Cipher(algorithms.AES(hx(key)), modes.CBC(b"\0" * 16))
+    o = c.decryptor() if decrypt else c.encryptor()
+    return o.update(data) + o.finalize()
+
+
+def cc(app, key, data):
+    if not is_aes(app):
+        return mac(key, data)
+    c = cmac.CMAC(algorithms.AES(hx(key)))
+    c.update(data)
+    return c.finalize()[:8]
+
+
 def ber(n):
     return bytes([n]) if n < 0x80 else bytes([0x81, n]) if n < 0x100 else bytes([0x82, n >> 8, n & 0xFF])
 
@@ -66,18 +91,19 @@ def tlv(tag, value):
 
 
 def envelope(app, cntr, data, spi1=0x16, spi2=0x19):
-    tar, kx, kic, kid = app
-    cc = (spi1 & 3) == 2
-    ilen = 8 if cc else 0
+    tar, kx, kic, kid = app[:4]
+    use_cc = (spi1 & 3) == 2
+    ilen = 8 if use_cc else 0
     cipher = spi1 & 0x04
-    pad = (8 - (6 + ilen + len(data)) % 8) % 8 if cipher else 0
+    b = blk(app)
+    pad = (b - (6 + ilen + len(data)) % b) % b if cipher else 0
     sec_len = 6 + ilen + len(data) + pad
     hdr = bytes([0, 8 + sec_len, 13 + ilen, spi1, spi2, kx, kx]) + hx(tar) + cntr.to_bytes(5, "big") + bytes([pad])
     body = data + b"\0" * pad
-    chk = mac(kid, hdr + body) if cc else b""
+    chk = cc(app, kid, hdr + body) if use_cc else b""
     sec = hdr[10:] + chk + body
     if cipher:
-        sec = tdes(kic, sec)
+        sec = enc(app, kic, sec)
     ud = bytes([0x02, 0x70, 0x00]) + hdr[:10] + sec
     assert len(ud) <= 140
     tpdu = hx("6003912143" "7ff6" "62408011934280") + bytes([len(ud)]) + ud
@@ -89,18 +115,19 @@ def envelope(app, cntr, data, spi1=0x16, spi2=0x19):
 
 def response(app, cntr, rsc, data, spi2=0x19):
     """the response packet the card builds (padding '80' then '00')"""
-    tar, kx, kic, kid = app
-    cc = ((spi2 >> 2) & 3) == 2
-    ilen = 8 if cc else 0
+    tar, kx, kic, kid = app[:4]
+    use_cc = ((spi2 >> 2) & 3) == 2
+    ilen = 8 if use_cc else 0
     cipher = spi2 & 0x10
-    pad = (8 - (5 + 2 + ilen + len(data)) % 8) % 8 if cipher else 0
+    b = blk(app)
+    pad = (b - (5 + 2 + ilen + len(data)) % b) % b if cipher else 0
     padding = (b"\x80" + b"\0" * (pad - 1)) if pad else b""
     total = 16 + ilen + len(data) + pad
     hdr = hx("027100") + (total - 5).to_bytes(2, "big") + bytes([10 + ilen]) + hx(tar) + cntr.to_bytes(5, "big") + bytes([pad, rsc])
-    chk = mac(kid, hdr + data + padding) if cc else b""
+    chk = cc(app, kid, hdr + data + padding) if use_cc else b""
     pkt = hdr + chk + data + padding
     if cipher:
-        pkt = pkt[:9] + tdes(kic, pkt[9:])
+        pkt = pkt[:9] + enc(app, kic, pkt[9:])
     return pkt
 
 
@@ -301,6 +328,61 @@ ota("RAM: DELETE of the application", RAM,
     rsp_def(1, rapdu(b"\0")))
 ota("RAM: GET STATUS, no application left", RAM,
     definite(capdu("80f24002024f0000")), rsp_def(1, rapdu(b"", "6a88")))
+
+# PUT KEY of OTA key sets (TS 102 226 8.2.1.5): key set 6 (Triple DES, DEK
+# 9A..A9) replaced, key set 9 made under the AES DEK of key set 8
+DEK6 = "9a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9"
+DEK8 = "808182838485868788898a8b8c8d8e8f"
+
+
+def kcv_des(k):
+    return tdes(k, b"\0" * 8, ecb=True)[:3]
+
+
+def kcv_aes(k):
+    c = Cipher(algorithms.AES(k), modes.ECB()).encryptor()
+    return (c.update(b"\1" * 16) + c.finalize())[:3]
+
+
+def put_key(p1, new_kvn, keys):
+    """keys: (type, clear key, ciphered field) per key from key id 1"""
+    d = bytes([new_kvn])
+    for t, k, f in keys:
+        d += bytes([t, len(f)]) + f + b"\x03" + (kcv_aes(k) if t == 0x88 else kcv_des(k))
+    return capdu("80d8%02x81%02x" % (p1, len(d)) + d.hex() + "00"), d
+
+
+new_kic6 = hx("2122232425262728292a2b2c2d2e2f20")
+new_kid6 = hx("3132333435363738393a3b3c3d3e3f30")
+c, d = put_key(6, 6, [(0x80, new_kic6, tdes(DEK6, new_kic6, ecb=True)),
+                      (0x80, new_kid6, tdes(DEK6, new_kid6, ecb=True))])
+ota("RAM: PUT KEY of OTA key set 6, KIc and KID", RAM, definite(c),
+    rsp_def(1, rapdu(bytes([6]) + kcv_des(new_kic6) + kcv_des(new_kid6))))
+RAM6 = ("000000", 0x65, new_kic6.hex(), new_kid6.hex())
+ota("RAM with the new keys of key set 6", RAM6, definite(capdu("80f28002024f0000")),
+    rsp_def(1, rapdu(isd_status)))
+counters[RAM6[0]] = counters[RAM[0]]
+c, _ = put_key(6, 6, [(0x80, new_kic6, tdes(DEK6, new_kic6, ecb=True))])
+c = c[:-4] + b"\x00\x00\x00" + c[-1:]
+ota("RAM: PUT KEY with a wrong KCV", RAM6, definite(c), rsp_def(1, rapdu(b"", "9485")))
+k = hx("000102030405060708090a0b0c0d0e0f")
+c, _ = put_key(0, 9, [(0x88, k, bytes([16]) + tdes(DEK6, k, ecb=True))])
+ota("RAM: PUT KEY of an AES key under a Triple DES DEK", RAM6, definite(c), rsp_def(1, rapdu(b"", "6a80")))
+c, _ = put_key(0, 8, [(0x80, new_kic6, tdes(DEK6, new_kic6, ecb=True))])
+ota("RAM: PUT KEY of a new key set with a KVN in use", RAM6, definite(c), rsp_def(1, rapdu(b"", "6a80")))
+
+RAM8 = ("000000", 0x82, "606162636465666768696a6b6c6d6e6f", "707172737475767778797a7b7c7d7e7f", True)
+kic9 = hx("a0a1a2a3a4a5a6a7a8a9aaabacadaeaf")
+kid9 = hx("b0b1b2b3b4b5b6b7b8b9babbbcbdbebf")
+dek9 = hx("c0c1c2c3c4c5c6c7c8c9cacbcccdcecf")
+c, _ = put_key(0, 9, [(0x88, kic9, bytes([16]) + enc(RAM8, DEK8, kic9)),
+                      (0x88, kid9, bytes([16]) + enc(RAM8, DEK8, kid9) + bytes([8])),
+                      (0x88, dek9, bytes([16]) + enc(RAM8, DEK8, dek9))])
+ota("RAM with AES key set 8: PUT KEY of a new key set 9", RAM8, definite(c),
+    rsp_def(1, rapdu(bytes([9]) + kcv_aes(kic9) + kcv_aes(kid9) + kcv_aes(dek9))))
+counters[RAM8[0]] = counters[RAM[0]]
+RAM9 = ("000000", 0x92, kic9.hex(), kid9.hex(), True)
+ota("RAM with key set 9 (AES)", RAM9, definite(capdu("80f28002024f0000")), rsp_def(1, rapdu(isd_status)))
 
 print("/* SPDX-License-Identifier: CC-BY-SA-4.0 */")
 print("/* generated by gen_vectors.py */")

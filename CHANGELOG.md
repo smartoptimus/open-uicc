@@ -52,6 +52,12 @@ CC BY-SA 4.0.
   SIM toolkit parameters of INSTALL, kept in EF `a00d`; SELECT confined to the view's
   file system, READ/UPDATE BINARY and RECORD, SEARCH RECORD, INCREASE, STATUS,
   ACTIVATE/DEACTIVATE, and CREATE/DELETE/RESIZE FILE for an AdminFileView.
+- PUT KEY of OTA key sets by remote application management (TS 102 226 §8.2.1.5): key
+  sets with KIc, KID and DEK (KIK) in the optional EF `a00f`, taken before `a004` for
+  every TAR; new keys of a key set under its own DEK, a new key set under the DEK of
+  the packet's key version; AES (CBC, key length and padding) and Triple DES (ECB)
+  DEKs, KCVs checked and returned. The test profile and the private network example
+  have key sets in `a00f`.
 - RFM bindings in the optional EF `a00e` (TAR to the UICC shared file system or an
   ADF by AID); `B20100` is the ISD's TAR as well. An example personalization for a
   private network test card with the TARs of TS 101 220 annex D

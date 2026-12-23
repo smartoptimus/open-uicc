@@ -77,6 +77,7 @@ static void read_all(uint16_t exp_secret)
 	assert(read_file("a004", 1) == exp_secret);
 	assert(read_file("a008", 1) == exp_secret);
 	assert(read_file("a00b", 0) == exp_secret);
+	assert(read_file("a00f", 1) == exp_secret);
 	/* record 6 of EF.ARR, not a secret file */
 	assert(read_file("a005", 1) == SW_OK);
 }
