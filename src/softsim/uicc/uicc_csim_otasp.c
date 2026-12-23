@@ -152,8 +152,11 @@ struct ss_csim_otasp {
 	/* OTAPA */
 	bool otapa, auth_otapa_ok;
 	uint32_t auth_otapa;
-	/* 3GPD downloads */
+	/* 3GPD downloads; System Tag downloads */
 	struct ss_csim_3gpd *pd;
+	struct ss_csim_lists *lists;
+	struct ss_csim_puzl *puzl;
+	struct ss_csim_mms *mms;
 };
 
 /* ------------------------------------------------------------------------
@@ -227,6 +230,9 @@ static void clear_temp(struct ss_csim_otasp *o)
 	memset(o->nam_order, 0, sizeof(o->nam_order));
 	o->order = 0;
 	ss_csim_3gpd_free(&o->pd);
+	ss_csim_lists_free(&o->lists);
+	ss_csim_puzl_free(&o->puzl);
+	ss_csim_mms_free(&o->mms);
 }
 
 void ss_csim_otasp_free(struct ss_csim *c)
@@ -1118,6 +1124,11 @@ static uint16_t prl_crc(const uint8_t *data, size_t len)
 	return (uint16_t)~r;
 }
 
+uint16_t ss_csim_crc16(const uint8_t *data, size_t len)
+{
+	return prl_crc(data, len);
+}
+
 /* The maximum size of a list in EF.MAXPRL (the extended list second),
  * bounded by the size of its EF; 0 if there is no EF */
 static size_t prl_max(const struct ss_lchan *lchan, bool extended)
@@ -1296,15 +1307,22 @@ int ss_csim_cmd_configuration(struct ss_apdu *apdu)
 		return 0;
 	if (apdu->hdr.p1 != 0x00 || apdu->hdr.p2 > 0x06)
 		return SS_SW_ERR_P1P2;
-	if (apdu->hdr.p2 == 0x02 || apdu->hdr.p2 > 0x03)
-		return SS_SW_ERR_FUNCTION_NOT_SUPPORTED;
-	if (apdu->lc != (apdu->hdr.p2 == 0x01 ? 4u : 1u))
+	if (apdu->hdr.p2 != 0x02 &&
+	    apdu->lc != (apdu->hdr.p2 == 0x01 || apdu->hdr.p2 == 0x05 || apdu->hdr.p2 == 0x06 ? 4u : 1u))
 		return SS_SW_ERR_LENGTH;
 	o = session(c, apdu->lchan);
 	if (!o)
 		return SS_SW_ERR_MEMORY;
+	if (apdu->hdr.p2 == 0x02)
+		return ss_csim_puzl_configuration(apdu, o);
 	if (apdu->hdr.p2 == 0x03)
 		return ss_csim_3gpd_configuration(apdu, o);
+	if (apdu->hdr.p2 == 0x04)
+		return ss_csim_mms_configuration(apdu, o);
+	if (apdu->hdr.p2 == 0x05)
+		return ss_csim_tag_configuration(apdu, o);
+	if (apdu->hdr.p2 == 0x06)
+		return ss_csim_mmss_configuration(apdu, o);
 	return apdu->hdr.p2 ? sspr_configuration(apdu, o) : configuration(apdu, o);
 }
 
@@ -1425,8 +1443,6 @@ int ss_csim_cmd_download(struct ss_apdu *apdu)
 		return 0;
 	if (apdu->hdr.p1 != 0x00 || apdu->hdr.p2 > 0x06)
 		return SS_SW_ERR_P1P2;
-	if (apdu->hdr.p2 == 0x02 || apdu->hdr.p2 > 0x03)
-		return SS_SW_ERR_FUNCTION_NOT_SUPPORTED;
 	if (apdu->lc < 2 || apdu->lc != 2u + apdu->cmd[1] || apdu->cmd[1] > BLOCK_MAX)
 		return SS_SW_ERR_LENGTH;
 	o = session(c, apdu->lchan);
@@ -1438,8 +1454,23 @@ int ss_csim_cmd_download(struct ss_apdu *apdu)
 	sw = crypt(o, block, true, data, len);
 	if (sw)
 		return sw;
-	if (apdu->hdr.p2 == 0x03) {
-		sw = ss_csim_3gpd_download(apdu, o, &o->pd, block, data, len);
+	if (apdu->hdr.p2 >= 0x02) {
+		switch (apdu->hdr.p2) {
+		case 0x02:
+			sw = ss_csim_puzl_download(apdu, &o->puzl, block, data, len);
+			break;
+		case 0x03:
+			sw = ss_csim_3gpd_download(apdu, o, &o->pd, block, data, len);
+			break;
+		case 0x04:
+			sw = ss_csim_mms_download(apdu, &o->mms, block, data, len);
+			break;
+		case 0x05:
+			sw = ss_csim_tag_download(apdu, &o->lists, block, data, len);
+			break;
+		default:
+			sw = ss_csim_mmss_download(apdu, &o->mms, block, data, len);
+		}
 		ss_memzero(data, sizeof(data));
 		return sw;
 	}
@@ -1638,7 +1669,8 @@ static int commit(struct ss_csim_otasp *o, const struct ss_lchan *lchan)
 		    ss_csim_ef_write(lchan, false, EF_SPCS, 0, &v, 1) < 0)
 			return -1;
 	}
-	if (ss_csim_3gpd_commit(lchan, o->pd) < 0)
+	if (ss_csim_3gpd_commit(lchan, o->pd) < 0 || ss_csim_lists_commit(lchan, o->lists) < 0 ||
+	    ss_csim_puzl_commit(lchan, o->puzl) < 0 || ss_csim_mms_commit(lchan, o->mms) < 0)
 		return -1;
 	/* NAM_LOCK, bit 2 of EF.NAMLOCK */
 	if (o->temp & T_NAM_LOCK) {

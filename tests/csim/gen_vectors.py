@@ -694,7 +694,6 @@ for blk, nm in ((0, "CDMA/Analog NAM"), (1, "Mobile Directory Number"), (2, "CDM
     step("CONFIGURATION REQUEST, %s" % nm, cfg(blk), cfg_rsp(blk, nam_config(blk)))
 step("CONFIGURATION REQUEST, eHRPD IMSI: not supported", cfg(4), cfg_rsp(4, b"", 0x07))
 step("CONFIGURATION REQUEST, Lc 2", "805400000202000000", "6700")
-step("PUZL CONFIGURATION REQUEST: not supported", "80540002040000000000", "6a81")
 step("SSPR CONFIGURATION REQUEST, PRL dimensions", "80540001040000000000",
      "0000%02x" % len(prl_dims()) + prl_dims().hex() + "9000")
 assert len(PRL1) == 18
@@ -1143,6 +1142,282 @@ step("COMPUTE IP AUTHENTICATION, MN-AAA of NAI 0", "8080030015" + "00" + chal.he
 step("COMPUTE IP AUTHENTICATION, P1 '05'", "8080050003010203" + "10", "6b00")
 step("UPDATE BINARY EF.CSIM_ST: no 3GPD SIP", "00d6000002e0c2")
 step("COMPUTE IP AUTHENTICATION, CHAP without service 14", "80800000030000aa10", "6985")
+
+# ------------------------------------------------------------- System Tag
+# (C.S0016 3.3.1.19, 3.3.1.20, 3.5.10, 3.5.11, 4.5.9; C.S0023 4.5.21, 4.5.22)
+def cfg5(block, off=0, mx=0x20):
+    return "8054000504%02x%04x%02x" % (block, off, mx) + "00"
+
+
+def tag_list(list_id, rev=1, enc=2):
+    body = bytes([0, 0]) + list_id.to_bytes(2, "big") + bytes([rev, enc, 0])
+    body = (len(body) + 2).to_bytes(2, "big") + body[2:]
+    return body + crc16(body).to_bytes(2, "big")
+
+
+def tag_seg(last, off, data, rev=1):
+    return bytes([rev, last]) + off.to_bytes(2, "big") + bytes([len(data)]) + data
+
+
+home = bytes([0x00, 0x49]) + b"OPEN-UICC"
+step("SYSTEM TAG CONFIGURATION REQUEST, home system tag", cfg5(0), "0000%02x" % len(home) + home.hex() + "9000")
+step("SYSTEM TAG CONFIGURATION REQUEST, group tag list dimensions", cfg5(1), "010008" + "0100" + "0000" * 3 + "9000")
+step("SYSTEM TAG CONFIGURATION REQUEST, specific tag list dimensions", cfg5(3), "030009" + "0100" + "0000" * 2 + "00" * 3 + "9000")
+step("SYSTEM TAG CONFIGURATION REQUEST, call prompt list dimensions", cfg5(5), "050008" + "0080" + "0000" * 2 + "00" * 2 + "9000")
+step("SYSTEM TAG CONFIGURATION REQUEST, an empty group tag list", cfg5(2), "020205" + "0000000000" + "9000")
+step("SYSTEM TAG CONFIGURATION REQUEST, block 7", cfg5(7), "070700" + "9000")
+step("SYSTEM TAG CONFIGURATION REQUEST, Lc 1", "805400050102" + "00", "6700")
+newhome = bytes([0x00, 0x43]) + b"ABC"
+step("SYSTEM TAG DOWNLOAD REQUEST, home system tag ABC", dl(5, 0, newhome), "00009000")
+step("SYSTEM TAG DOWNLOAD REQUEST, home system tag one octet short", dl(5, 0, newhome[:-1]), "00029000")
+GT = tag_list(5)
+step("SYSTEM TAG DOWNLOAD REQUEST, group tag list segment 1", dl(5, 1, tag_seg(0, 0, GT[:4])), "0100" + "000004" + "9000")
+step("SYSTEM TAG DOWNLOAD REQUEST, specific tag list: another list", dl(5, 2, tag_seg(0, 0, GT[:4])), "022a" + "000000" + "9000")
+step("SYSTEM TAG DOWNLOAD REQUEST, group tag list segment 1 again", dl(5, 1, tag_seg(0, 0, GT[:4])), "0100" + "000004" + "9000")
+bad = bytearray(GT)
+bad[-1] ^= 0x80
+step("SYSTEM TAG DOWNLOAD REQUEST, last segment with a wrong CRC", dl(5, 1, tag_seg(1, 4, bytes(bad[4:]))),
+     "0109" + "0004%02x" % (len(GT) - 4) + "9000")
+step("SYSTEM TAG DOWNLOAD REQUEST, a segment past the EF", dl(5, 1, tag_seg(0, 0x00FC, bytes(8))), "012b" + "00fc08" + "9000")
+step("SYSTEM TAG DOWNLOAD REQUEST, group tag list in one segment", dl(5, 1, tag_seg(1, 0, GT)), "0100" + "0000%02x" % len(GT) + "9000")
+step("SYSTEM TAG DOWNLOAD REQUEST, block 4", dl(5, 4, b"\x00"), "0407" + "9000")
+step("COMMIT: the home tag and the group tag list", "80cc000001", "009000")
+step("SYSTEM TAG CONFIGURATION REQUEST, the new home system tag", cfg5(0), "0000%02x" % len(newhome) + newhome.hex() + "9000")
+step("SYSTEM TAG CONFIGURATION REQUEST, group tag list dimensions after COMMIT", cfg5(1),
+     "010008" + "0100" + "%04x" % len(GT) + "0005" + "01" + "00" + "9000")
+step("SYSTEM TAG CONFIGURATION REQUEST, the group tag list", cfg5(2),
+     "0200%02x" % (5 + len(GT)) + "01" + "01" + "0000" + "%02x" % len(GT) + GT.hex() + "9000")
+step("SYSTEM TAG CONFIGURATION REQUEST, the group tag list from octet 4, 2 octets", cfg5(2, 4, 2),
+     "020007" + "01" + "00" + "0004" + "02" + GT[4:6].hex() + "9000")
+CP = bytearray(tag_list(9))
+CP[6], CP[7] = 0x40, 0x0C  # NUM_CALL_PRMPT_RECS 0x103 (14 bits), RESERVED
+CP = bytes(CP[:-2]) + crc16(bytes(CP[:-2])).to_bytes(2, "big")
+step("SYSTEM TAG DOWNLOAD REQUEST, call prompt list of 0x103 records", dl(5, 3, tag_seg(1, 0, CP)), "0300" + "0000%02x" % len(CP) + "9000")
+step("COMMIT: the call prompt list", "80cc000001", "009000")
+step("SYSTEM TAG CONFIGURATION REQUEST, call prompt list dimensions after COMMIT", cfg5(5),
+     "050008" + "0080" + "%04x" % len(CP) + "0009" + "01" + "ff" + "9000")
+
+# ------------------------------------------------------------------ PUZL
+# (C.S0016 3.3.1.12, 3.3.1.13, 3.5.6, 3.5.7, 4.5.6; C.S0023 4.5.10, 4.5.11)
+def uz_entry(info, prio, uz_id, sid, name, rev, uz_type, elements):
+    b = Bits()
+    b.put(info, 1).put(prio, 4).put(uz_id, 16)
+    if info:
+        b.put(sid, 15).put(2, 8).put(len(name), 5)
+        for c in name:
+            b.put(c, 8)
+        b.put(1, 1)
+    b.put(1, 3).put(0, 1)
+    if info:
+        b.put(0, 1)
+    b.put(rev, 4).put(uz_type, 3).put(len(elements), 4)
+    for v, n in elements:
+        b.put(v, n)
+    d = b.bytes()
+    return d + crc16(d).to_bytes(2, "big")
+
+
+def with_prio(e, prio):
+    d = bytes([(e[0] & 0x87) | prio << 3]) + e[1:-2]
+    return d + crc16(d).to_bytes(2, "big")
+
+
+class Puzl:
+    def __init__(s, entries):
+        s.hdr = bytes.fromhex("0001010000")
+        s.e = list(entries)  # (id, sid, octets)
+
+    def size(s):
+        return (52 + 8 * sum(len(e[2]) for e in s.e) + 7) // 8
+
+    def dims(s):
+        f = s.hdr[3]
+        b = Bits().put(int.from_bytes(s.hdr[:3], "big"), 24).put(512, 24).put(s.size(), 24)
+        b.put(16, 12).put(len(s.e), 12).put(505, 12).put((f >> 4) & 1, 1).put((f >> 5) & 1, 1).put(f & 0x0F, 4)
+        b.put(s.hdr[4], 8).put(0x1FF, 9).put(0, 5)
+        return b.bytes()
+
+    def prios(s, idx, mx):
+        n = min(mx, len(s.e) - idx)
+        b = Bits().put(1 if idx + n == len(s.e) else 0, 1).put(idx, 16).put(n, 8)
+        for uid, sid, d in s.e[idx:idx + n]:
+            b.put(uid, 16).put(sid, 15).put((d[0] >> 3) & 0x0F, 4)
+        return b.bytes()
+
+
+def cfg2(data):
+    return bytes([0x80, 0x54, 0x00, 0x02, len(data)]) + data + b"\x00"
+
+
+def cfg2_rsp(block, data, rc=0):
+    return "%02x%02x%02x" % (block, rc, len(data)) + data.hex() + "9000"
+
+
+def ids(uid, sid):
+    return uid.to_bytes(2, "big") + (sid << 1).to_bytes(2, "big")
+
+
+def uz_seg(uid, sid, last, seq, data):
+    return uid.to_bytes(2, "big") + ((sid << 1) | last).to_bytes(2, "big") + bytes([seq, len(data)]) + data
+
+
+def dl2_rsp(block, rc, uid=None, sid=None):
+    if uid is None:
+        return "%02x%02x00" % (block, rc) + "9000"
+    return "%02x%02x01" % (block, rc) + "%04x%04x" % (uid, sid) + "9000"
+
+
+UZ_HOME = uz_entry(1, 0, 1, 0x1234, b"HOME", 1, 2, [((0 << 5) | (3 << 1), 8)])
+# WORK: a mobile specific geo-based user zone, a circle
+CIRCLE = Bits().put(0, 3).put(0x123456, 23).put(0x2ABCDE, 22).put(100, 16).put(5, 9).put(50, 10).put(2, 4).put(0, 1)
+UZ_WORK = uz_entry(1, 2, 2, 0x1234, b"WORK", 1, 3, [(int.from_bytes(CIRCLE.bytes(), "big"), 88)])
+# an HRPD user zone without a SID: type 6, a record of 6 octets
+UZ_HRPD = uz_entry(0, 3, 0x8003, 0, b"", 2, 5, [(0x0006ABCDEF01, 48)])
+PZ = Puzl([(1, 0x1234, UZ_HOME)])
+step("PUZL CONFIGURATION REQUEST, PUZL dimensions", cfg2(b"\x00"), cfg2_rsp(0, PZ.dims()))
+step("PUZL CONFIGURATION REQUEST, PUZL priorities from 0", cfg2(bytes.fromhex("01000005")),
+     cfg2_rsp(1, PZ.prios(0, 5)))
+step("PUZL CONFIGURATION REQUEST, PUZL priorities from 1: no such user zone", cfg2(bytes.fromhex("01000105")),
+     cfg2_rsp(1, Bits().put(0, 1).put(1, 16).put(0, 8).bytes(), 2))
+step("PUZL CONFIGURATION REQUEST, user zone HOME", cfg2(bytes([2]) + ids(1, 0x1234)[:2] + (0x1234).to_bytes(2, "big") + bytes.fromhex("000040")),
+     cfg2_rsp(2, ids(1, 0x1234)[:3] + bytes([((0x1234 << 1) & 0xFF) | 1]) + bytes([0, 0, len(UZ_HOME)]) + UZ_HOME))
+step("PUZL CONFIGURATION REQUEST, user zone HOME from octet 3, 4 octets", cfg2(bytes.fromhex("0200011234000304")),
+     cfg2_rsp(2, ids(1, 0x1234) + bytes([0, 3, 4]) + UZ_HOME[3:7]))
+step("PUZL CONFIGURATION REQUEST, user zone HOME past its end", cfg2(bytes.fromhex("02000112340100ff")),
+     cfg2_rsp(2, ids(1, 0x1234) + bytes([1, 0, 0]), 2))
+step("PUZL CONFIGURATION REQUEST, user zone 2: not in the list", cfg2(bytes.fromhex("0200021234000040")), cfg2_rsp(2, b"", 0x10))
+step("PUZL CONFIGURATION REQUEST, the list from user zone 0, octet 2, 3 octets", cfg2(bytes.fromhex("030000000203")),
+     cfg2_rsp(3, bytes([1, 0, 0, 2, 3]) + UZ_HOME[2:5]))
+step("PUZL CONFIGURATION REQUEST, the list from user zone 1", cfg2(bytes.fromhex("030001000040")),
+     cfg2_rsp(3, bytes([1, 0, 0, 0, 0]), 2))
+step("PUZL CONFIGURATION REQUEST, block 4", cfg2(b"\x04"), cfg2_rsp(4, b"", 7))
+step("PUZL CONFIGURATION REQUEST, priorities with Lc 1", cfg2(b"\x01"), "6700")
+step("PUZL DOWNLOAD REQUEST, insert WORK, segment 0", dl(2, 0, uz_seg(2, 0x1234, 0, 0, UZ_WORK[:10])), dl2_rsp(0, 0, 2, 0x1234))
+step("PUZL DOWNLOAD REQUEST, insert WORK, segment 1, the last", dl(2, 0, uz_seg(2, 0x1234, 1, 1, UZ_WORK[10:])),
+     dl2_rsp(0, 0, 2, 0x1234))
+step("PUZL DOWNLOAD REQUEST, insert HOME: already in the list", dl(2, 0, uz_seg(1, 0x1234, 1, 0, UZ_HOME)),
+     dl2_rsp(0, 0x0F, 1, 0x1234))
+step("PUZL DOWNLOAD REQUEST, update user zone 9: not in the list", dl(2, 1, uz_seg(9, 0x1234, 1, 0, UZ_HOME)),
+     dl2_rsp(1, 0x10, 9, 0x1234))
+step("PUZL DOWNLOAD REQUEST, insert HRPD, segment 1 first", dl(2, 0, uz_seg(0x8003, 0, 1, 1, UZ_HRPD)), dl2_rsp(0, 4))
+bad = UZ_HRPD[:-1] + bytes([UZ_HRPD[-1] ^ 1])
+step("PUZL DOWNLOAD REQUEST, insert HRPD with a wrong CRC", dl(2, 0, uz_seg(0x8003, 0, 1, 0, bad)), dl2_rsp(0, 9))
+step("PUZL DOWNLOAD REQUEST, insert HRPD under another UZ_ID", dl(2, 0, uz_seg(0x8004, 0, 1, 0, UZ_HRPD)), dl2_rsp(0, 4))
+step("PUZL DOWNLOAD REQUEST, insert HRPD", dl(2, 0, uz_seg(0x8003, 0, 1, 0, UZ_HRPD)), dl2_rsp(0, 0, 0x8003, 0))
+step("PUZL DOWNLOAD REQUEST, priority of HOME to 5", dl(2, 3, ids(1, 0x1234) + bytes([5 << 5])), dl2_rsp(3, 0, 1, 0x1234))
+step("PUZL DOWNLOAD REQUEST, PUZL flags", dl(2, 4, bytes.fromhex("0002011107")), dl2_rsp(4, 0))
+step("PUZL DOWNLOAD REQUEST, delete user zone 9", dl(2, 2, ids(9, 0x1234)), dl2_rsp(2, 0x10, 9, 0x1234))
+step("PUZL DOWNLOAD REQUEST, delete of 3 octets", dl(2, 2, ids(9, 0x1234)[:3]), dl2_rsp(2, 2))
+step("PUZL DOWNLOAD REQUEST, block 5", dl(2, 5, b"\x00"), dl2_rsp(5, 7))
+step("COMMIT: the PUZL", "80cc000001", "009000")
+PZ.hdr = bytes.fromhex("0002011107")
+PZ.e = [(1, 0x1234, with_prio(UZ_HOME, 5)), (2, 0x1234, UZ_WORK), (0x8003, 0, UZ_HRPD)]
+step("PUZL CONFIGURATION REQUEST, PUZL dimensions after COMMIT", cfg2(b"\x00"), cfg2_rsp(0, PZ.dims()))
+step("PUZL CONFIGURATION REQUEST, PUZL priorities after COMMIT", cfg2(bytes.fromhex("01000010")), cfg2_rsp(1, PZ.prios(0, 16)))
+allz = b"".join(bytes([1, 0, 0, len(e[2])]) + e[2] for e in PZ.e)
+step("PUZL CONFIGURATION REQUEST, the whole list", cfg2(bytes.fromhex("0300000000ff")), cfg2_rsp(3, bytes([3]) + allz))
+step("PUZL CONFIGURATION REQUEST, the list from user zone 0, 20 octets", cfg2(bytes.fromhex("030000000014")),
+     cfg2_rsp(3, bytes([2, 1, 0, 0, len(PZ.e[0][2])]) + PZ.e[0][2] +
+              bytes([0, 0, 0, 20 - len(PZ.e[0][2])]) + PZ.e[1][2][:20 - len(PZ.e[0][2])]))
+UZ_HRPD2 = uz_entry(0, 3, 0x8003, 0, b"", 3, 5, [(0x0005123456, 40)])
+step("PUZL DOWNLOAD REQUEST, delete WORK", dl(2, 2, ids(2, 0x1234)), dl2_rsp(2, 0, 2, 0x1234))
+step("PUZL DOWNLOAD REQUEST, update HRPD", dl(2, 1, uz_seg(0x8003, 0, 1, 0, UZ_HRPD2)), dl2_rsp(1, 0, 0x8003, 0))
+step("COMMIT: WORK deleted, HRPD updated", "80cc000001", "009000")
+PZ.e = [(1, 0x1234, with_prio(UZ_HOME, 5)), (0x8003, 0, UZ_HRPD2)]
+step("PUZL CONFIGURATION REQUEST, PUZL dimensions after the second COMMIT", cfg2(b"\x00"), cfg2_rsp(0, PZ.dims()))
+step("PUZL CONFIGURATION REQUEST, user zone HRPD", cfg2(bytes.fromhex("0280030000000040")),
+     cfg2_rsp(2, ids(0x8003, 0)[:3] + b"\x01" + bytes([0, 0, len(UZ_HRPD2)]) + UZ_HRPD2))
+# -------------------------------------------------------------------- MMS
+# (C.S0016 3.3.1.22, 3.3.1.23, 3.5.12, 4.5.10; C.S0023 4.5.19, 4.5.20)
+def cfg4(block):
+    return "8054000401%02x" % block + "00"
+
+
+def cfg4_rsp(block, data, rc=0):
+    return "%02x%02x%02x" % (block, len(data), rc) + data.hex() + "9000"
+
+
+def mms_uris(uris):
+    b = Bits().put(len(uris), 4)
+    for i, u in uris:
+        b.put(i, 4).put(len(u), 8)
+        for c in u:
+            b.put(c, 8)
+    return b.bytes()
+
+
+MMS1 = b"http://mms.open-uicc.test/"
+step("MMS CONFIGURATION REQUEST, MMS URIs", cfg4(0), cfg4_rsp(0, mms_uris([(0, MMS1)])))
+step("MMS CONFIGURATION REQUEST, MMS URI capabilities", cfg4(1), cfg4_rsp(1, bytes.fromhex("464000")))
+step("MMS CONFIGURATION REQUEST, block 2", cfg4(2), cfg4_rsp(2, b"", 7))
+step("MMS CONFIGURATION REQUEST, Lc 4", "805400040400000000" + "00", "6700")
+MMS2 = b"http://mmsc.example/mms"
+step("MMS DOWNLOAD REQUEST, URI 2 after the last set", dl(4, 0, mms_uris([(2, MMS2)])), "00049000")
+step("MMS DOWNLOAD REQUEST, 5 URIs", dl(4, 0, mms_uris([(i, b"x") for i in range(5)])), "002c9000")
+step("MMS DOWNLOAD REQUEST, a URI of 101 octets", dl(4, 0, mms_uris([(0, b"h" * 101)])), "002d9000")
+step("MMS DOWNLOAD REQUEST, a URI with a space", dl(4, 0, mms_uris([(0, b"http://a b/")])), "002e9000")
+step("MMS DOWNLOAD REQUEST, an octet more", dl(4, 0, mms_uris([(0, MMS2)]) + b"\x00"), "00029000")
+step("MMS DOWNLOAD REQUEST, block 1", dl(4, 1, b"\x00"), "01079000")
+step("MMS DOWNLOAD REQUEST, URI 0 and a new set 1", dl(4, 0, mms_uris([(1, b"sip:mms@open-uicc.test"), (0, MMS2)])), "00009000")
+step("COMMIT: the MMS URIs", "80cc000001", "009000")
+step("MMS CONFIGURATION REQUEST, MMS URIs after COMMIT", cfg4(0),
+     cfg4_rsp(0, mms_uris([(0, MMS2), (1, b"sip:mms@open-uicc.test")])))
+icp = (bytes.fromhex("ab") + bytes([3 + 2 + len(MMS2)]) + bytes.fromhex("800101") + bytes([0x81, len(MMS2)]) + MMS2 +
+       bytes.fromhex("ab") + bytes([3 + 2 + 22]) + bytes.fromhex("800101") + bytes([0x81, 22]) + b"sip:mms@open-uicc.test")
+step("SELECT EF.MMSICP", "00a4000c02" + "6f67")
+step("READ BINARY EF.MMSICP: the sets", "00b00000%02x" % (len(icp) + 1), icp.hex() + "ff9000")
+
+# ------------------------------------------------------------------- MMSS
+# (C.S0016 3.3.1.24, 3.3.1.25, 3.5.13, 3.5.14, 4.5.11; C.S0065 9.4.2.4 g,
+# 9.4.2.5 g; C.S0074-B 3.1)
+def cfg6(block, off=0, mx=0x40):
+    return "8054000604%02x%04x%02x" % (block, off, mx) + "00"
+
+
+def mmss_list(body):
+    d = (len(body) + 4).to_bytes(2, "big") + body
+    return d + crc16(d).to_bytes(2, "big")
+
+
+MLPL = mmss_list(Bits().put(1, 8).put(1, 16).put(1, 8).put(1, 8).put(0x01, 8).put(0x001, 12).put(0, 8).bytes())
+MSPL = mmss_list(Bits().put(1, 8).put(1, 16).put(1, 8).put(0, 8).put(2, 8)
+                 .put(7, 8).put(0, 4).put(1, 1).put(0, 3).put(0, 1).put(3, 8).put(0, 4).put(0, 1).put(1, 3).put(0, 1).bytes())
+step("MMSS CONFIGURATION REQUEST, AIR_INT_TYPE supported", cfg6(0), "000008" + "3e00000000000000" + "9000")
+step("MMSS CONFIGURATION REQUEST, MMSS mode settings", cfg6(1), "010001" + "07" + "9000")
+step("MMSS CONFIGURATION REQUEST, the MLPL", cfg6(2),
+     "0200%02x" % (4 + len(MLPL)) + "01" + "0000" + "%02x" % len(MLPL) + MLPL.hex() + "9000")
+step("MMSS CONFIGURATION REQUEST, the MSPL from octet 4, 3 octets", cfg6(3, 4, 3),
+     "030007" + "00" + "0004" + "03" + MSPL[4:7].hex() + "9000")
+step("MMSS CONFIGURATION REQUEST, the MSPL past its end", cfg6(3, 0x40), "030204" + "00004000" + "9000")
+step("MMSS CONFIGURATION REQUEST, WLAN parameters", cfg6(4), "040700" + "9000")
+step("MMSS CONFIGURATION REQUEST, Lc 1", "8054000601" + "00" + "00", "6700")
+
+
+def mseg(last, off, data):
+    return bytes([last]) + off.to_bytes(2, "big") + bytes([len(data)]) + data
+
+
+MSPL2 = mmss_list(Bits().put(1, 8).put(2, 16).put(1, 8).put(0, 8).put(1, 8)
+                  .put(4, 8).put(0, 4).put(1, 1).put(2, 3).put(1, 1).put(0, 6).bytes())
+step("MMSS DOWNLOAD REQUEST, mode: manual only", dl(6, 0, b"\x01"), "0000" + "000000" + "9000")
+step("MMSS DOWNLOAD REQUEST, mode with a reserved bit", dl(6, 0, b"\x09"), "0004" + "000000" + "9000")
+step("MMSS DOWNLOAD REQUEST, mode of 2 octets", dl(6, 0, b"\x01\x00"), "0002" + "000000" + "9000")
+step("MMSS DOWNLOAD REQUEST, MSPL segment 1", dl(6, 2, mseg(0, 0, MSPL2[:5])), "0200" + "000005" + "9000")
+step("MMSS DOWNLOAD REQUEST, MSPL past the EF", dl(6, 2, mseg(0, 0x7E, b"\x00\x00\x00")), "0235" + "007e03" + "9000")
+bad = MSPL2[:-1] + bytes([MSPL2[-1] ^ 0x10])
+step("MMSS DOWNLOAD REQUEST, MSPL last segment with a wrong CRC", dl(6, 2, mseg(1, 5, bad[5:])),
+     "0209" + "0005%02x" % (len(MSPL2) - 5) + "9000")
+step("MMSS DOWNLOAD REQUEST, MSPL segment 1 again", dl(6, 2, mseg(0, 0, MSPL2[:5])), "0200" + "000005" + "9000")
+step("MMSS DOWNLOAD REQUEST, MSPL last segment", dl(6, 2, mseg(1, 5, MSPL2[5:])), "0200" + "0005%02x" % (len(MSPL2) - 5) + "9000")
+step("MMSS DOWNLOAD REQUEST, MLPL past the EF", dl(6, 1, mseg(1, 0x80, b"\x00")), "0134" + "008001" + "9000")
+step("MMSS DOWNLOAD REQUEST, WLAN parameters", dl(6, 3, b"\x00"), "0307" + "000000" + "9000")
+step("COMMIT: the MMSS mode and MSPL", "80cc000001", "009000")
+step("MMSS CONFIGURATION REQUEST, the mode after COMMIT", cfg6(1), "010001" + "01" + "9000")
+step("MMSS CONFIGURATION REQUEST, the MSPL after COMMIT", cfg6(3),
+     "0300%02x" % (4 + len(MSPL2)) + "01" + "0000" + "%02x" % len(MSPL2) + MSPL2.hex() + "9000")
+step("MMSS CONFIGURATION REQUEST, the MLPL unchanged", cfg6(2),
+     "0200%02x" % (4 + len(MLPL)) + "01" + "0000" + "%02x" % len(MLPL) + MLPL.hex() + "9000")
+
 print("/* SPDX-License-Identifier: CC-BY-SA-4.0 */")
 print("/* made by gen_vectors.py: name, command ('reset': a card reset), response (data and SW) */")
 print("static const struct step {\n\tconst char *name;\n\tconst char *apdu;\n\tconst char *rsp;\n} steps[] = {")

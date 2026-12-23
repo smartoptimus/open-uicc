@@ -24,6 +24,9 @@ set(uicc_collection
 	uicc_auth.c
 	uicc_csim.c
 	uicc_csim_3gpd.c
+	uicc_csim_lists.c
+	uicc_csim_mms.c
+	uicc_csim_puzl.c
 	uicc_csim_otasp.c
 	uicc_eap.c
 	uicc_suci.c

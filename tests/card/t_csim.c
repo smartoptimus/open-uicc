@@ -318,6 +318,31 @@ void t_csim_otasp(void)
 		CHECK(rsp_len >= 7 && rsp[0] == 0x01 && rsp[1] == 0x00 && rsp[4] == 0 && rsp[5] == 0 &&
 		      rsp_len == 7u + rsp[6] && rsp[6] == (cur < 16 ? cur : 16) && (rsp[3] & 1) == (cur <= 16));
 	}
+	/* PUZL dimensions (17 octets), the home system tag, MMS URI
+	 * capabilities (3 octets), the air interfaces of MMSS (8 octets): the
+	 * format when the card has them */
+	if (tx("8054 0002 01 00 00") == 0x9000) {
+		CHECK(rsp_len >= 3 && rsp[0] == 0x00 && rsp_len == 3u + rsp[2]);
+		if (rsp_len >= 3 && rsp[1] == 0x00)
+			CHECK(rsp[2] == 17);
+		else if (rsp_len >= 2)
+			note("PUZL dimensions: result code %02X", rsp[1]);
+	}
+	if (tx("8054 0005 04 00 0000 20 00") == 0x9000) {
+		CHECK(rsp_len >= 3 && rsp[0] == 0x00 && rsp_len == 3u + rsp[2]);
+		if (rsp_len >= 5 && rsp[1] == 0x00)
+			CHECK(rsp[2] == 2 + (rsp[4] & 0x1F));
+	}
+	if (tx("8054 0004 01 01 00") == 0x9000) {
+		CHECK(rsp_len >= 3 && rsp[0] == 0x01 && rsp_len == 3u + rsp[1]);
+		if (rsp_len >= 3 && rsp[2] == 0x00)
+			CHECK(rsp[1] == 3);
+	}
+	if (tx("8054 0006 04 00 0000 00 00") == 0x9000) {
+		CHECK(rsp_len >= 3 && rsp[0] == 0x00 && rsp_len == 3u + rsp[2]);
+		if (rsp_len >= 3 && rsp[1] == 0x00)
+			CHECK(rsp[2] == 8);
+	}
 	/* key exchange of A_KEY_P_REV 3, no COMMIT */
 	REQUIRE(hex2bin(p, sizeof(p), p1024) == 128);
 	CHECK_SW(tx("8050 0001 02 01 00 00"), 0x9000);

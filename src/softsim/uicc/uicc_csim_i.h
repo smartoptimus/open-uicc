@@ -77,6 +77,7 @@ struct ss_lchan;
 
 struct ss_csim_otasp;
 struct ss_csim_3gpd;
+struct ss_csim_lists;
 struct ss_csim_ipauth;
 
 struct ss_csim {
@@ -154,6 +155,85 @@ int ss_csim_3gpd_download(struct ss_apdu *apdu, struct ss_csim_otasp *o, struct 
 			  uint8_t *data, size_t len);
 int ss_csim_3gpd_commit(const struct ss_lchan *lchan, struct ss_csim_3gpd *pd);
 void ss_csim_3gpd_free(struct ss_csim_3gpd **pd);
+/* The CRC of the preferred roaming and system tag lists (C.S0016 3.5.5.1,
+ * 3.5.11.1) */
+uint16_t ss_csim_crc16(const uint8_t *data, size_t len);
+/* System Tag blocks of OTASP (uicc_csim_lists.c): SYSTEM TAG CONFIGURATION
+ * REQUEST, SYSTEM TAG DOWNLOAD REQUEST of the decrypted data (into *l), the
+ * COMMIT (-1 if a write failed) */
+int ss_csim_tag_configuration(struct ss_apdu *apdu, struct ss_csim_otasp *o);
+int ss_csim_tag_download(struct ss_apdu *apdu, struct ss_csim_lists **l, uint8_t block, uint8_t *data, size_t len);
+int ss_csim_lists_commit(const struct ss_lchan *lchan, struct ss_csim_lists *l);
+void ss_csim_lists_free(struct ss_csim_lists **l);
+/* PUZL blocks of OTASP (uicc_csim_puzl.c): PUZL CONFIGURATION REQUEST, PUZL
+ * DOWNLOAD REQUEST of the decrypted data, the COMMIT (-1 if the new list
+ * does not fit or a write failed) */
+struct ss_csim_puzl;
+int ss_csim_puzl_configuration(struct ss_apdu *apdu, struct ss_csim_otasp *o);
+int ss_csim_puzl_download(struct ss_apdu *apdu, struct ss_csim_puzl **p, uint8_t block, const uint8_t *data,
+			  size_t len);
+int ss_csim_puzl_commit(const struct ss_lchan *lchan, struct ss_csim_puzl *p);
+void ss_csim_puzl_free(struct ss_csim_puzl **p);
+/* MMS and MMSS blocks of OTASP (uicc_csim_mms.c) */
+struct ss_csim_mms;
+int ss_csim_mms_configuration(struct ss_apdu *apdu, struct ss_csim_otasp *o);
+int ss_csim_mms_download(struct ss_apdu *apdu, struct ss_csim_mms **m, uint8_t block, const uint8_t *data, size_t len);
+int ss_csim_mmss_configuration(struct ss_apdu *apdu, struct ss_csim_otasp *o);
+int ss_csim_mmss_download(struct ss_apdu *apdu, struct ss_csim_mms **m, uint8_t block, const uint8_t *data, size_t len);
+int ss_csim_mms_commit(const struct ss_lchan *lchan, struct ss_csim_mms *m);
+void ss_csim_mms_free(struct ss_csim_mms **m);
+
+/* Bits, most significant first (the convention of C.S0016) */
+struct ss_bits {
+	uint8_t *b;
+	size_t len, pos;
+	bool err;
+};
+
+static inline uint32_t ss_bits_get(struct ss_bits *r, unsigned int n)
+{
+	uint32_t v = 0;
+
+	while (n--) {
+		if (r->pos >= 8 * r->len) {
+			r->err = true;
+			return 0;
+		}
+		v = v << 1 | ((r->b[r->pos / 8] >> (7 - r->pos % 8)) & 1u);
+		r->pos++;
+	}
+	return v;
+}
+
+/* n bits passed over (more than 32 at a time) */
+static inline void ss_bits_skip(struct ss_bits *r, size_t n)
+{
+	if (r->pos + n > 8 * r->len) {
+		r->err = true;
+		r->pos = 8 * r->len;
+		return;
+	}
+	r->pos += n;
+}
+
+/* The reserved bits up to a whole number of octets from the bit start */
+static inline void ss_bits_align(struct ss_bits *r, size_t start)
+{
+	ss_bits_skip(r, (8 - (r->pos - start) % 8) % 8);
+}
+
+static inline void ss_bits_put(struct ss_bits *w, uint32_t v, unsigned int n)
+{
+	while (n--) {
+		if (w->pos >= 8 * w->len) {
+			w->err = true;
+			return;
+		}
+		if ((v >> n) & 1u)
+			w->b[w->pos / 8] |= (uint8_t)(0x80u >> (w->pos % 8));
+		w->pos++;
+	}
+}
 /* COMPUTE IP AUTHENTICATION: the command, its cases, the state freed */
 int ss_csim_cmd_compute_ip_auth(struct ss_apdu *apdu);
 enum ss_command_case ss_csim_ip_auth_case(const struct ss_apdu *apdu);

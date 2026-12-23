@@ -130,6 +130,21 @@ CC BY-SA 4.0.
   MN-HA authenticator, MIP-RRQ hash and MN-AAA authenticator in sequence with chained
   blocks, HRPD access authentication. MD5 (RFC 1321) in the crypto library. The test
   profile has the 3GPD EFs and services 8, 14 and 15.
+- The remaining blocks of OTASP on the CSIM (GENERIC CONFIGURATION and DOWNLOAD REQUEST
+  with P2 `02`, `04`, `05`, `06`): PUZL (C.S0016 3.5.6, 3.5.7, 4.5.6, `uicc_csim_puzl.c`):
+  dimensions, priorities, a user zone and the list in segments from EF.PUZL with the
+  limits of EF.MAXPUZL; user zones inserted and updated in segments (parsed for the
+  types 1 to 6 and checked with their CRC), deleted, with a new priority, the PUZL
+  flags; COMMIT writes the new list. System Tag (3.5.10, 3.5.11, 4.5.9,
+  `uicc_csim_lists.c`): the home system tag and the group tag, specific tag and call
+  prompt lists of EF.HOME_TAG, EF.GROUP_TAG, EF.SPECIFIC_TAG, EF.CALL_PROMPT in
+  segments with their CRC. MMS (3.5.12, 4.5.10, `uicc_csim_mms.c`): the MMS URIs are
+  the MMS Relay/Server addresses of the sets of EF.MMSICP, a new index starts a set.
+  MMSS (3.5.13, 3.5.14, 4.5.11): the mode settings, MLPL and MSPL of DF.MMSS
+  (C.S0074-B 3.1) in segments with their size and CRC; no WLAN parameters (no EF for
+  them). The test profile has EF.PUZL with one user zone, EF.MAXPUZL, EF.MMSICP with
+  service n19, larger tag EFs and DF.MMSS `5F3C` in DF.TELECOM. MMD has no command on
+  the CSIM (its parameters are the ISIM's).
 - The test algorithm of TS 34.108 §8.1.2 ("XOR-3G") as algorithm `02` of `a001`/`a012`:
   RES of a configurable length, CK, IK, AK, no SQN check, resynchronisation on AMF
   `FFFF`; the GSM context gives c2/c3 of it. A laboratory option bit in the key file
