@@ -2,8 +2,10 @@
  * SPDX-License-Identifier: CC-BY-SA-4.0
  *
  * Secured packets of ETSI TS 102 225 / 3GPP TS 31.115 carrying remote APDUs
- * of ETSI TS 102 226 (remote file management, compact format), see
- * uicc_remote_cmd.h.
+ * of ETSI TS 102 226, see uicc_remote_cmd.h: remote file management, and
+ * remote application management on the ISD (TAR 000000), in the compact and
+ * the expanded format (definite or indefinite length coding, found by the
+ * first byte, 5.3), with Immediate and Error Actions and Script Chaining.
  *
  * Command packet (TS 102 225 5.1.1):
  *   CPL(2) CHL(1) SPI(2) KIc(1) KID(1) TAR(3) | CNTR(5) PCNTR(1) [CC] data [padding]
@@ -57,9 +59,11 @@
 #include <open-uicc/softsim/utils.h>
 #include "crypto/ss_aes.h"
 #include "apdu.h"
+#include "applet.h"
 #include "context.h"
 #include "fcp.h"
 #include "fs.h"
+#include "proactive.h"
 #include "sw.h"
 #include "uicc_lchan.h"
 #include "uicc_pin.h"
@@ -164,7 +168,7 @@ enum por_mode {
  * ss_transact() also puts the SW after the data, hence 2 more. */
 #define SCRIPT_RSP_MAX (1 + 2 + sizeof(((struct ss_apdu *)0)->rsp) + 2)
 /* Header, checksum, script response, one block of padding */
-#define RSP_PACKET_MAX (RSP_HDR_LEN + OTA_INTEGRITY_LEN + SCRIPT_RSP_MAX + AES_BLOCKSIZE)
+#define RSP_PACKET_MAX (RSP_HDR_LEN + OTA_INTEGRITY_LEN + SCRIPT_RSP_MAX + 16 + AES_BLOCKSIZE)
 
 /* records of 3F00/A004 */
 struct key_record_aes {
@@ -547,31 +551,237 @@ static uint8_t check_cntr(const struct packet *p, uint64_t *cntr)
  * stopping after one that fails. out receives the number of commands
  * executed, the status word and data of the last one. Returns the response
  * length, 0 when no context could be had. */
-static size_t run_script(const uint8_t *tar, uint8_t *cmds, size_t cmds_len, uint8_t *out, size_t out_size,
-			 uint8_t *main_ctx_filelist)
+/* ------------------------------------------------------------------------
+ * Remote APDU scripts (TS 102 226 5)
+ * ---------------------------------------------------------------------- */
+
+/* Tags of TS 102 226 annex A (TS 101 220 7.2) */
+#define TAG_CMD_SCRIPT_DEF 0xAA
+#define TAG_CMD_SCRIPT_INDEF 0xAE
+#define TAG_RSP_SCRIPT_DEF 0xAB
+#define TAG_RSP_SCRIPT_INDEF 0xAF
+#define TAG_C_APDU 0x22
+#define TAG_R_APDU 0x23
+#define TAG_IMMEDIATE_ACTION 0x81
+#define TAG_ERROR_ACTION 0x82
+#define TAG_SCRIPT_CHAINING 0x83
+#define TAG_EXECUTED 0x80
+#define TAG_IMMEDIATE_RSP 0x81
+#define TAG_CHAINING_RSP 0x83
+#define TAG_BAD_FORMAT 0x90
+
+/* Bad format TLV error types (table 5.12) */
+#define BAD_UNKNOWN_TAG 0x01
+#define BAD_WRONG_LENGTH 0x02
+#define BAD_NO_LENGTH 0x03
+
+/* Immediate Action, referenced format (table 5.4) */
+#define IA_SESSION_INDICATION 0x81
+#define IA_EARLY_RESPONSE 0x82
+#define IA_SUSPENSION_ERROR 0x01
+
+/* Script Chaining values (table 5.9a) and results (table 5.16) */
+#define CHAIN_FIRST 0x01
+#define CHAIN_FIRST_KEEP 0x11
+#define CHAIN_MORE 0x02
+#define CHAIN_LAST 0x03
+#define CHAIN_NO_PREVIOUS 0x01
+#define CHAIN_NOT_SUPPORTED 0x02
+#define CHAIN_UNABLE 0x03
+
+/* Type of command of the proactive commands an action may issue (TS 102
+ * 223 9.4) */
+#define TOC_REFRESH 0x01
+#define TOC_PLAY_TONE 0x20
+#define TOC_DISPLAY_TEXT 0x21
+
+/* EF.RMA (TS 102 222 7.2): DF.TELECOM/6F53 */
+#define DF_TELECOM_FID 0x7F10
+#define EF_RMA_FID 0x6F53
+
+/* A command and the room for its response: data, SW */
+#define TPDU_MAX (5 + 255)
+#define RAPDU_MAX (256 + 2)
+
+/* Response data of the expanded format: room for the templates around
+ * one R-APDU as long as the compact format allows */
+#define EXP_RSP_MAX (SCRIPT_RSP_MAX + 16)
+
+/* The commands of a TAR in the range B0 00 10..1F act on the UICC file
+ * system with the ADF of the USIM (TS 31.116); TAR 00 00 00 is the Issuer
+ * Security Domain, the receiving application of remote application
+ * management (TS 101 220 annex D, TS 102 226 8) */
+static bool tar_is_usim(const uint8_t *tar)
 {
-	struct ss_context *ctx = ss_new_reporting_ctx(main_ctx_filelist);
+	return tar[0] == 0xB0 && tar[1] == 0x00 && (tar[2] & 0xF0) == 0x10;
+}
+
+static bool tar_is_ram(const uint8_t *tar)
+{
+#ifdef CONFIG_DISABLE_GP
+	(void)tar;
+	return false;
+#else
+	return tar[0] == 0x00 && tar[1] == 0x00 && tar[2] == 0x00;
+#endif
+}
+
+/* One TPDU on the context of the script: response data and SW to rsp
+ * (RAPDU_MAX bytes); returns their length, at least the 2 of the SW */
+static size_t tpdu(struct ss_context *ctx, const uint8_t *cmd, size_t cmd_len, uint8_t *rsp)
+{
+	uint8_t req[TPDU_MAX], out[2 + RAPDU_MAX];
+	size_t used = cmd_len, n;
+
+	assert(cmd_len <= sizeof(req));
+	memcpy(req, cmd, cmd_len);
+	n = ss_transact(ctx, out, sizeof(out), req, &used);
+	if (n < 2 || n > RAPDU_MAX) {
+		/* no R-APDU: report a technical problem */
+		rsp[0] = SS_SW_ERR_UNKNOWN >> 8;
+		rsp[1] = SS_SW_ERR_UNKNOWN & 0xFF;
+		return 2;
+	}
+	memcpy(rsp, out, n);
+	return n;
+}
+
+/* The context the commands of a script run on: the file system as the TAR
+ * says with the rights of ADM1, or the ISD selected for remote application
+ * management, where the secured packet takes the place of a secure channel
+ * session. It reports changed files to the main context. */
+static struct ss_context *script_ctx_new(struct ss_context *main_ctx, const uint8_t *tar)
+{
+	struct ss_context *ctx = ss_new_reporting_ctx(main_ctx ? main_ctx->fs_chg_filelist : NULL);
+
+	if (!ctx)
+		return NULL;
+	ss_reset(ctx);
+	/* the MF, or the ADF of an ADF RFM application, is implicitly
+	 * selected at the beginning of a command session (TS 102 226 7.2,
+	 * 7.3) */
+	ss_fs_select(&ctx->lchan.fs_path, 0x3F00);
+	if (tar_is_usim(tar))
+		ss_fs_select(&ctx->lchan.fs_path, 0x7FF0);
+	ss_uicc_lchan_pin_set(&ctx->lchan, SS_PIN_ADM1);
+#ifndef CONFIG_DISABLE_GP
+	if (tar_is_ram(tar)) {
+		static const uint8_t select_isd_hdr[] = { 0x00, 0xA4, 0x04, 0x00, sizeof(ss_gp_isd_aid) };
+		uint8_t cmd[sizeof(select_isd_hdr) + sizeof(ss_gp_isd_aid)], rsp[RAPDU_MAX];
+		size_t n;
+
+		ctx->remote_admin = true;
+		memcpy(cmd, select_isd_hdr, sizeof(select_isd_hdr));
+		memcpy(cmd + sizeof(select_isd_hdr), ss_gp_isd_aid, sizeof(ss_gp_isd_aid));
+		n = tpdu(ctx, cmd, sizeof(cmd), rsp);
+		if (rsp[n - 2] != 0x61 && !(rsp[n - 2] == 0x90 && rsp[n - 1] == 0x00)) {
+			SS_LOGP(SREMOTECMD, LERROR, "ISD not selectable for remote application management\n");
+			ss_free_ctx(ctx);
+			return NULL;
+		}
+	}
+#endif
+	return ctx;
+}
+
+/* Script chaining (TS 102 226 5.2.1.4, 7.0): the context at the end of a
+ * script that asked for it waits in the main context for the next script
+ * of the same TAR in this card session */
+static struct ss_context *chain_take(struct ss_context *main_ctx, const uint8_t *tar)
+{
+	struct ss_context *ctx;
+
+	if (!main_ctx || !main_ctx->remote_chain || memcmp(main_ctx->remote_chain_tar, tar, TAR_LEN) != 0)
+		return NULL;
+	ctx = main_ctx->remote_chain;
+	main_ctx->remote_chain = NULL;
+	return ctx;
+}
+
+static void chain_drop(struct ss_context *main_ctx, const uint8_t *tar)
+{
+	struct ss_context *ctx = chain_take(main_ctx, tar);
+
+	if (ctx)
+		ss_free_ctx(ctx);
+}
+
+static void chain_keep(struct ss_context *main_ctx, const uint8_t *tar, struct ss_context *ctx)
+{
+	if (!main_ctx) {
+		ss_free_ctx(ctx);
+		return;
+	}
+	if (main_ctx->remote_chain)
+		ss_free_ctx(main_ctx->remote_chain);
+	main_ctx->remote_chain = ctx;
+	memcpy(main_ctx->remote_chain_tar, tar, TAR_LEN);
+}
+
+/* The context established by INSTALL [for load] is kept over the scripts
+ * of the compact format until the last LOAD (TS 102 226 8.2.1.4) */
+static bool load_goes_on(struct ss_context *ctx, const uint8_t *tar)
+{
+#ifdef CONFIG_DISABLE_GP
+	(void)ctx;
+	(void)tar;
+	return false;
+#else
+	return tar_is_ram(tar) && ss_gp_load_pending(ctx);
+#endif
+}
+
+/* What a script left for the response */
+struct script_result {
+	/* response data length, 0 for no memory */
+	size_t len;
+	/* the script stopped at an error */
+	bool error;
+};
+
+/* Compact format (TS 102 226 5.1): T=0 TPDUs one after the other until the
+ * end or the first error; the response is the number of commands, the SW
+ * and data of the last one */
+static struct script_result run_compact(struct ss_context *main_ctx, const uint8_t *tar, uint8_t *cmds, size_t cmds_len,
+					uint8_t *out, size_t out_size)
+{
+	struct script_result res = { 0 };
+	struct ss_context *ctx;
 	size_t used, rsp_len = 0;
 	uint16_t sw;
 
+	/* a LOAD sequence of remote application management goes on from
+	 * the script before (TS 102 226 8.2.1.4); otherwise not part of a
+	 * chain, the script starts afresh */
+	ctx = tar_is_ram(tar) ? chain_take(main_ctx, tar) : NULL;
+	if (!ctx) {
+		chain_drop(main_ctx, tar);
+		ctx = script_ctx_new(main_ctx, tar);
+	}
 	if (!ctx)
-		return 0;
-	ss_reset(ctx);
-	/* TARs B0 00 10..1F: UICC file system with the ADF of the USIM; other
-	 * TARs keep the MF */
-	if (tar[0] == 0xB0 && tar[1] == 0x00 && (tar[2] & 0xF0) == 0x10)
-		ss_fs_select(&ctx->lchan.fs_path, 0x7FF0);
-	/* the remote entity acts with the rights of ADM1 */
-	ss_uicc_lchan_pin_set(&ctx->lchan, SS_PIN_ADM1);
+		return res;
 
 	out[0] = 0;
+	out[1] = SS_SW_OK >> 8;
+	out[2] = SS_SW_OK & 0xFF;
+	rsp_len = 2;
 	/* shorter than a command header: leftover, not a command */
 	while (cmds_len >= 5) {
+		out[0]++;
+		/* SELECT would leave the ISD, which receives every command of
+		 * remote application management (TS 102 226 8.1) */
+		if (tar_is_ram(tar) && cmds[1] == 0xA4) {
+			rsp_len = 2;
+			out[1] = SS_SW_ERR_INS >> 8;
+			out[2] = SS_SW_ERR_INS & 0xFF;
+			cmds_len = 0;
+			res.error = true;
+			break;
+		}
 		used = cmds_len;
 		/* the data goes behind count and SW, ss_transact() puts the
 		 * SW at its end */
 		rsp_len = ss_transact(ctx, out + 3, out_size - 3, cmds, &used);
-		out[0]++;
 		if (rsp_len < 2) {
 			/* no R-APDU at all: report a technical problem */
 			rsp_len = 2;
@@ -584,19 +794,535 @@ static size_t run_script(const uint8_t *tar, uint8_t *cmds, size_t cmds_len, uin
 		cmds_len -= used;
 		sw = (uint16_t)(out[1] << 8 | out[2]);
 		SS_LOGP(SREMOTECMD, LDEBUG, "remote command %u: %04x\n", out[0], sw);
-		if (!ss_sw_is_successful(sw))
+		if (!ss_sw_is_successful(sw)) {
+			res.error = true;
 			break;
+		}
 	}
 	if (cmds_len)
 		SS_LOGP(SREMOTECMD, LINFO, "%zu bytes after the last remote command not run\n", cmds_len);
-	ss_free_ctx(ctx);
+	if (load_goes_on(ctx, tar))
+		chain_keep(main_ctx, tar, ctx);
+	else
+		ss_free_ctx(ctx);
 	/* count, SW and data (rsp_len counts data and SW) */
-	return rsp_len + 1;
+	res.len = rsp_len + 1;
+	return res;
 }
 
-/* Build a response packet in buf around data_len bytes of data that the
- * caller put at buf + RSP_HDR_LEN + out_cc_len(p). Returns its length, 0
- * if it could not be secured (then nothing is left in buf). */
+/* State of an expanded format script */
+struct exp_run {
+	struct ss_context *main_ctx, *ctx;
+	const uint8_t *tar;
+	bool indefinite;
+	/* command TLVs executed so far */
+	unsigned int count;
+	/* R-APDU TLVs, Bad format TLV, or an action response */
+	uint8_t body[EXP_RSP_MAX];
+	size_t body_len;
+	/* start of the last R-APDU TLV when only the last command's R-APDU
+	 * is kept (case 1 and 3 commands of the definite coding), else
+	 * SIZE_MAX */
+	size_t tentative;
+	/* the script began with a Script Chaining TLV, which asks to keep
+	 * the context at the end */
+	bool chained, keep;
+	/* proactive session indication found */
+	bool session_indication;
+	/* a proactive session was ongoing when the script started */
+	bool busy;
+	/* the last Error Action TLV: v NULL for none or no action */
+	const uint8_t *error_action;
+	size_t error_action_len;
+	/* response sent early: the response as it was then */
+	bool early;
+	unsigned int early_count;
+	uint8_t early_body[EXP_RSP_MAX];
+	size_t early_body_len;
+};
+
+/* BER length (TS 101 220 7.1.2, 1 to 3 bytes) at s[*pos]; false when there
+ * is none */
+static bool ber_len(const uint8_t *s, size_t end, size_t *pos, size_t *len)
+{
+	uint8_t b;
+
+	if (*pos >= end)
+		return false;
+	b = s[(*pos)++];
+	if (b < 0x80) {
+		*len = b;
+		return true;
+	}
+	if (b == 0x81 && *pos + 1 <= end) {
+		*len = s[*pos];
+		*pos += 1;
+		return true;
+	}
+	if (b == 0x82 && *pos + 2 <= end) {
+		*len = (size_t)s[*pos] << 8 | s[*pos + 1];
+		*pos += 2;
+		return true;
+	}
+	return false;
+}
+
+/* Length field of a BER-TLV for len; returns its size */
+static size_t ber_len_put(uint8_t *buf, size_t len)
+{
+	if (len < 0x80) {
+		buf[0] = (uint8_t)len;
+		return 1;
+	}
+	if (len <= 0xFF) {
+		buf[0] = 0x81;
+		buf[1] = (uint8_t)len;
+		return 2;
+	}
+	buf[0] = 0x82;
+	buf[1] = (uint8_t)(len >> 8);
+	buf[2] = (uint8_t)len;
+	return 3;
+}
+
+/* Room left in the response body; the templates around it are counted in
+ * EXP_RSP_MAX */
+static size_t body_room(const struct exp_run *r)
+{
+	return sizeof(r->body) - r->body_len;
+}
+
+static void body_drop_tentative(struct exp_run *r)
+{
+	if (r->tentative != SIZE_MAX) {
+		r->body_len = r->tentative;
+		r->tentative = SIZE_MAX;
+	}
+}
+
+/* A TLV with a one byte value (Bad format, action responses) */
+static void body_put_byte_tlv(struct exp_run *r, uint8_t tag, uint8_t value)
+{
+	if (body_room(r) < 3)
+		r->body_len = sizeof(r->body) - 3;
+	r->body[r->body_len++] = tag;
+	r->body[r->body_len++] = 1;
+	r->body[r->body_len++] = value;
+}
+
+/* A response as in tables 5.13 and 5.15: the number of executed command
+ * TLVs and the one response TLV */
+static void body_only(struct exp_run *r, uint8_t tag, uint8_t value)
+{
+	r->body_len = 0;
+	r->tentative = SIZE_MAX;
+	body_put_byte_tlv(r, tag, value);
+}
+
+/* Issue the proactive command of an action: tlvs are its COMPREHENSION-TLV
+ * data objects. Only the commands of table 5.5 (immediate) or 5.9 (error)
+ * are issued; others are not defined and so left out, and so are commands
+ * while another proactive session is ongoing without the proactive session
+ * indication. */
+static void action_issue(struct exp_run *r, const uint8_t *tlvs, size_t len, bool immediate)
+{
+	size_t pos = 0, l, v;
+	uint8_t toc = 0;
+	bool found = false;
+
+	if (!r->main_ctx || (r->busy && !r->session_indication)) {
+		SS_LOGP(SREMOTECMD, LINFO, "proactive session ongoing, action left out\n");
+		return;
+	}
+	/* the type of command from the command details */
+	while (pos + 2 <= len && !found) {
+		uint8_t tag = tlvs[pos++] & 0x7F;
+
+		v = pos;
+		if (!ber_len(tlvs, len, &v, &l) || l > len - v)
+			break;
+		if (tag == TS_101_220_IEI_CMD_DETAILS && l == 3) {
+			toc = tlvs[v + 1];
+			found = true;
+		}
+		pos = v + l;
+	}
+	if (!found || !(toc == TOC_DISPLAY_TEXT || toc == TOC_PLAY_TONE || (immediate && toc == TOC_REFRESH))) {
+		SS_LOGP(SREMOTECMD, LINFO, "action with proactive command %02x left out\n", toc);
+		return;
+	}
+	if (ss_proactive_put(r->main_ctx, NULL, tlvs, len) < 0)
+		SS_LOGP(SREMOTECMD, LINFO, "proactive command of an action not issued\n");
+}
+
+/* An action referencing a record of EF.RMA: the record holds the length (a
+ * BER length) and the COMPREHENSION-TLV data objects */
+static void action_issue_record(struct exp_run *r, uint8_t record, bool immediate)
+{
+	struct ss_list path;
+	struct ss_buf *buf = NULL;
+	size_t pos = 0, len;
+
+	ss_fs_init(&path);
+	if (ss_fs_select(&path, DF_TELECOM_FID) == 0 && ss_fs_select(&path, EF_RMA_FID) == 0)
+		buf = ss_fs_read_file_record(&path, record);
+	if (!buf || !ber_len(buf->data, buf->len, &pos, &len) || len > buf->len - pos || len < 2)
+		SS_LOGP(SREMOTECMD, LERROR, "EF.RMA record %u not usable\n", record);
+	else
+		action_issue(r, buf->data + pos, len, immediate);
+	ss_buf_free(buf);
+	ss_path_reset(&path);
+}
+
+static void action_run(struct exp_run *r, const uint8_t *v, size_t len, bool immediate)
+{
+	if (len == 1 && v[0] >= 0x01 && v[0] <= 0x7F)
+		action_issue_record(r, v[0], immediate);
+	else if (len > 1)
+		action_issue(r, v, len, immediate);
+}
+
+/* Script Chaining TLV; false when the script ends with a chaining error */
+static bool exp_chaining(struct exp_run *r, uint8_t value)
+{
+	switch (value) {
+	case CHAIN_FIRST:
+		chain_drop(r->main_ctx, r->tar);
+		r->keep = true;
+		return true;
+	case CHAIN_MORE:
+	case CHAIN_LAST:
+		r->ctx = chain_take(r->main_ctx, r->tar);
+		if (!r->ctx) {
+			body_only(r, TAG_CHAINING_RSP, CHAIN_NO_PREVIOUS);
+			return false;
+		}
+		r->keep = value == CHAIN_MORE;
+		return true;
+	case CHAIN_FIRST_KEEP:
+		/* keeping the context over a reset is for RFM only, and this
+		 * card does not store it */
+		chain_drop(r->main_ctx, r->tar);
+		body_only(r, TAG_CHAINING_RSP, tar_is_ram(r->tar) ? CHAIN_NOT_SUPPORTED : CHAIN_UNABLE);
+		return false;
+	default:
+		chain_drop(r->main_ctx, r->tar);
+		body_only(r, TAG_CHAINING_RSP, CHAIN_UNABLE);
+		return false;
+	}
+}
+
+/* Run a C-APDU (TS 102 223 8.35: CLA INS P1 P2 [Lc data] [Le]); false when
+ * the script ends here */
+static bool exp_capdu(struct exp_run *r, const uint8_t *v, size_t len, uint8_t *bad)
+{
+	uint8_t cmd[TPDU_MAX], rsp[RAPDU_MAX], gr[5], more[RAPDU_MAX];
+	size_t lc = 0, le = 0, n, m, data_len, room, at;
+	bool has_le = false, ok = true;
+	uint16_t sw;
+
+	/* the R-APDU of the previous command without Le was not the last */
+	body_drop_tentative(r);
+	if (len < 4) {
+		*bad = BAD_WRONG_LENGTH;
+		return false;
+	}
+	if (len == 5) {
+		has_le = true;
+		le = v[4] ? v[4] : 256;
+	} else if (len > 5) {
+		lc = v[4];
+		if (lc == 0 || (len != 5 + lc && len != 6 + lc)) {
+			*bad = BAD_WRONG_LENGTH;
+			return false;
+		}
+		if (len == 6 + lc) {
+			has_le = true;
+			le = v[5 + lc] ? v[5 + lc] : 256;
+		}
+	}
+	/* R-APDU TLV of at least the SW must fit, else the command is not
+	 * run */
+	if (body_room(r) < 4) {
+		r->count--;
+		return false;
+	}
+	if (!r->ctx) {
+		r->ctx = script_ctx_new(r->main_ctx, r->tar);
+		if (!r->ctx) {
+			r->count--;
+			return false;
+		}
+	}
+
+	memcpy(cmd, v, 4);
+	cmd[4] = lc ? (uint8_t)lc : (has_le && lc == 0 ? v[4] : 0);
+	memcpy(cmd + 5, v + 5, lc);
+	if (tar_is_ram(r->tar) && v[1] == 0xA4) {
+		/* SELECT would leave the ISD (TS 102 226 8.1) */
+		rsp[0] = SS_SW_ERR_INS >> 8;
+		rsp[1] = SS_SW_ERR_INS & 0xFF;
+		n = 2;
+	} else {
+		n = tpdu(r->ctx, cmd, 5 + lc, rsp);
+		/* case 2 with a wrong length: again with the length the card
+		 * has */
+		if (lc == 0 && has_le && rsp[n - 2] == 0x6C) {
+			cmd[4] = rsp[n - 1];
+			n = tpdu(r->ctx, cmd, 5, rsp);
+		}
+	}
+	/* T=0: the response data of a case 4 command by GET RESPONSE; the
+	 * expanded format has no GET RESPONSE of its own (5.2.1.1) */
+	while (rsp[n - 2] == 0x61) {
+		if (!has_le) {
+			/* no response data wanted */
+			rsp[0] = SS_SW_OK >> 8;
+			rsp[1] = SS_SW_OK & 0xFF;
+			n = 2;
+			break;
+		}
+		gr[0] = v[0] & 0x80 ? 0x00 : (uint8_t)(v[0] & 0xF0);
+		gr[1] = 0xC0;
+		gr[2] = 0x00;
+		gr[3] = 0x00;
+		gr[4] = rsp[n - 1];
+		m = tpdu(r->ctx, gr, sizeof(gr), more);
+		data_len = n - 2;
+		if (data_len + m > sizeof(rsp)) {
+			m = sizeof(rsp) - data_len;
+			more[m - 2] = 0x62;
+			more[m - 1] = 0xF1;
+		}
+		memcpy(rsp + data_len, more, m);
+		n = data_len + m;
+	}
+	data_len = n - 2;
+	if (has_le && le < data_len) {
+		memmove(rsp + le, rsp + data_len, 2);
+		data_len = le;
+		n = le + 2;
+	}
+	sw = (uint16_t)(rsp[n - 2] << 8 | rsp[n - 1]);
+
+	/* R-APDU TLV (TS 102 223 8.36): data and SW, truncated to the room
+	 * with SW '62 F1', which ends the script */
+	room = body_room(r);
+	if (n + 4 > room) {
+		data_len = room - 4 - 2;
+		n = data_len + 2;
+		rsp[n - 2] = 0x62;
+		rsp[n - 1] = 0xF1;
+		sw = 0x62F1;
+		ok = false;
+	}
+	at = r->body_len;
+	r->body[r->body_len++] = TAG_R_APDU;
+	r->body_len += ber_len_put(r->body + r->body_len, n);
+	memmove(r->body + r->body_len, rsp, data_len);
+	r->body[r->body_len + data_len] = rsp[n - 2];
+	r->body[r->body_len + data_len + 1] = rsp[n - 1];
+	r->body_len += n;
+	/* definite coding: the R-APDU of a command without Le only if it is
+	 * the last one executed */
+	r->tentative = !r->indefinite && !has_le ? at : SIZE_MAX;
+
+	SS_LOGP(SREMOTECMD, LDEBUG, "remote command %u: %04x\n", r->count, sw);
+	if (!ss_sw_is_successful(sw)) {
+		if (r->error_action)
+			action_run(r, r->error_action, r->error_action_len, false);
+		return false;
+	}
+	return ok;
+}
+
+/* Expanded format (TS 102 226 5.2): a Command Scripting template of
+ * command TLVs; the response is a Response Scripting template with the
+ * same length coding */
+static struct script_result run_expanded(struct ss_context *main_ctx, const uint8_t *tar, const uint8_t *s,
+					 size_t s_len, uint8_t *out, size_t out_size)
+{
+	struct script_result res = { 0 };
+	struct exp_run *r = SS_ALLOC(struct exp_run);
+	size_t pos = 1, end = s_len, len, at, body_len, n;
+	const uint8_t *body;
+	unsigned int count;
+	uint8_t tag, bad = 0;
+	bool go = true;
+
+	if (!r)
+		return res;
+	memset(r, 0, sizeof(*r));
+	r->main_ctx = main_ctx;
+	r->tar = tar;
+	r->tentative = SIZE_MAX;
+	r->indefinite = s[0] == TAG_CMD_SCRIPT_INDEF;
+	r->busy = main_ctx && !ss_proactive_rts(main_ctx);
+
+	if (r->indefinite) {
+		if (s_len < 2 || s[1] != 0x80) {
+			bad = BAD_NO_LENGTH;
+			go = false;
+		}
+		pos = 2;
+	} else if (!ber_len(s, s_len, &pos, &len)) {
+		bad = BAD_NO_LENGTH;
+		go = false;
+	} else if (len > s_len - pos) {
+		bad = BAD_WRONG_LENGTH;
+		go = false;
+	} else {
+		end = pos + len;
+	}
+
+	while (go && pos < end) {
+		tag = s[pos];
+		/* end of contents of the indefinite coding */
+		if (r->indefinite && tag == 0x00 && pos + 1 < end && s[pos + 1] == 0x00)
+			break;
+		pos++;
+		r->count++;
+		if (!ber_len(s, end, &pos, &len)) {
+			bad = BAD_NO_LENGTH;
+			break;
+		}
+		if (len > end - pos) {
+			bad = BAD_WRONG_LENGTH;
+			break;
+		}
+		at = pos;
+		pos += len;
+		switch (tag) {
+		case TAG_C_APDU:
+		case TAG_C_APDU | 0x80:
+			go = exp_capdu(r, s + at, len, &bad);
+			break;
+		case TAG_SCRIPT_CHAINING:
+			/* only as the first command TLV */
+			if (r->count != 1) {
+				bad = BAD_UNKNOWN_TAG;
+				go = false;
+			} else if (len != 1) {
+				bad = BAD_WRONG_LENGTH;
+				go = false;
+			} else {
+				r->chained = true;
+				go = exp_chaining(r, s[at]);
+			}
+			break;
+		case TAG_IMMEDIATE_ACTION:
+			if (len == 0) {
+				bad = BAD_WRONG_LENGTH;
+				go = false;
+			} else if (len == 1 && s[at] == IA_SESSION_INDICATION) {
+				/* first command TLV, or second after script
+				 * chaining; the script is not suspended, so
+				 * an ongoing session ends it */
+				if (r->count == 1u + r->chained) {
+					r->session_indication = true;
+					if (r->busy) {
+						body_only(r, TAG_IMMEDIATE_RSP, IA_SUSPENSION_ERROR);
+						go = false;
+					}
+				}
+			} else if (len == 1 && s[at] == IA_EARLY_RESPONSE) {
+				if (!r->early) {
+					r->early = true;
+					r->early_count = r->count;
+					memcpy(r->early_body, r->body, r->body_len);
+					r->early_body_len = r->body_len;
+				}
+			} else {
+				action_run(r, s + at, len, true);
+			}
+			break;
+		case TAG_ERROR_ACTION:
+			r->error_action = len ? s + at : NULL;
+			r->error_action_len = len;
+			break;
+		default:
+			bad = BAD_UNKNOWN_TAG;
+			go = false;
+			break;
+		}
+		if (bad)
+			break;
+	}
+	if (bad) {
+		if (!r->count)
+			r->count = 1;
+		body_drop_tentative(r);
+		body_put_byte_tlv(r, TAG_BAD_FORMAT, bad);
+		SS_LOGP(SREMOTECMD, LERROR, "bad format %02x in command TLV %u\n", bad, r->count);
+	}
+	res.error = bad || go == false;
+
+	/* the context waits for the next script of a chain */
+	if (r->ctx && r->chained && r->keep && !bad)
+		chain_keep(main_ctx, tar, r->ctx);
+	else if (r->ctx)
+		ss_free_ctx(r->ctx);
+	if (!r->chained)
+		chain_drop(main_ctx, tar);
+
+	if (r->early) {
+		count = r->early_count;
+		body = r->early_body;
+		body_len = r->early_body_len;
+	} else {
+		count = r->count;
+		body = r->body;
+		body_len = r->body_len;
+	}
+
+	/* the Response Scripting template */
+	n = 0;
+	if (r->indefinite) {
+		assert(body_len + 4 <= out_size);
+		out[n++] = TAG_RSP_SCRIPT_INDEF;
+		out[n++] = 0x80;
+		memcpy(out + n, body, body_len);
+		n += body_len;
+		out[n++] = 0x00;
+		out[n++] = 0x00;
+	} else {
+		uint8_t cnt[4];
+		size_t cnt_len = 0;
+
+		/* the number as an integer of ISO/IEC 8825-1 */
+		cnt[cnt_len++] = TAG_EXECUTED;
+		if (count > 0x7F) {
+			cnt[cnt_len++] = 2;
+			cnt[cnt_len++] = (uint8_t)(count >> 8);
+		} else {
+			cnt[cnt_len++] = 1;
+		}
+		cnt[cnt_len++] = (uint8_t)count;
+		assert(1 + 3 + cnt_len + body_len <= out_size);
+		out[n++] = TAG_RSP_SCRIPT_DEF;
+		n += ber_len_put(out + n, cnt_len + body_len);
+		memcpy(out + n, cnt, cnt_len);
+		n += cnt_len;
+		memcpy(out + n, body, body_len);
+		n += body_len;
+	}
+	res.len = n;
+	ss_memzero(r, sizeof(*r));
+	SS_FREE(r);
+	return res;
+}
+
+/* Automatic application data format detection (TS 102 226 5.3): b2b1 of
+ * the first byte 00 is the CLA of the compact format; the tags of the
+ * Command Scripting template are the expanded format */
+static struct script_result run_script(struct ss_context *main_ctx, const uint8_t *tar, uint8_t *script,
+				       size_t script_len, uint8_t *out, size_t out_size)
+{
+	if (script_len && (script[0] == TAG_CMD_SCRIPT_DEF || script[0] == TAG_CMD_SCRIPT_INDEF))
+		return run_expanded(main_ctx, tar, script, script_len, out, out_size);
+	return run_compact(main_ctx, tar, script, script_len, out, out_size);
+}
+
 static size_t build_response(uint8_t *buf, size_t buf_size, size_t data_len, uint8_t rsc, const struct packet *p,
 			     const struct keys *keys)
 {
@@ -744,14 +1470,15 @@ static int open_packet(struct packet *p, struct keys *keys, uint8_t *pkt, size_t
 }
 
 int ss_uicc_remote_cmd_receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_len, uint8_t *response,
-			       struct ss_buf **sms_response, uint8_t *main_ctx_filelist)
+			       struct ss_buf **sms_response, struct ss_context *main_ctx)
 {
 	struct packet p;
 	struct keys keys;
 	struct ss_list cntr_path;
 	struct ss_buf *msg;
+	struct script_result res;
 	uint8_t *script = NULL, rsc;
-	size_t script_len = 0, cntr_record, data_len, data_at;
+	size_t script_len = 0, cntr_record, data_at;
 	uint64_t cntr = 0;
 	int rc;
 
@@ -761,6 +1488,10 @@ int ss_uicc_remote_cmd_receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_
 	rc = open_packet(&p, &keys, cmd_packet, cmd_packet_len, &script, &script_len, &rsc);
 	if (rc)
 		goto out;
+	/* remote application management needs a cryptographic checksum
+	 * whatever the MSL says (TS 102 226 8) */
+	if (rsc == RSC_POR_OK && tar_is_ram(p.tar) && p.in_int != INT_CC)
+		rsc = RSC_INSUFFICIENT_SECURITY;
 	if (rsc != RSC_POR_OK) {
 		rc = answer_error(rsc, &p, &keys, response_len, response, sms_response);
 		goto out;
@@ -788,8 +1519,8 @@ int ss_uicc_remote_cmd_receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_
 		goto out;
 	}
 	data_at = RSP_HDR_LEN + out_cc_len(&p);
-	data_len = run_script(p.tar, script, script_len, msg->data + data_at, SCRIPT_RSP_MAX, main_ctx_filelist);
-	if (!data_len) {
+	res = run_script(main_ctx, p.tar, script, script_len, msg->data + data_at, SCRIPT_RSP_MAX + 16);
+	if (!res.len) {
 		ss_buf_free(msg);
 		rc = SS_SW_ERR_MEMORY;
 		goto out;
@@ -797,16 +1528,13 @@ int ss_uicc_remote_cmd_receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_
 
 	/* PoR not wanted, or only for errors and the last command succeeded:
 	 * nothing to report */
-	if (p.por == POR_NONE ||
-	    (p.por == POR_ON_ERROR &&
-	     (msg->data[data_at] == 0 ||
-	      ss_sw_is_successful((uint16_t)(msg->data[data_at + 1] << 8 | msg->data[data_at + 2]))))) {
+	if (p.por == POR_NONE || (p.por == POR_ON_ERROR && !res.error)) {
 		ss_buf_free(msg);
 		*response_len = 0;
 		rc = 0;
 		goto out;
 	}
-	msg->len = build_response(msg->data, msg->len, data_len, RSC_POR_OK, &p, &keys);
+	msg->len = build_response(msg->data, msg->len, res.len, RSC_POR_OK, &p, &keys);
 	if (!msg->len) {
 		ss_buf_free(msg);
 		rc = SS_SW_WARN_UNCHANGED;

@@ -60,7 +60,7 @@ endforeach()
 
 # SMS and OTA, or the build without them
 if(NOT CONFIG_DISABLE_SMS)
-	foreach(dir ota_crypto ota_des ota_security ota_spi sms_codec)
+	foreach(dir ota_crypto ota_des ota_expanded ota_security ota_spi sms_codec)
 		add_subdirectory(${dir})
 	endforeach()
 else()

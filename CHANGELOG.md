@@ -33,6 +33,15 @@ CC BY-SA 4.0.
 - SCP02 (GlobalPlatform annex E, option '15'): DES key sets with KVN '20'..'2F',
   C-MAC with ICV encryption, C-DECRYPTION, PUT KEY of DES keys under the DEK session
   key; the card recognition data name SCP02 too.
+- Remote APDUs (TS 102 226): the expanded format with definite and indefinite length
+  coding next to the compact one (automatic detection), R-APDUs, Bad format TLVs,
+  Immediate Action (proactive command, EF.RMA record, proactive session indication,
+  early response), Error Action, Script Chaining; remote application management on
+  the ISD (TAR `000000`, a cryptographic checksum required, SELECT refused, PUT KEY
+  under the static DEK of the key set, the INSTALL [for load] context kept over
+  compact scripts until the last LOAD). The MF or the ADF is selected at the start of
+  each command session. The profile has DF.TELECOM with EF.RMA and Triple DES keys
+  for TAR `000000`.
 - Master image and cards: the master card is packed as an image before it is locked;
   each card is made from it with its own ICCID, IMSI, K, OPc and PINs, then locked and
   tested with its own card description (`utils/image.py`).

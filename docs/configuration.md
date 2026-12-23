@@ -45,6 +45,7 @@ values change the behaviour of the card.
 | `3f00/2f00` | EF.DIR | Applications on the card (USIM `A0000000871002…`, ISIM `A0000000871004…`), their labels | TS 102 221 §13.1 |
 | `3f00/2f06` | EF.ARR (MF) | Access rules. FCP tag `8B` of each file points to a record of this file. Record 6: proprietary files, record 7: secret files ([section 1.4](#14-access-to-the-secret-files)) | TS 102 221 §9.2.3 |
 | `3f00/2f08` | EF.UMPC | Power class and options. Default `3C 05 02 00 00`: 60 mA, T_OP 5, additional info bit 2 = SUSPEND UICC supported | TS 102 221 §13.6 |
+| `3f00/7f10/6f53` | EF.RMA | Proactive commands that remote scripts reference ([below](#3f007f106f53-efrma)) | TS 102 222 §7.2 |
 | `3f00/7ff0/6f07` | EF.IMSI | Subscriber identity | TS 31.102 §4.2.2 |
 | `3f00/7ff0/6f38` | EF.UST | Services of the USIM. Service 27 (GSM access): AUTHENTICATE in the GSM context is refused (`6B00`) without it, and the 3G context returns Kc only with it | TS 31.102 §4.2.8, §7.1.2 |
 | `3f00/7ff0/6f38` (services 122–126) | EF.UST | 122 5GS mobility management information, 123 5G security parameters, 124 subscription identifier privacy, 125 SUCI calculated by the USIM (GET IDENTITY answers `6985` without 124 and 125), 126 UAC access identities. The file has 17 bytes (services up to 136) | TS 31.102 §4.2.8, §7.5 |
@@ -164,7 +165,10 @@ otherwise the key must have the packet's algorithm. A redundancy check needs no 
 Default: TAR `B00011` (RFM USIM), MSL `16` (CC, ciphering, counter higher than the
 stored one) with AES-128 keys of version 3 (KIc `00112233…ff`, KID `01234567 89abcdef
 01234567 01234567`), Triple DES with three keys (version 1), two keys (2), DES (4) and
-a DES-ECB KIc (5); TAR `B00012` with MSL `01` (a redundancy check is enough), no keys.
+a DES-ECB KIc (5); TAR `B00012` with MSL `01` (a redundancy check is enough), no keys;
+TAR `000000` (remote application management on the ISD) with MSL `16` and Triple DES
+keys of two keys, version 6 (KIc `d1d2…d8 e1e2…e8`, KID `c1c2…c8 d8d7…d1`). Remote
+application management requires a cryptographic checksum whatever the MSL says.
 The test keys are in [`profile/perso.apdu`](../profile/perso.apdu). All records of one
 TAR must have the same MSL; the first record of the TAR gives it.
 
@@ -196,6 +200,15 @@ Linear fixed, 11-byte records, `struct cntr_record` in `uicc_remote_cmd.c`.
 | 6 | 5 | CNTR: the last accepted counter |
 
 When the counter reaches `FFFFFFFFFF`, the TAR is blocked (PoR status `04`).
+Default: `B00011`, `B00012` and `000000`, each with the exact TAR.
+
+#### `3f00/7f10/6f53`: EF.RMA
+
+DF.TELECOM with EF.RMA, remote management actions (TS 102 222 7.2): linear fixed,
+records of a BER length and the COMPREHENSION-TLVs of a proactive command. An
+Immediate or Error Action of a remote script with the referenced format (`01`–`7F`)
+issues the command of that record (TS 102 226 5.2.1.2). Access rule: EF.ARR record
+6 of the MF (READ and UPDATE: ADM). The default has two empty records of 20 bytes.
 
 #### `3f00/a006`: GlobalPlatform card life cycle
 

@@ -70,7 +70,7 @@ and the PUK of the description before `--modify` or `--destructive`.
 | `chan` | MANAGE CHANNEL, a current application and file on each channel, all channels, closing | TS 102 221 11.1.17 |
 | `suci` | GET IDENTITY, deconcealed with the home network private key (X25519 or P-256, X9.63 KDF, MAC tag, AES-CTR); the SUPI against the IMSI; a fresh ephemeral key each time | TS 31.102 7.5; TS 33.501 C.3; TS 24.501 9.11.3.4 |
 | `cat` | TERMINAL PROFILE, FETCH and TERMINAL RESPONSE until nothing is pending | TS 31.111 5, 6.6 |
-| `ota` | RFM over SMS-PP DOWNLOAD with AES ciphering and CMAC, PoR in the SMS-DELIVER-REPORT; wrong checksum; replayed counter; the same with Triple DES ciphering and CBC MAC (feature `ota3des`) | TS 102 225; TS 102 226; TS 31.115 |
+| `ota` | RFM over SMS-PP DOWNLOAD with AES ciphering and CMAC, PoR in the SMS-DELIVER-REPORT; wrong checksum; replayed counter; the same with Triple DES ciphering and CBC MAC (feature `ota3des`); the expanded format with definite and indefinite length coding and a Bad format TLV (feature `expanded`); remote application management: GET STATUS of the ISD in the expanded and the compact format (feature `ram`) | TS 102 225; TS 102 226; TS 31.115 |
 | `suspend` | SUSPEND UICC, reset, RESUME with the token; the token is used up | TS 102 221 11.1.22 |
 | `gp` | SCP03 and SCP02: INITIALIZE UPDATE (card cryptogram), EXTERNAL AUTHENTICATE with C-MAC, a command with C-MAC, a wrong C-MAC | GP Card Specification v2.3 Amendment D, v2.3.1 annex E |
 | `admin` | CREATE FILE, UPDATE and READ BINARY, DELETE FILE with ADM; skipped when the MF does not allow it | TS 102 222 |
@@ -101,6 +101,9 @@ are skipped or fail. The description of the test profile in `files/` is
 | `ota_kic`, `ota_kid` | AES keys, 16 bytes |
 | `ota_key_index` | key version number in KIc and KID |
 | `ota_des_kic`, `ota_des_kid`, `ota_des_key_index` | Triple DES keys (24 bytes for three keys, 16 for two) and their key version, same TAR (feature `ota3des`) |
+| `ota_exp_tar` | TAR for the expanded format when the card distinguishes the formats by TAR; default `ota_tar` |
+| `ram_tar` | TAR of remote application management (the ISD); default `000000` |
+| `ram_kic`, `ram_kid`, `ram_key_index` | Triple DES keys (16 or 24 bytes) of that TAR and their key version (feature `ram`) |
 | `isd_aid` | AID of the issuer security domain |
 | `scp03_kvn`, `scp03_enc`, `scp03_mac` | SCP03 key version (hex) and keys |
 | `scp02_kvn`, `scp02_enc`, `scp02_mac`, `scp02_dek` | SCP02 key version (hex) and DES keys of 16 bytes; without `scp02_kvn` the SCP02 test is skipped |
@@ -110,7 +113,8 @@ are skipped or fail. The description of the test profile in `files/` is
 
 `features` names what the card has; tests of other features are skipped:
 `usim`, `5gs` (DF.5GS), `suci` (SUCI calculation by the USIM, service n°125),
-`lchan`, `ota`, `ota3des` (OTA with Triple DES keys), `suspend`, `gp`.
+`lchan`, `ota`, `ota3des` (OTA with Triple DES keys), `expanded` (expanded remote
+format), `ram` (remote application management), `suspend`, `gp`.
 
 ## Through PC/SC with the softsim program
 

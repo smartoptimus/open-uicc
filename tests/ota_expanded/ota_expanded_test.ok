@@ -1,0 +1,55 @@
+RFM definite: SELECT (no R-APDU), READ BINARY: 9000, response as expected
+RFM indefinite: every R-APDU: 9000, response as expected
+RFM definite: Le '00' returns all data: 9000, response as expected
+RFM definite: Le shorter than the data: 9000, response as expected
+RFM definite: the last command's R-APDU without Le: 9000, response as expected
+RFM definite: an error ends the script: 9000, response as expected
+RFM: bad format, unknown tag: 9000, response as expected
+RFM: bad format, C-APDU shorter than 4: 9000, response as expected
+RFM: bad format, C-APDU with a wrong Lc: 9000, response as expected
+RFM: bad format, length beyond the template: 9000, response as expected
+RFM: bad format, no length: 9000, response as expected
+RFM indefinite: bad format: 9000, response as expected
+RFM: early response: 9000, response as expected
+RFM: proactive session indication, no session: 9000, response as expected
+RFM: Immediate Action DISPLAY TEXT: 9111, response as expected
+RFM: proactive session indication while a session is ongoing: 9111, response as expected
+RFM: no indication, the ongoing session leaves the action out: 9111, response as expected
+DISPLAY TEXT of the Immediate Action: FETCH: 9000, response as expected
+DISPLAY TEXT of the Immediate Action: TERMINAL RESPONSE: 9000
+RFM: Error Action on an error: 9111, response as expected
+DISPLAY TEXT of the Error Action: FETCH: 9000, response as expected
+DISPLAY TEXT of the Error Action: TERMINAL RESPONSE: 9000
+RFM: Error Action without error: 9000, response as expected
+RFM: Error Action of zero length cancels: 9000, response as expected
+RFM: not an allowed proactive command (SEND SHORT MESSAGE): 9000, response as expected
+RFM: a record of EF.RMA (DF.TELECOM): 9114, response as expected
+REFRESH of EF.RMA: FETCH: 9000, response as expected
+REFRESH of EF.RMA: TERMINAL RESPONSE: 9000
+RFM: Immediate Action, record 1 of EF.RMA: 9111, response as expected
+DISPLAY TEXT of EF.RMA: FETCH: 9000, response as expected
+DISPLAY TEXT of EF.RMA: TERMINAL RESPONSE: 9000
+RFM chaining: first script selects: 9000, response as expected
+RFM chaining: subsequent script, more follow: 9000, response as expected
+RFM chaining: last script reads the file selected before: 9000, response as expected
+RFM chaining: no previous script: 9000, response as expected
+RFM chaining: first script, keep over reset (not stored): 9000, response as expected
+RFM chaining: first script again: 9000, response as expected
+RFM: a script without chaining ends the chain: 9000, response as expected
+RFM chaining: so no previous script: 9000, response as expected
+RFM: chaining TLV not first: 9000, response as expected
+RAM definite: GET STATUS of the ISD: 9000, response as expected
+RAM indefinite: GET STATUS of the ISD: 9000, response as expected
+RAM compact: GET STATUS, GET RESPONSE: 9000, response as expected
+RAM: SELECT refused: 9000, response as expected
+RAM: no ciphering, below the MSL: 9000, response as expected
+RAM: PUT KEY, key set 20 to 21: 9000, response as expected
+RAM: PUT KEY of a new key set refused: 9000, response as expected
+RAM compact: INSTALL [for load]: 9000, response as expected
+RAM compact: LOAD block 0: 9000, response as expected
+RAM compact: last LOAD block 1, GET RESPONSE: 9000, response as expected
+RAM: INSTALL [for install and make selectable]: 9000, response as expected
+RAM: GET STATUS of the application: 9000, response as expected
+RAM: DELETE of the application: 9000, response as expected
+RAM: GET STATUS, no application left: 9000, response as expected
+done

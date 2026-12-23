@@ -181,6 +181,12 @@ struct isd_session {
 	/* LOAD after INSTALL [for load] */
 	bool load_pending;
 	uint8_t load_next_block;
+	/* the command came by remote application management (TS 102 226 8),
+	 * not in a secure channel session */
+	bool remote;
+	/* PUT KEY by remote application management: the static DEK is a
+	 * Triple DES key (else AES) */
+	bool dek_des;
 };
 
 /* ------------------------------------------------------------------------
@@ -361,6 +367,15 @@ bool ss_gp_secure_channel_open(struct ss_context *ctx)
 			return true;
 	}
 	return false;
+}
+
+/*! Whether a LOAD sequence after INSTALL [for load] goes on in the ISD
+ *  selected on the basic channel */
+bool ss_gp_load_pending(struct ss_context *ctx)
+{
+	struct ss_applet_session *s = ctx->lchan.applet;
+
+	return s && s->is_isd && s->priv && ((struct isd_session *)s->priv)->load_pending;
 }
 
 /*! End of the selection: the secure channel session ends with it. */
@@ -793,10 +808,18 @@ static uint16_t get_status(struct isd_session *isd, struct ss_applet_cmd *cmd, c
 
 /* Decrypt key data with the DEK of the session: SCP02 its DEK session key
  * (Triple DES ECB, blocks of 8), SCP03 the static DEK of its key set (AES
- * CBC, blocks of 16). Returns the block size, 0 on failure. */
+ * CBC, blocks of 16); by remote application management the static DEK in
+ * session_keys, Triple DES ECB or AES CBC (TS 102 226 8.2.1.5). Returns the
+ * block size, 0 on failure. */
 static size_t dek_decrypt(const struct isd_session *isd, const struct ss_scp03_keys *session_keys, uint8_t *data,
 			  size_t len, bool check_only)
 {
+	if (isd->remote && isd->dek_des) {
+		if (len % SCP02_BLOCK ||
+		    (!check_only && ss_utils_des_crypt(data, len, session_keys->dek, SCP02_KEY_LEN, DES_ECB, true) < 0))
+			return 0;
+		return SCP02_BLOCK;
+	}
 	if (isd->scp02.state == SS_SCP02_AUTHENTICATED) {
 		if (len % SCP02_BLOCK || (!check_only && ss_scp02_dek_decrypt(&isd->scp02, data, len) < 0))
 			return 0;
@@ -817,7 +840,9 @@ static size_t key_data_parse(const struct isd_session *isd, const struct ss_scp0
 {
 	uint8_t block[SCP03_KEY_MAX + SCP03_BLOCK];
 	uint8_t kcv[3];
-	size_t pos = 0, kcb_len, clear_len, bs = isd->scp02.state == SS_SCP02_AUTHENTICATED ? SCP02_BLOCK : SCP03_BLOCK;
+	size_t pos = 0, kcb_len, clear_len;
+	size_t bs = isd->scp02.state == SS_SCP02_AUTHENTICATED || (isd->remote && isd->dek_des) ? SCP02_BLOCK :
+												  SCP03_BLOCK;
 	const uint8_t *kcb;
 
 	*sw = SS_SW_ERR_DATA;
@@ -894,6 +919,11 @@ static uint16_t put_key(struct isd_session *isd, struct ss_applet_cmd *cmd, cons
 		return SS_SW_ERR_P1P2_INCORRECT;
 	if (lc < 1)
 		return SS_SW_ERR_LENGTH;
+	/* by remote application management a new key set would be ciphered
+	 * with the DEK of the key version of KIc and KID (TS 102 226
+	 * 8.2.1.5.0); the OTA key sets have no DEK here */
+	if (isd->remote && cmd->p1 == 0x00)
+		return SS_SW_ERR_CONDITIONS;
 	new_kvn = data[0];
 	if (!(new_kvn >= KVN_MIN && new_kvn <= KVN_MAX) && !(new_kvn >= KVN_SCP02_MIN && new_kvn <= KVN_SCP02_MAX))
 		return SS_SW_ERR_DATA;
@@ -925,9 +955,18 @@ static uint16_t put_key(struct isd_session *isd, struct ss_applet_cmd *cmd, cons
 	}
 	ss_memzero(&cur, sizeof(cur));
 
-	/* the keys are encrypted with the DEK of the session's key set */
+	/* the keys are encrypted with the DEK of the session's key set, by
+	 * remote application management with the static DEK of the key set
+	 * whose keys change */
 	memset(&session_keys, 0, sizeof(session_keys));
-	if (isd->scp02.state != SS_SCP02_AUTHENTICATED) {
+	isd->dek_des = false;
+	if (isd->remote) {
+		if (keyset_find(cmd->p1, &cur) < 0)
+			return SS_SW_ERR_REF_NOT_FOUND;
+		keyset_to_keys(&session_keys, &cur);
+		isd->dek_des = keyset_des(&cur);
+		ss_memzero(&cur, sizeof(cur));
+	} else if (isd->scp02.state != SS_SCP02_AUTHENTICATED) {
 		if (ef_read(SS_GP_KEYS_FID, isd->key_rec, &cur, sizeof(cur)) < 0)
 			return SS_SW_ERR_MEMORY;
 		keyset_to_keys(&session_keys, &cur);
@@ -1356,6 +1395,7 @@ uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cm
 	cmd->rsp_len = 0;
 	if (!isd)
 		return SS_SW_ERR_MEMORY;
+	isd->remote = false;
 
 	/* GlobalPlatform commands are of the proprietary class; GET DATA is
 	 * also accepted with the interindustry class. */
@@ -1402,6 +1442,11 @@ uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cm
 	} else if (sm) {
 		/* secure messaging without a session */
 		return SS_SW_ERR_SECURITY_STATUS;
+	} else if (s->ctx && s->ctx->remote_admin) {
+		/* remote application management: the secured packet was checked
+		 * by the OTA layer with the keys and MSL of the ISD's TAR */
+		protected_cmd = true;
+		isd->remote = true;
 	}
 
 	/* A terminated card only answers GET DATA (GP 5.1.1.5) */

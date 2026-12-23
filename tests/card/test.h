@@ -56,6 +56,18 @@ struct card_conf {
 	uint8_t ota_des_kid[24];
 	size_t ota_des_kid_len;
 	uint8_t ota_des_key_index;
+	/* TAR for the expanded format (TS 102 226 5.2), else ota_tar */
+	uint8_t ota_exp_tar[3];
+	bool have_ota_exp_tar;
+	/* remote application management (TS 102 226 8): TAR of the ISD
+	 * (000000 if not given), Triple DES keys of 16 or 24 bytes of key
+	 * version ram_key_index */
+	uint8_t ram_tar[3];
+	uint8_t ram_kic[24];
+	size_t ram_kic_len;
+	uint8_t ram_kid[24];
+	size_t ram_kid_len;
+	uint8_t ram_key_index;
 	/* SCP03 of the ISD */
 	uint8_t isd_aid[16];
 	size_t isd_aid_len;

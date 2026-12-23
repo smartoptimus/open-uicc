@@ -93,8 +93,18 @@ static void end_session(struct ss_context *ctx)
 #endif
 }
 
+/* chaining information is deleted upon card reset (TS 102 226 5.2.1.4) */
+static void drop_remote_chain(struct ss_context *ctx)
+{
+	if (ctx->remote_chain) {
+		ss_free_ctx(ctx->remote_chain);
+		ctx->remote_chain = NULL;
+	}
+}
+
 void ss_free_ctx(struct ss_context *ctx)
 {
+	drop_remote_chain(ctx);
 	end_session(ctx);
 	ss_uicc_lchan_free(ctx);
 	ss_uicc_suspend_free(ctx);
@@ -106,8 +116,12 @@ void ss_free_ctx(struct ss_context *ctx)
 void ss_reset(struct ss_context *ctx)
 {
 	SS_LOGP(SLCHAN, LDEBUG, "reset\n");
-	/* a reset is a new power-up: undo what a power loss interrupted */
-	ss_storage_recover();
+	/* a reset is a new power-up: undo what a power loss interrupted (not
+	 * for the inner context of remote commands, which runs inside a
+	 * command of the card) */
+	if (!ctx->fs_chg_is_borrowed)
+		ss_storage_recover();
+	drop_remote_chain(ctx);
 	ss_uicc_lchan_reset(ctx);
 	/* a state stored by SUSPEND UICC is kept for RESUME */
 	ss_uicc_suspend_reset(ctx);

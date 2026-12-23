@@ -67,6 +67,8 @@ extern const uint8_t ss_gp_isd_aid[8];
 #ifndef CONFIG_DISABLE_GP
 /* whether an SCP03 session is open on a logical channel (gp_isd.c) */
 bool ss_gp_secure_channel_open(struct ss_context *ctx);
+/* whether a LOAD sequence goes on in the ISD of the basic channel */
+bool ss_gp_load_pending(struct ss_context *ctx);
 
 /* selection and dispatch */
 int ss_applet_select(struct ss_apdu *apdu);

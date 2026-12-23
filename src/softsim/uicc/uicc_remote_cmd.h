@@ -18,8 +18,9 @@
  * goes back with the envelope's response, on return its length (0: none).
  * *sms_response: set to a response packet that has to be sent by
  * SMS-SUBMIT (user data header length, header, data), else left alone.
- * main_ctx_filelist: REFRESH file list of the main context, which learns
- * the files the commands changed.
+ * main_ctx: the context of the card, whose REFRESH file list learns the
+ * files the commands changed, which issues the proactive commands of
+ * actions, and which keeps the context of a script chain.
  * Returns 0 or the status word for the envelope. */
 int ss_uicc_remote_cmd_receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_len, uint8_t *response,
-			       struct ss_buf **sms_response, uint8_t *main_ctx_filelist);
+			       struct ss_buf **sms_response, struct ss_context *main_ctx);

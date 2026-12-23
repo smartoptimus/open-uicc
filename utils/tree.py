@@ -255,6 +255,8 @@ NAMES = {
     "2f06": "EF.ARR, access rules (TS 102 221 13.4)",
     "2f08": "EF.UMPC, UICC maximum power consumption (TS 102 221 13.6)",
     "2fe2": "EF.ICCID (TS 102 221 13.2)",
+    "7f10": "DF.TELECOM (TS 102 222 7)",
+    "6f53": "EF.RMA, remote management actions (TS 102 222 7.2)",
     "7ff0": "ADF.USIM (3GPP TS 31.102)",
     "7ff1": "ADF.ISIM (3GPP TS 31.103)",
     "5fc0": "DF.5GS (TS 31.102 4.4.11)",

@@ -256,8 +256,7 @@ static int handle_packet(struct ss_context *ctx, const struct ss_sms_deliver *de
 	bool refresh_later = false;
 	int rc;
 
-	rc = ss_uicc_remote_cmd_receive(packet_len, packet, response_len, response, &sms_response,
-					ctx->fs_chg_filelist);
+	rc = ss_uicc_remote_cmd_receive(packet_len, packet, response_len, response, &sms_response, ctx);
 	if (sms_response) {
 		refresh_later = send_response(ctx, &deliver->tp_oa, sms_response);
 		ss_buf_free(sms_response);

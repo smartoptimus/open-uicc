@@ -128,12 +128,28 @@ undoing never gives back a try.
 
 ## The RFM inner context
 
-`process_commands()` ([`uicc_remote_cmd.c`](../src/softsim/uicc/uicc_remote_cmd.c))
-executes OTA command strings on a second context from `ss_new_reporting_ctx()`, which
-*borrows* the outer context's `fs_chg_filelist` (`fs_chg_is_borrowed`). File changes
-recorded there surface later as a REFRESH proactive command
-([`uicc_refresh.c`](../src/softsim/uicc/uicc_refresh.c) ←
-[`fs_chg.c`](../src/softsim/uicc/fs_chg.c)).
+`run_script()` ([`uicc_remote_cmd.c`](../src/softsim/uicc/uicc_remote_cmd.c)) looks at
+the first byte of the secured data (TS 102 226 5.3): `AA`/`AE` is the expanded format,
+anything else the compact one. Both execute the commands on a second context from
+`ss_new_reporting_ctx()`, which *borrows* the outer context's `fs_chg_filelist`
+(`fs_chg_is_borrowed`). File changes recorded there surface later as a REFRESH
+proactive command ([`uicc_refresh.c`](../src/softsim/uicc/uicc_refresh.c) ←
+[`fs_chg.c`](../src/softsim/uicc/fs_chg.c)). The inner context starts with the MF
+selected (the ADF of the USIM for TARs `B00010`–`B0001F`) and ADM1 verified.
+
+For TAR `000000` (remote application management) the inner context selects the ISD
+and sets `remote_admin`; `ss_gp_isd_process()` then treats the commands as protected,
+as in a secure channel session with C-MAC, since the OTA layer checked the packet
+(a cryptographic checksum is required). PUT KEY takes the static DEK of the key set
+whose keys change.
+
+The inner context normally ends with the script. It is kept in the outer context
+(`remote_chain`, with its TAR) in two cases: a Script Chaining TLV `01` or `02`, until
+the next script of the same TAR, and a compact RAM script that leaves a LOAD sequence
+open, until the last LOAD. `ss_reset()` and `ss_free_ctx()` of the outer context drop it.
+
+Immediate and Error Actions put their proactive command into the outer context with
+`ss_proactive_put()`, unless a proactive session is already running there.
 
 ## Testing
 
@@ -158,6 +174,7 @@ Tests never build when the repo is consumed via `add_subdirectory` (project-name
 | `sms_codec`, `sms_tpdu` | TPDUs (all types), the send queue, concatenation |
 | `ota_crypto`, `ota_security`, `ota_spi` | OTA padding and checksum helpers, the DES CBC MAC, CRC 16 and CRC 32 against TS 102 225 annex B; security levels, counters, SPI combinations |
 | `ota_des` | Packets with Triple DES (three and two keys), DES and DES-ECB, the algorithm of the key, CRC 16 and CRC 32; refused codings. Packets and expected response packets come from [`gen_vectors.py`](../tests/ota_des/gen_vectors.py) with another DES implementation; the card must answer them byte for byte |
+| `ota_expanded` | Remote scripts of TS 102 226: the expanded format (definite and indefinite), R-APDUs kept, Le, errors, Bad format TLVs, Immediate and Error Actions with FETCH of their proactive commands, EF.RMA, Script Chaining; remote application management on the ISD in both formats (GET STATUS, PUT KEY, a load file over three compact scripts, INSTALL, DELETE). Packets and expected responses from [`gen_vectors.py`](../tests/ota_expanded/gen_vectors.py) with another Triple DES implementation, byte for byte |
 | `sms_off` | Only with `CONFIG_DISABLE_SMS`: the card still works, SMS-PP DOWNLOAD answered `6F00` (TS 31.111 7.1.1.1), the reason in the log, no OTA AES linked |
 | `crypto`, `ecies`, `tuak` | Crypto, ECIES and Tuak known answer tests |
 | `scp03`, `applet` | SCP03 card side against RFC 4493 and pySim's `test_globalplatform.py` sessions; ISD and native applications (skipped with `CONFIG_DISABLE_GP`) |

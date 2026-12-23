@@ -46,6 +46,16 @@ struct ss_context {
 
 	/* TERMINAL CAPABILITY since the last reset */
 	struct ss_term_cap term_cap;
+
+	/* remote application management (TS 102 226 8): the commands come from
+	 * a secured packet to the ISD's TAR, whose security replaces a secure
+	 * channel session */
+	bool remote_admin;
+
+	/* script chaining (TS 102 226 5.2.1.4): the context of the remote
+	 * commands kept for the next script of the TAR, NULL for none */
+	struct ss_context *remote_chain;
+	uint8_t remote_chain_tar[3];
 };
 
 struct ss_context *ss_new_reporting_ctx(uint8_t *fs_chg_filelist);

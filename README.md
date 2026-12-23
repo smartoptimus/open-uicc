@@ -40,8 +40,13 @@ What the card does
   Triple DES (and DES of earlier releases), cryptographic checksums with AES-CMAC or
   the DES CBC MAC, redundancy checks with CRC 16 or CRC 32, in any combination, the
   counter modes, PoR in the DELIVER-REPORT or by SMS,
-  the minimum security level; remote file management (TS 102 226) of the shared file
-  system and ADF.USIM; concatenated SMs.
+  the minimum security level; concatenated SMs.
+- Remote APDUs (ETSI TS 102 226) in the compact and the expanded format (definite and
+  indefinite length coding, found by the first byte): remote file management of the
+  shared file system and ADF.USIM, remote application management on the ISD (TAR
+  `000000`: INSTALL, LOAD over several scripts, DELETE, GET STATUS, PUT KEY under the
+  static DEK); Immediate and Error Actions (DISPLAY TEXT, PLAY TONE, REFRESH, also from
+  EF.RMA), early response, Script Chaining with the file context and PIN status kept.
 
 **GlobalPlatform**
 - Issuer Security Domain (Card Specification v2.3): GET DATA, GET STATUS, INSTALL,
@@ -51,9 +56,9 @@ What the card does
 - Card applications in C next to the file system, selected by AID on any channel,
   and an interface for a virtual machine to load code.
 
-**Not there (yet)**: a Java Card virtual machine, CAT beyond OTA and REFRESH, remote
-applet management, R-MAC for SCP02 and SCP81, supplementary security domains, BIP,
-eUICC (SGP.22/32).
+**Not there (yet)**: a Java Card virtual machine, CAT beyond OTA and REFRESH, PUT KEY of
+the OTA key sets, Script Chaining kept over a reset, R-MAC for SCP02 and SCP81,
+supplementary security domains, BIP, eUICC (SGP.22/32).
 
 Building
 --------

@@ -279,6 +279,9 @@ static bool conf_line(char *line, const char *where)
 	HEX("ota_kid", conf.ota_kid, NULL);
 	HEX("ota_des_kic", conf.ota_des_kic, &conf.ota_des_kic_len);
 	HEX("ota_des_kid", conf.ota_des_kid, &conf.ota_des_kid_len);
+	HEX("ram_tar", conf.ram_tar, NULL);
+	HEX("ram_kic", conf.ram_kic, &conf.ram_kic_len);
+	HEX("ram_kid", conf.ram_kid, &conf.ram_kid_len);
 	HEX("isd_aid", conf.isd_aid, &conf.isd_aid_len);
 	HEX("scp03_enc", conf.scp03_enc, NULL);
 	HEX("scp03_mac", conf.scp03_mac, NULL);
@@ -296,6 +299,10 @@ static bool conf_line(char *line, const char *where)
 		conf.tuak_iterations = (uint8_t)atoi(v);
 	} else if (!strcmp(k, "ota_key_index")) {
 		conf.ota_key_index = (uint8_t)strtoul(v, NULL, 0);
+	} else if (!strcmp(k, "ota_exp_tar")) {
+		conf.have_ota_exp_tar = hex2bin(conf.ota_exp_tar, 3, v) == 3;
+	} else if (!strcmp(k, "ram_key_index")) {
+		conf.ram_key_index = (uint8_t)strtoul(v, NULL, 0);
 	} else if (!strcmp(k, "ota_des_key_index")) {
 		conf.ota_des_key_index = (uint8_t)strtoul(v, NULL, 0);
 	} else if (!strcmp(k, "scp02_kvn")) {
