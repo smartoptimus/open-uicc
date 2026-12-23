@@ -50,8 +50,9 @@ CC BY-SA 4.0.
 - File access of applications (`fileview.h`): views of the UICC file system and of
   ADFs with the access domains of the UICC (administrative) access parameters or the
   SIM toolkit parameters of INSTALL, kept in EF `a00d`; SELECT confined to the view's
-  file system, READ/UPDATE BINARY and RECORD, SEARCH RECORD, INCREASE, STATUS,
-  ACTIVATE/DEACTIVATE, and CREATE/DELETE/RESIZE FILE for an AdminFileView.
+  file system, READ/UPDATE BINARY and RECORD, SEARCH RECORD, INCREASE, RETRIEVE DATA
+  and SET DATA of BER-TLV EFs, STATUS, ACTIVATE/DEACTIVATE, and CREATE/DELETE/RESIZE
+  FILE for an AdminFileView.
 - POLL INTERVAL NEGOTIATION is answered with the Call control/Poll Interval
   Negotiation result: "Modified" with the shorter interval the applications ask for,
   else "Accepted" (TS 102 223 §7.5.22, TS 102 241 §6.2).

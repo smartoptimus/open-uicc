@@ -295,7 +295,8 @@ static uint16_t xfer(struct ss_fileview *fv, uint8_t ins, uint8_t p1, uint8_t p2
 
 	if (lc > 255)
 		return SS_SW_ERR_LENGTH;
-	cmd[0] = (ins == 0x32 || ins == 0xD4) ? 0x80 : 0x00;
+	/* INCREASE, RESIZE FILE, RETRIEVE DATA, SET DATA: class '80' */
+	cmd[0] = (ins == 0x32 || ins == 0xD4 || ins == 0xCB || ins == 0xDB) ? 0x80 : 0x00;
 	cmd[1] = ins;
 	cmd[2] = p1;
 	cmd[3] = p2;
@@ -522,6 +523,37 @@ uint16_t ss_fv_increase(struct ss_fileview *fv, const uint8_t *value, size_t len
 	if (len == 0 || len > 255)
 		return SS_SW_ERR_LENGTH;
 	return xfer(fv, 0x32, 0x00, 0x00, value, len, true, 0, result, result_len);
+}
+
+/* P2 of RETRIEVE DATA and SET DATA (TS 102 221 table 11.35): first block
+ * '80', next block '00'; no SFI */
+#define BTLV_FIRST 0x80
+#define BTLV_NEXT 0x00
+
+uint16_t ss_fv_retrieve_data(struct ss_fileview *fv, uint32_t tag, bool first, uint8_t *data, size_t *len)
+{
+	uint8_t t[3];
+	size_t n = 0;
+
+	if (!len || !*len || (first && (tag == 0 || tag > 0xFFFFFF)))
+		return SS_SW_ERR_LENGTH;
+	if (first) {
+		if (tag > 0xFFFF)
+			t[n++] = (uint8_t)(tag >> 16);
+		if (tag > 0xFF)
+			t[n++] = (uint8_t)(tag >> 8);
+		t[n++] = (uint8_t)tag;
+	}
+	if (*len > 256)
+		*len = 256;
+	return xfer(fv, 0xCB, 0x00, first ? BTLV_FIRST : BTLV_NEXT, t, n, true, (uint8_t)*len, data, len);
+}
+
+uint16_t ss_fv_set_data(struct ss_fileview *fv, bool first, const uint8_t *data, size_t len)
+{
+	if (len == 0 || len > 255)
+		return SS_SW_ERR_LENGTH;
+	return xfer(fv, 0xDB, 0x00, first ? BTLV_FIRST : BTLV_NEXT, data, len, false, 0, NULL, NULL);
 }
 
 uint16_t ss_fv_activate(struct ss_fileview *fv)

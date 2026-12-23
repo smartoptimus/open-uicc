@@ -72,7 +72,8 @@ What the card does
   and an interface for a virtual machine to load code.
 - File access of applications (FileView and AdminFileView of TS 102 241) under the
   access domains given at INSTALL (full, UICC access mechanism with PINs, ADMs and
-  ALWAYS, no access), independent of the PIN states at the terminal interface.
+  ALWAYS, no access), independent of the PIN states at the terminal interface; also
+  RETRIEVE DATA and SET DATA of BER-TLV files.
 
 **Not there (yet)**: a Java Card virtual machine, the TS 31.130 USSD events,
 R-MAC for SCP02 and SCP81, supplementary security domains, BIP, eUICC (SGP.22/32).

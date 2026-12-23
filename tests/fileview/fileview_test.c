@@ -5,7 +5,7 @@
  * 8.2.1.3.2.5), with applications installed by the ISD:
  *
  * - A: the UICC file system with the UICC access mechanism (ADM1 and
- *   ALWAYS), ADF.USIM with full access (ADM updates without ADM verified
+ *   ALWAYS), with RETRIEVE DATA and SET DATA of a BER-TLV EF, ADF.USIM with full access (ADM updates without ADM verified
  *   at the terminal), an AdminFileView of the UICC file system;
  * - B: the UICC file system with "no access";
  * - C: the SIM toolkit parameters with an access domain (ADM1 only, no
@@ -30,6 +30,7 @@
 #include <open-uicc/softsim/softsim.h>
 #include <open-uicc/softsim/utils.h>
 #include "src/softsim/uicc/context.h"
+#include "src/softsim/uicc/fs.h"
 
 extern uint32_t ss_log_mask;
 
@@ -146,6 +147,57 @@ int main(void)
 	show("STATUS", sw, fcp, n);
 	show("CREATE FILE (not an AdminFileView)", ss_fv_create_file(fv, (const uint8_t *)"\x62\x00", 2), NULL, 0);
 	ss_fv_close(fv);
+
+	printf("== A: a BER-TLV EF in the MF (ADM1 for READ and UPDATE)\n");
+	{
+		/* shareable BER-TLV EF 6F98 of 64 bytes, EF.ARR record 6,
+		 * provisioned here: the profile has none */
+		static const uint8_t btlv_fcp[] = { 0x62, 0x16, 0x82, 0x02, 0x79, 0x21, 0x83, 0x02,
+						    0x6f, 0x98, 0x8a, 0x01, 0x05, 0x8b, 0x03, 0x2f,
+						    0x06, 0x06, 0x80, 0x02, 0x00, 0x40, 0x88, 0x00 };
+		/* tag '80' of 3 bytes, then tag '9F8101' of 48 bytes in a
+		 * first and a next block */
+		static const uint8_t obj1[] = { 0x80, 0x03, 'a', 'b', 'c' };
+		uint8_t big[4 + 100], more[50];
+		struct ss_list path;
+
+		ss_fs_init(&path);
+		assert(ss_fs_select(&path, 0x3f00) == 0);
+		assert(ss_fs_create(&path, btlv_fcp, sizeof(btlv_fcp)) == 0);
+		ss_path_reset(&path);
+		fv = ss_fv_open(app_a, sizeof(app_a), NULL, 0, false);
+		assert(fv);
+		show("SELECT 6F98", ss_fv_select(fv, 0x6f98, NULL, NULL), NULL, 0);
+		show("SET DATA tag 80", ss_fv_set_data(fv, true, obj1, sizeof(obj1)), NULL, 0);
+		n = sizeof(buf);
+		sw = ss_fv_retrieve_data(fv, 0x80, true, buf, &n);
+		show("RETRIEVE DATA tag 80", sw, buf, n);
+		n = sizeof(buf);
+		sw = ss_fv_retrieve_data(fv, 0x81, true, buf, &n);
+		show("RETRIEVE DATA tag 81 (none)", sw, buf, n);
+		/* more than the file holds */
+		big[0] = 0x9f;
+		big[1] = 0x81;
+		big[2] = 0x01;
+		big[3] = 0x68;
+		memset(big + 4, 0x11, 50);
+		show("SET DATA tag 9F8101, 104 bytes in a 64-byte file", ss_fv_set_data(fv, true, big, 4 + 50), NULL,
+		     0);
+		big[3] = 0x30;
+		show("SET DATA tag 9F8101, 48 bytes: first block", ss_fv_set_data(fv, true, big, 4 + 20), NULL, 0);
+		memset(more, 0x22, 28);
+		show("SET DATA: next block", ss_fv_set_data(fv, false, more, 28), NULL, 0);
+		n = sizeof(buf);
+		sw = ss_fv_retrieve_data(fv, 0x9f8101, true, buf, &n);
+		show("RETRIEVE DATA tag 9F8101: one block", sw, buf, n);
+		n = sizeof(buf);
+		sw = ss_fv_retrieve_data(fv, 0, false, buf, &n);
+		show("RETRIEVE DATA: next block (none left)", sw, buf, n);
+		ss_fv_close(fv);
+		printf("  the terminal without ADM\n");
+		send("  SELECT 6F98", "00a4000c026f98");
+		send("  RETRIEVE DATA tag 80", "80cb008001 80 00");
+	}
 
 	printf("== A: ADF.USIM, full access, PIN 1 not verified at the terminal\n");
 	fv = ss_fv_open(app_a, sizeof(app_a), usim, sizeof(usim), false);

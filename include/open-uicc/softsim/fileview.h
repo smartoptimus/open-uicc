@@ -59,6 +59,17 @@ uint16_t ss_fv_update_record(struct ss_fileview *fv, uint8_t record, uint8_t mod
 uint16_t ss_fv_search_record(struct ss_fileview *fv, const uint8_t *pattern, size_t len, uint8_t *found, size_t *count);
 /*! INCREASE: the new value goes to result (record length plus value) */
 uint16_t ss_fv_increase(struct ss_fileview *fv, const uint8_t *value, size_t len, uint8_t *result, size_t *result_len);
+/*! RETRIEVE DATA of the current BER-TLV EF (TS 102 221 11.3.1): the first
+ *  block of the data object with tag (context-specific, 1 to 3 bytes: 0x80,
+ *  0x9F1F, 0x9F8101), or the next block (tag ignored); at most *len bytes to data,
+ *  *len set to the bytes returned. '62F1' (more data) asks for a next
+ *  block. */
+uint16_t ss_fv_retrieve_data(struct ss_fileview *fv, uint32_t tag, bool first, uint8_t *data, size_t *len);
+/*! SET DATA of the current BER-TLV EF (TS 102 221 11.3.2): the first block
+ *  starts with the tag and length of the data object, followed by the
+ *  start of its value (no value: the object is deleted); next blocks carry
+ *  more of the value */
+uint16_t ss_fv_set_data(struct ss_fileview *fv, bool first, const uint8_t *data, size_t len);
 uint16_t ss_fv_activate(struct ss_fileview *fv);
 uint16_t ss_fv_deactivate(struct ss_fileview *fv);
 
