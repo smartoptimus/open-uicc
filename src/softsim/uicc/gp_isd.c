@@ -46,6 +46,7 @@
 #include "scp03.h"
 #include "sw.h"
 #include "utils.h"
+#include "ota_keyset.h"
 #ifndef CONFIG_DISABLE_SMS
 #include "uicc_remote_cmd.h"
 #endif
@@ -178,6 +179,8 @@ struct keyset_rec {
 struct isd_session {
 	struct ss_scp03_session scp;
 	struct ss_scp02_session scp02;
+	/* the SCP02 session runs on this OTA key set (EF A00F), 0 for none */
+	uint8_t ota_kvn;
 	/* key set record of the session */
 	int key_rec;
 	/* GET STATUS [next occurrence] */
@@ -403,9 +406,13 @@ static void session_abort(struct isd_session *isd)
 	ss_scp03_session_clear(&isd->scp);
 	ss_scp02_session_clear(&isd->scp02);
 	isd->key_rec = -1;
+	isd->ota_kvn = 0;
 	isd->status_pending = false;
 	isd->load_pending = false;
 }
+
+static uint16_t initialize_update_ota(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data);
+static uint16_t ota_session_counted(struct isd_session *isd, uint8_t sl);
 
 /* INITIALIZE UPDATE with a DES key set (annex E.5.1): session keys from
  * the sequence counter as it is; it counts up when EXTERNAL AUTHENTICATE
@@ -467,6 +474,8 @@ static uint16_t external_authenticate_scp02(struct isd_session *isd, struct ss_a
 		session_abort(isd);
 		return SW_AUTH_FAILED;
 	}
+	if (isd->ota_kvn)
+		return ota_session_counted(isd, sl);
 	if (ef_read(SS_GP_KEYS_FID, isd->key_rec, &ks, sizeof(ks)) < 0) {
 		session_abort(isd);
 		return SS_SW_ERR_MEMORY;
@@ -501,6 +510,9 @@ static uint16_t initialize_update(struct isd_session *isd, struct ss_applet_cmd 
 		return SS_SW_ERR_LENGTH;
 
 	rec = keyset_find(cmd->p1, &ks);
+	/* the OTA key sets: SCP02 with KIc, KID and KIK */
+	if (rec < 0 && cmd->p1)
+		return initialize_update_ota(isd, cmd, data);
 	if (rec < 0)
 		return SS_SW_ERR_REF_NOT_FOUND;
 	if (keyset_des(&ks))
@@ -908,7 +920,6 @@ static size_t key_data_parse(const struct isd_session *isd, const struct ss_scp0
 	return pos;
 }
 
-#ifndef CONFIG_DISABLE_SMS
 /* ------------------------------------------------------------------------
  * PUT KEY of an OTA key set by remote application management (TS 102 226
  * 8.2.1.5): key version '01'..'0F', key identifiers 1 KIc, 2 KID, 3 DEK
@@ -944,6 +955,7 @@ static void ota_kcv(uint8_t out[3], uint8_t alg, const uint8_t *key, size_t len)
 	ss_memzero(block, sizeof(block));
 }
 
+#ifndef CONFIG_DISABLE_SMS
 /* One key data field: type, length, key data value, KCV. Returns the
  * bytes used, 0 with *sw set. */
 static size_t ota_key_parse(const uint8_t *in, size_t avail, uint8_t id, const struct ss_ota_keyset *dek, uint8_t *alg,
@@ -1044,6 +1056,8 @@ static uint16_t ota_put_key(struct ss_applet_cmd *cmd, const uint8_t *data, size
 			return SS_SW_ERR_REF_NOT_FOUND;
 	} else {
 		memset(&ks, 0xFF, sizeof(ks));
+		/* a new key set starts its SCP02 sequence counter at 0 */
+		ks.seq[0] = ks.seq[1] = 0;
 		if (ss_ota_keyset_read(ss_ota_packet_kvn(), &dek) < 0)
 			return SS_SW_ERR_CONDITIONS;
 	}
@@ -1091,7 +1105,150 @@ out:
 	ss_memzero(&dek, sizeof(dek));
 	return sw;
 }
+
 #endif
+
+static size_t key_data_parse(const struct isd_session *isd, const struct ss_scp03_keys *session_keys, const uint8_t *in,
+			     size_t avail, uint8_t *key, uint8_t *key_len, uint8_t *key_type, uint16_t *sw);
+
+/* PUT KEY of an OTA key set in a secure channel session: the key data of
+ * GlobalPlatform (11.8.2.3) under the DEK of the session, KCVs checked;
+ * the response is the new KVN and a KCV of each key */
+static uint16_t ota_put_key_session(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+{
+	struct ss_scp03_keys session_keys;
+	struct keyset_rec cur;
+	struct ss_ota_keyset ks, other;
+	uint8_t new_kvn = data[0], first = cmd->p2 & 0x7F, id, type, len;
+	size_t pos = 1, n;
+	uint16_t sw = SS_SW_OK;
+	unsigned int count = 0;
+
+	if (first < 1 || first > 3 || cmd->p1 > OTA_KVN_MAX)
+		return SS_SW_ERR_P1P2_INCORRECT;
+	if (new_kvn != cmd->p1 && ss_ota_keyset_read(new_kvn, &other) == 0) {
+		ss_memzero(&other, sizeof(other));
+		return SS_SW_ERR_DATA;
+	}
+	if (cmd->p1) {
+		if (ss_ota_keyset_read(cmd->p1, &ks) < 0)
+			return SS_SW_ERR_REF_NOT_FOUND;
+	} else {
+		memset(&ks, 0xFF, sizeof(ks));
+		ks.seq[0] = ks.seq[1] = 0;
+	}
+	/* the DEK of the session: SCP02 its DEK session key, SCP03 the
+	 * static DEK of its key set */
+	memset(&session_keys, 0, sizeof(session_keys));
+	if (isd->scp02.state != SS_SCP02_AUTHENTICATED) {
+		if (ef_read(SS_GP_KEYS_FID, isd->key_rec, &cur, sizeof(cur)) < 0) {
+			sw = SS_SW_ERR_MEMORY;
+			goto out;
+		}
+		keyset_to_keys(&session_keys, &cur);
+		ss_memzero(&cur, sizeof(cur));
+	}
+	for (id = first; pos < lc; id++) {
+		if (id > 3) {
+			sw = SS_SW_ERR_DATA;
+			goto out;
+		}
+		n = key_data_parse(isd, &session_keys, data + pos, lc - pos, ks.k[id - 1].key, &len, &type, &sw);
+		if (!n)
+			goto out;
+		ks.k[id - 1].alg = ota_alg(type, len);
+		ks.k[id - 1].len = len;
+		if (!ks.k[id - 1].alg) {
+			sw = SW_ALGORITHM_NOT_SUPPORTED;
+			goto out;
+		}
+		memset(ks.k[id - 1].key + len, 0xFF, SS_OTA_KEY_MAX - len);
+		pos += n;
+		count++;
+		ota_kcv(cmd->rsp + 1 + 3 * (count - 1), ks.k[id - 1].alg, ks.k[id - 1].key, len);
+	}
+	if (!count) {
+		sw = SS_SW_ERR_DATA;
+		goto out;
+	}
+	ks.kvn = new_kvn;
+	switch (ss_ota_keyset_write(cmd->p1, &ks)) {
+	case 0:
+		break;
+	case -ENOSPC:
+		sw = SS_SW_ERR_NO_SPACE;
+		goto out;
+	default:
+		sw = SS_SW_ERR_MEMORY;
+		goto out;
+	}
+	cmd->rsp[0] = new_kvn;
+	cmd->rsp_len = 1 + 3 * count;
+	SS_LOGP(SADMIN, LINFO, "OTA key set %02x stored in a secure channel session\n", new_kvn);
+out:
+	if (sw != SS_SW_OK)
+		cmd->rsp_len = 0;
+	ss_memzero(&ks, sizeof(ks));
+	ss_memzero(&session_keys, sizeof(session_keys));
+	return sw;
+}
+
+/* INITIALIZE UPDATE on an OTA key set (EF A00F) whose KIc, KID and KIK are
+ * two-key Triple DES keys: SCP02 with them as ENC, MAC and DEK and the
+ * sequence counter of the key set, as cards share the key version of OTA
+ * and SCP02 */
+static uint16_t initialize_update_ota(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data)
+{
+	struct ss_ota_keyset oks;
+	struct keyset_rec ks;
+	unsigned int i;
+	uint16_t sw;
+
+	if (cmd->p1 > OTA_KVN_MAX || ss_ota_keyset_read(cmd->p1, &oks) < 0)
+		return SS_SW_ERR_REF_NOT_FOUND;
+	for (i = 0; i < 3; i++) {
+		if (oks.k[i].alg != 0x05 || oks.k[i].len != SCP02_KEY_LEN) {
+			ss_memzero(&oks, sizeof(oks));
+			return SS_SW_ERR_REF_NOT_FOUND;
+		}
+	}
+	memset(&ks, 0, sizeof(ks));
+	ks.kvn = oks.kvn;
+	ks.key_len = KEYSET_DES | SCP02_KEY_LEN;
+	ks.seq[1] = oks.seq[0];
+	ks.seq[2] = oks.seq[1];
+	memcpy(ks.enc, oks.k[0].key, SCP02_KEY_LEN);
+	memcpy(ks.mac, oks.k[1].key, SCP02_KEY_LEN);
+	memcpy(ks.dek, oks.k[2].key, SCP02_KEY_LEN);
+	ss_memzero(&oks, sizeof(oks));
+	sw = initialize_update_scp02(isd, cmd, data, &ks, -1);
+	if (sw == SS_SW_OK)
+		isd->ota_kvn = cmd->p1;
+	return sw;
+}
+
+/* EXTERNAL AUTHENTICATE done on an OTA key set: its counter counts */
+static uint16_t ota_session_counted(struct isd_session *isd, uint8_t sl)
+{
+	struct ss_ota_keyset oks;
+	unsigned int seq;
+
+	if (ss_ota_keyset_read(isd->ota_kvn, &oks) < 0) {
+		session_abort(isd);
+		return SS_SW_ERR_MEMORY;
+	}
+	seq = ((unsigned int)oks.seq[0] << 8 | oks.seq[1]) + 1;
+	oks.seq[0] = (uint8_t)(seq >> 8);
+	oks.seq[1] = (uint8_t)seq;
+	if (ss_ota_keyset_write(isd->ota_kvn, &oks) < 0) {
+		ss_memzero(&oks, sizeof(oks));
+		session_abort(isd);
+		return SS_SW_ERR_MEMORY;
+	}
+	ss_memzero(&oks, sizeof(oks));
+	SS_LOGP(SADMIN, LINFO, "SCP02 session open on OTA key set %02x, security level %02x\n", isd->ota_kvn, sl);
+	return SS_SW_OK;
+}
 
 static uint16_t put_key(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
 {
@@ -1107,11 +1264,15 @@ static uint16_t put_key(struct isd_session *isd, struct ss_applet_cmd *cmd, cons
 
 	if (lc < 1)
 		return SS_SW_ERR_LENGTH;
+	/* OTA key sets: by remote application management under the static
+	 * DEK, in a secure channel session under its DEK */
+	if (data[0] >= 0x01 && data[0] <= OTA_KVN_MAX) {
 #ifndef CONFIG_DISABLE_SMS
-	/* OTA key sets by remote application management */
-	if (isd->remote && data[0] >= 0x01 && data[0] <= OTA_KVN_MAX)
-		return ota_put_key(cmd, data, lc);
+		if (isd->remote)
+			return ota_put_key(cmd, data, lc);
 #endif
+		return ota_put_key_session(isd, cmd, data, lc);
+	}
 	/* one command with the three keys of a key set, starting at KID 1 */
 	if ((cmd->p1 & 0x80) || cmd->p2 != (0x80 | KID_ENC))
 		return SS_SW_ERR_P1P2_INCORRECT;

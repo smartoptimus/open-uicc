@@ -53,6 +53,11 @@ CC BY-SA 4.0.
   file system, READ/UPDATE BINARY and RECORD, SEARCH RECORD, INCREASE, RETRIEVE DATA
   and SET DATA of BER-TLV EFs, STATUS, ACTIVATE/DEACTIVATE, and CREATE/DELETE/RESIZE
   FILE for an AdminFileView.
+- SCP02 on OTA key sets: INITIALIZE UPDATE with the KVN of an `a00f` key set of three
+  two-key Triple DES keys opens SCP02 with KIc, KID and KIK as ENC, MAC and DEK and a
+  sequence counter of the key set (now 105-byte records), as on cards that share the
+  key version of OTA and SCP02; PUT KEY of OTA key sets also in a secure channel
+  session. The private network example uses SCP02 on key set 1, as the manual's card.
 - Access rules referenced by SE ID (TS 102 221 table 9.0c): the EF.ARR record of the
   channel's security environment, SE01 with the application PIN enabled (the global
   PIN of the active application, or every application PIN without one) or the

@@ -22,7 +22,11 @@
 #include <string.h>
 #include <open-uicc/softsim/softsim.h>
 #include <open-uicc/softsim/utils.h>
+#ifdef SCP02_OTA
+#include "vectors_ota.h"
+#else
 #include "vectors.h"
+#endif
 
 extern uint32_t ss_log_mask;
 

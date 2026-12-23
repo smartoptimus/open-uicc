@@ -6,13 +6,19 @@ DES of the Python package 'cryptography', and the responses the card must
 give, for the SCP02 key set of the test profile (KVN 20, keys 40..4F).
 
     python3 tests/scp02/gen_vectors.py > tests/scp02/vectors.h
-    clang-format -i tests/scp02/vectors.h
+    python3 tests/scp02/gen_vectors.py ota > tests/scp02/vectors_ota.h
+    clang-format -i tests/scp02/vectors.h tests/scp02/vectors_ota.h
+
+With "ota": SCP02 on the OTA key set of key version 6 (EF a00f: KIc, KID,
+KIK as ENC, MAC, DEK), PUT KEY of its KIc in the session, a session with
+the new key and its counter, and key versions that give no SCP02 session.
 
 The card challenge comes from ss_utils_random(), which the test replaces:
 call n (from 1) gives the bytes n0 n1 n2 ... (high nibble n, low nibble the
 position). Only needed when the vectors change.
 """
 
+import sys
 import warnings
 
 warnings.filterwarnings("ignore")
@@ -120,36 +126,54 @@ def initialize_update(kvn, keys, seq, host_ch):
     return h
 
 
-step("SELECT ISD", bytes.fromhex("00a4040008") + ISD, None)
-k20 = (KEYS20, KEYS20, KEYS20)
-h = initialize_update(0x20, k20, b"\0\0", bytes.fromhex("0102030405060708"))
-step("EXTERNAL AUTHENTICATE (SL 03)", h.external_authenticate(0x03), "9000")
-step("GET STATUS ISD (C-MAC, C-DECRYPTION)", h.wrap(0xF2, 0x80, 0x02, bytes.fromhex("4f00")),
-     "e3134f08" + ISD.hex() + "9f70010fc5039efe80" + "9000")
-put = bytes([0x21])
-for k in NEW:
-    put += bytes([0x80, 0x10]) + tdes(h.s_dek, k, cbc=False) + bytes([0x03]) + kcv(k)
-step("PUT KEY new DES key set 21", h.wrap(0xD8, 0x00, 0x81, put),
-     "21" + "".join(kcv(k).hex() for k in NEW) + "9000")
-step("GET STATUS with a wrong C-MAC", h.wrap(0xF2, 0x80, 0x02, bytes.fromhex("4f00"), bad_mac=True), "6982")
-step("C-MAC after the session was closed", h.wrap(0xF2, 0x80, 0x02, bytes.fromhex("4f00")), "6982")
+OTA = len(sys.argv) > 1 and sys.argv[1] == "ota"
+if OTA:
+    k6 = tuple(bytes.fromhex(x) for x in ("d1d2d3d4d5d6d7d8e1e2e3e4e5e6e7e8", "c1c2c3c4c5c6c7c8d8d7d6d5d4d3d2d1",
+                                         "9a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9"))
+    step("SELECT ISD", bytes.fromhex("00a4040008") + ISD, None)
+    h = initialize_update(0x06, k6, b"\0\0", bytes.fromhex("0102030405060708"))
+    step("EXTERNAL AUTHENTICATE (SL 01)", h.external_authenticate(0x01), "9000")
+    step("GET STATUS ISD (C-MAC)", h.wrap(0xF2, 0x80, 0x02, bytes.fromhex("4f00")),
+         "e3134f08" + ISD.hex() + "9f70010fc5039efe80" + "9000")
+    new_kic = bytes.fromhex("0f1e2d3c4b5a69788796a5b4c3d2e1f0")
+    put = bytes([0x06, 0x80, 0x10]) + tdes(h.s_dek, new_kic, cbc=False) + bytes([0x03]) + kcv(new_kic)
+    step("PUT KEY KIc of OTA key set 6", h.wrap(0xD8, 0x06, 0x01, put), "06" + kcv(new_kic).hex() + "9000")
+    h = initialize_update(0x06, (new_kic, k6[1], k6[2]), b"\0\x01", bytes.fromhex("1112131415161718"))
+    step("EXTERNAL AUTHENTICATE with the new KIc", h.external_authenticate(0x01), "9000")
+    step("INITIALIZE UPDATE KVN 08 (AES key set)", bytes.fromhex("8050080008" "2122232425262728"), "6a88")
+    step("INITIALIZE UPDATE KVN 09 (none)", bytes.fromhex("8050090008" "3132333435363738"), "6a88")
+else:
+    step("SELECT ISD", bytes.fromhex("00a4040008") + ISD, None)
+if not OTA:
+    k20 = (KEYS20, KEYS20, KEYS20)
+    h = initialize_update(0x20, k20, b"\0\0", bytes.fromhex("0102030405060708"))
+    step("EXTERNAL AUTHENTICATE (SL 03)", h.external_authenticate(0x03), "9000")
+    step("GET STATUS ISD (C-MAC, C-DECRYPTION)", h.wrap(0xF2, 0x80, 0x02, bytes.fromhex("4f00")),
+         "e3134f08" + ISD.hex() + "9f70010fc5039efe80" + "9000")
+    put = bytes([0x21])
+    for k in NEW:
+        put += bytes([0x80, 0x10]) + tdes(h.s_dek, k, cbc=False) + bytes([0x03]) + kcv(k)
+    step("PUT KEY new DES key set 21", h.wrap(0xD8, 0x00, 0x81, put),
+         "21" + "".join(kcv(k).hex() for k in NEW) + "9000")
+    step("GET STATUS with a wrong C-MAC", h.wrap(0xF2, 0x80, 0x02, bytes.fromhex("4f00"), bad_mac=True), "6982")
+    step("C-MAC after the session was closed", h.wrap(0xF2, 0x80, 0x02, bytes.fromhex("4f00")), "6982")
 
-h = initialize_update(0x20, k20, b"\0\x01", bytes.fromhex("1112131415161718"))
-step("EXTERNAL AUTHENTICATE (SL 01)", h.external_authenticate(0x01), "9000")
-info = "".join(f"c004{kid:02x}{kvn:02x}{t}10" for kvn, t in ((0x30, "88"), (0x20, "80"), (0x21, "80"))
-               for kid in (1, 2, 3))
-step("GET DATA key information (C-MAC)", h.wrap(0xCA, 0x00, 0xE0, b""), "e0%02x" % (len(info) // 2) + info + "9000")
-step("plain command in the session", bytes.fromhex("80f28002024f00"), "6982")
+    h = initialize_update(0x20, k20, b"\0\x01", bytes.fromhex("1112131415161718"))
+    step("EXTERNAL AUTHENTICATE (SL 01)", h.external_authenticate(0x01), "9000")
+    info = "".join(f"c004{kid:02x}{kvn:02x}{t}10" for kvn, t in ((0x30, "88"), (0x20, "80"), (0x21, "80"))
+                   for kid in (1, 2, 3))
+    step("GET DATA key information (C-MAC)", h.wrap(0xCA, 0x00, 0xE0, b""), "e0%02x" % (len(info) // 2) + info + "9000")
+    step("plain command in the session", bytes.fromhex("80f28002024f00"), "6982")
 
-h = initialize_update(0x21, tuple(NEW), b"\0\0", bytes.fromhex("2122232425262728"))
-step("EXTERNAL AUTHENTICATE with the new keys", h.external_authenticate(0x01), "9000")
+    h = initialize_update(0x21, tuple(NEW), b"\0\0", bytes.fromhex("2122232425262728"))
+    step("EXTERNAL AUTHENTICATE with the new keys", h.external_authenticate(0x01), "9000")
 
-h = initialize_update(0x20, k20, b"\0\x02", bytes.fromhex("3132333435363738"))
-h.seq = b"\0\x03"  # a host cryptogram from a wrong counter
-step("EXTERNAL AUTHENTICATE, wrong host cryptogram", h.external_authenticate(0x01), "6300")
-initialize_update(0x20, k20, b"\0\x02", bytes.fromhex("4142434445464748"))
-step("EXTERNAL AUTHENTICATE with R-MAC (SL 11)", bytes.fromhex("84821100100000000000000000" "0000000000000000"),
-     "6a86")
+    h = initialize_update(0x20, k20, b"\0\x02", bytes.fromhex("3132333435363738"))
+    h.seq = b"\0\x03"  # a host cryptogram from a wrong counter
+    step("EXTERNAL AUTHENTICATE, wrong host cryptogram", h.external_authenticate(0x01), "6300")
+    initialize_update(0x20, k20, b"\0\x02", bytes.fromhex("4142434445464748"))
+    step("EXTERNAL AUTHENTICATE with R-MAC (SL 11)", bytes.fromhex("84821100100000000000000000" "0000000000000000"),
+         "6a86")
 
 print("/* SPDX-License-Identifier: CC-BY-SA-4.0 */")
 print("/* made by gen_vectors.py: name, command, response (data and SW; NULL: any data, 9000) */")

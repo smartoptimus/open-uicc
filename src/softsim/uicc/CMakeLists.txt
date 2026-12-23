@@ -28,6 +28,7 @@ set(uicc_collection
 	uicc_sms_rx.c
 	uicc_sms_tx.c
 	uicc_remote_cmd.c
+	ota_keyset.c
 	uicc_file_ops.c
 	uicc_pin.c
 	uicc_refresh.c

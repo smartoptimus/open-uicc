@@ -145,7 +145,10 @@ as in a secure channel session with C-MAC, since the OTA layer checked the packe
 whose keys change. With a KVN `01`–`0F` in its data PUT KEY works on the OTA key sets
 of EF `a00f` (TS 102 226 §8.2.1.5): a new key set is ciphered with the DEK of the key
 version of the command packet (`ss_ota_packet_kvn()`), new keys of a key set with its
-own DEK.
+own DEK. In a secure channel session the keys come under the DEK of the session.
+INITIALIZE UPDATE with the KVN of an OTA key set of three two-key Triple DES keys (and
+no `a008` key set of that KVN) opens SCP02 with them (`initialize_update_ota()`); the
+key set's own sequence counter counts its sessions.
 
 The inner context normally ends with the script. It is kept in the outer context
 (`remote_chain`, with its TAR) in two cases: a Script Chaining TLV `01` or `02`, until
@@ -264,6 +267,7 @@ Tests never build when the repo is consumed via `add_subdirectory` (project-name
 | `crypto`, `ecies`, `tuak` | Crypto, ECIES and Tuak known answer tests |
 | `scp03`, `applet` | SCP03 card side against RFC 4493 and pySim's `test_globalplatform.py` sessions; ISD and native applications (skipped with `CONFIG_DISABLE_GP`) |
 | `scp02` | An SCP02 session (levels `03` and `01`, C-MAC and C-DECRYPTION, PUT KEY of a DES key set and a session with it, the sequence counter, a wrong C-MAC, a wrong host cryptogram, R-MAC refused) against a host made by [`gen_vectors.py`](../tests/scp02/gen_vectors.py) with another DES implementation |
+| `scp02_ota` | SCP02 on OTA key set 6 of EF `a00f` (KIc, KID, KIK as ENC, MAC, DEK), PUT KEY of its KIc in the session, a session with the new key and the counter of the key set, an AES key set and a missing one refused; vectors from `gen_vectors.py ota` |
 | `suspend_state` | The state stored by SUSPEND UICC: restored after a reset (RAM kept) and from EF A009 after a new context (RAM lost) |
 | `pin_tearing` | PIN retry counter written before the comparison, with a simulated power cut (`--wrap=ss_fs_write_file_record`) |
 | `secret_scrub` | Linux only: wraps `free()`; no freed block holds K, OPc, the OTA keys or an SCP03 key, in bytes or as hex text |

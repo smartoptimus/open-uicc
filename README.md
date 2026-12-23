@@ -65,8 +65,8 @@ What the card does
 
 **GlobalPlatform**
 - Issuer Security Domain (Card Specification v2.3): GET DATA, GET STATUS, INSTALL,
-  LOAD, DELETE, SET STATUS, PUT KEY (AES and DES key sets); SCP02 (option `15`: C-MAC,
-  C-DECRYPTION) with DES key sets; SCP03 with AES-128/192/256 and all security
+  LOAD, DELETE, SET STATUS, PUT KEY (AES and DES key sets, OTA key sets); SCP02 (option
+  `15`: C-MAC, C-DECRYPTION) with DES key sets, also on the OTA key sets; SCP03 with AES-128/192/256 and all security
   levels.
 - Card applications in C next to the file system, selected by AID on any channel,
   and an interface for a virtual machine to load code.

@@ -124,10 +124,14 @@ management). EF.ARR record 6.
 
 #### `3f00/a00f`: OTA key sets (optional)
 
-Linear fixed, records of 103 bytes: key version number (KVN, `01`–`0F`; `FF` = free
+Linear fixed, records of 105 bytes: key version number (KVN, `01`–`0F`; `FF` = free
 record), then KIc, KID and DEK (KIK), each as algorithm (1, the nibble of the KIc/KID
 coding: `05`/`09` Triple DES with 2/3 keys, `02` AES; `FF` none), length (1) and key
-(32, padded with `FF`). A packet whose KIc/KID key index names a KVN of this file takes
+(32, padded with `FF`), then the sequence counter of SCP02 sessions (2). A key set of
+three two-key Triple DES keys also gives SCP02: INITIALIZE UPDATE with its KVN takes
+KIc, KID and KIK as ENC, MAC and DEK, as cards share the key version of OTA and
+SCP02 (a key set of `a008` with the same KVN comes first). PUT KEY with a KVN `01`–`0F`
+in a secure channel session changes it too, the keys under the DEK of the session. A packet whose KIc/KID key index names a KVN of this file takes
 KIc and KID from here, for every TAR, before the keys of `a004`. PUT KEY on the ISD by
 remote application management (TS 102 226 §8.2.1.5) writes it: P1 = 0 makes a key set
 in a free record, its keys ciphered with the DEK of the packet's key set; P1 = KVN
