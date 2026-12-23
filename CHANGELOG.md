@@ -52,6 +52,9 @@ CC BY-SA 4.0.
   SIM toolkit parameters of INSTALL, kept in EF `a00d`; SELECT confined to the view's
   file system, READ/UPDATE BINARY and RECORD, SEARCH RECORD, INCREASE, STATUS,
   ACTIVATE/DEACTIVATE, and CREATE/DELETE/RESIZE FILE for an AdminFileView.
+- POLL INTERVAL NEGOTIATION is answered with the Call control/Poll Interval
+  Negotiation result: "Modified" with the shorter interval the applications ask for,
+  else "Accepted" (TS 102 223 §7.5.22, TS 102 241 §6.2).
 - Service identifiers of toolkit applications (TS 102 241 §6.2, §6.4): the maximum
   number of services of INSTALL and the identifiers allocated in the optional EF
   `a011`, `ss_tk_allocate_service_identifier()` and `_release_`, DECLARE SERVICE only

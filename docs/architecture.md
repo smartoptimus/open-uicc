@@ -211,9 +211,15 @@ card session, SET UP EVENT LIST then has the local connection event, and EVENT
 DOWNLOAD (local connection) goes only to the application that declared the service of
 its service record.
 
-Not covered: the USSD events, EVENT_MEMORY_FAILURE (registration answers `-ENOTSUP`), and the
-"Modified" answer to POLL INTERVAL NEGOTIATION: the proposal is accepted and the
-interval the applications ask for follows with POLL INTERVAL.
+POLL INTERVAL NEGOTIATION (TS 102 223 §7.5.22) triggers the registered applications
+without a proactive handler, then `poll_negotiated()` answers with the Call
+control/Poll Interval Negotiation result (tag `11`): "Modified" with the Duration of
+the shortest interval the applications registered to STATUS ask for, if it is shorter
+than the proposal, else "Accepted" (TS 102 241 §6.2: longer requests are ignored).
+The answer is the interval in use; no POLL INTERVAL follows for it.
+
+Not covered: the USSD events and EVENT_MEMORY_FAILURE (registration answers
+`-ENOTSUP`).
 
 ## File views
 
@@ -249,7 +255,7 @@ Tests never build when the repo is consumed via `add_subdirectory` (project-name
 | `ota_des` | Packets with Triple DES (three and two keys), DES and DES-ECB, the algorithm of the key, CRC 16 and CRC 32; refused codings. Packets and expected response packets come from [`gen_vectors.py`](../tests/ota_des/gen_vectors.py) with another DES implementation; the card must answer them byte for byte |
 | `ota_expanded` | Remote scripts of TS 102 226: the expanded format (definite and indefinite), R-APDUs kept, Le, errors, Bad format TLVs, Immediate and Error Actions with FETCH of their proactive commands, EF.RMA, Script Chaining (also `11` across card resets, with the file context and PIN1 kept); remote application management on the ISD in both formats (GET STATUS, PUT KEY, a load file over three compact scripts, INSTALL, DELETE); PUT KEY of OTA key sets (new KIc and KID of a Triple DES key set and a packet with them, a new AES key set under an AES DEK and a packet with it, a wrong KCV, an AES key under a Triple DES DEK, a KVN in use). Packets and expected responses from [`gen_vectors.py`](../tests/ota_expanded/gen_vectors.py) with other Triple DES, AES and CMAC implementations, byte for byte |
 | `usat_events` | The (U)SAT events of TS 31.130 with two native toolkit applications: registration rules (no formatted event without a TAR, one application for MO SM control), a formatted SMS-PP for an application's TAR with its posted response in the response packet, below the MSL, for a TAR nobody has; unformatted SMS-PP single and in two parts; Cell Broadcast of one and two pages and a secured one (message identifier `1080`); MO SHORT MESSAGE CONTROL; formatted and unformatted short messages stored by UPDATE RECORD of EF.SMS, and one already read; service identifiers within the maximum of INSTALL, DECLARE SERVICE refused for another identifier, SET UP EVENT LIST with the local connection event, EVENT DOWNLOAD (local connection) for the declaring application only. Packets from [`gen_vectors.py`](../tests/usat_events/gen_vectors.py) with another Triple DES implementation |
-| `cat_re` | The CAT Runtime Environment with two native toolkit applications installed by the ISD: registration at installation, SET UP MENU (EF.SUME title, Menu Entries' list, help, next actions), SET UP EVENT LIST, POLL INTERVAL, menu selection with and without help, proactive commands with their TERMINAL RESPONSE and the commands refused, timer expiration, an unrecognized ENVELOPE with a posted response, event download, STATUS, EXTERNAL_FILE_UPDATE, PROACTIVE_HANDLER_AVAILABLE, DELETE |
+| `cat_re` | The CAT Runtime Environment with two native toolkit applications installed by the ISD: registration at installation, SET UP MENU (EF.SUME title, Menu Entries' list, help, next actions), SET UP EVENT LIST, POLL INTERVAL, menu selection with and without help, proactive commands with their TERMINAL RESPONSE and the commands refused, timer expiration, an unrecognized ENVELOPE with a posted response, event download, STATUS, EXTERNAL_FILE_UPDATE, POLL INTERVAL NEGOTIATION answered "Modified" and "Accepted", PROACTIVE_HANDLER_AVAILABLE, DELETE |
 | `fileview` | File views of applications installed with access parameters: the UICC access mechanism with and without ALWAYS, full access, no access, the SIM access domain, views confined to their file system, rules applied with the access domain and not the PIN states, an AdminFileView, DELETE |
 | `sms_off` | Only with `CONFIG_DISABLE_SMS`: the card still works, SMS-PP DOWNLOAD answered `6F00` (TS 31.111 7.1.1.1), the reason in the log, no OTA AES linked |
 | `crypto`, `ecies`, `tuak` | Crypto, ECIES and Tuak known answer tests |

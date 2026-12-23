@@ -117,6 +117,11 @@ _Static_assert(sizeof(struct tk_record) == SS_TK_RECORD_LEN, "toolkit record len
 #define TAG_HELP_REQUEST 0x15
 #define TAG_NEXT_ACTION 0x18
 #define TAG_EVENT_LIST 0x19
+/* Call control/Poll Interval Negotiation result (TS 102 223 8.97, tag
+ * '11' of TS 101 220) and its values for the negotiation */
+#define TAG_CC_RESULT 0x11
+#define PIN_ACCEPTED 0x00
+#define PIN_MODIFIED 0x02
 #define TAG_TIMER_ID 0x24
 #define TAG_AID 0x2F
 #define TAG_CHANNEL_STATUS 0x38
@@ -1480,6 +1485,37 @@ static bool send_poll(struct ss_context *ctx)
 	return true;
 }
 
+/* The answer to POLL INTERVAL NEGOTIATION (TS 102 223 7.5.22, TS 102 241
+ * 6.2): a shorter interval asked for by the applications is "Modified"
+ * with that duration, else the proposal is "Accepted"; requests for longer
+ * intervals are ignored. Either way it is the interval in use, so no POLL
+ * INTERVAL follows for it. */
+static void poll_negotiated(struct ss_context *ctx, struct ss_apdu *apdu, uint8_t unit, uint8_t interval)
+{
+	struct ss_cat_re *re = &ctx->cat_re;
+	uint8_t u = 0, i = 0, result[] = { PIN_ACCEPTED }, d[2];
+	size_t n;
+	bool want = system_poll(&u, &i);
+
+	if (want && tenths(u, i) < tenths(unit, interval)) {
+		result[0] = PIN_MODIFIED;
+		unit = u;
+		interval = i;
+	}
+	d[0] = unit;
+	d[1] = interval;
+	n = put_tlv(apdu->rsp, sizeof(apdu->rsp), 0, TAG_CC_RESULT | CR, result, sizeof(result));
+	if (result[0] == PIN_MODIFIED)
+		n = put_tlv(apdu->rsp, sizeof(apdu->rsp), n, TAG_DURATION | CR, d, sizeof(d));
+	apdu->rsp_len = n;
+	apdu->sw = SS_SW_OK;
+	/* without a request the card leaves the interval to the terminal */
+	re->poll_unit = want ? unit : 0;
+	re->poll_interval = want ? interval : 0;
+	re->poll_dirty = false;
+	SS_LOGP(SPROACT, LINFO, "poll interval negotiation: %s\n", result[0] == PIN_MODIFIED ? "modified" : "accepted");
+}
+
 /* PROACTIVE_HANDLER_AVAILABLE (TS 102 241 6.2): the application with the
  * highest priority; among equal ones the next older than the last one
  * triggered, else the newest. It is deregistered when triggered. */
@@ -1771,12 +1807,11 @@ int ss_cat_re_envelope(struct ss_apdu *apdu, uint8_t tag, const uint8_t *value, 
 					    owns_index, &owner, apdu, &busy);
 			}
 		} else if (event == SS_TK_EVENT_POLL_INTERVAL_NEGOTIATION) {
-			/* no proactive handler for this event; the interval
-			 * the applications ask for goes out with POLL
-			 * INTERVAL, the proposal is accepted here */
+			if (!ss_tk_find_tlv(value, value_len, TAG_DURATION, &v, &l) || l != 2 || v[0] > 2 || !v[1])
+				return SS_SW_ERR_DATA;
+			/* no proactive handler for this event */
 			n = trigger(ctx, event, value, value_len, AV_ENVELOPE, NULL, NULL, apdu, NULL);
-			ctx->cat_re.poll_dirty = true;
-			ctx->cat_re.poll_interval = 0;
+			poll_negotiated(ctx, apdu, v[0], v[1]);
 		} else if (event) {
 			n = trigger(ctx, event, value, value_len, AV_ENVELOPE | AV_PROACTIVE | AV_BUSY, NULL, NULL,
 				    apdu, &busy);

@@ -57,6 +57,10 @@ SELECT EF.IMSI: 9000
     tk1: event 124
     tk1: envelope 82028281af10a0000000871002ffffffff89070900009205017fff6f073b0400000009
 UPDATE BINARY EF.IMSI: 9000 
+== POLL INTERVAL NEGOTIATION
+proposal 60 s: modified to 30 s: 9000 9101028402011e
+proposal 10 s: accepted: 9000 910100
+without a duration: 6a80 
 == PROACTIVE_HANDLER_AVAILABLE
     tk1: event 7
     tk1: envelope 82020181100110

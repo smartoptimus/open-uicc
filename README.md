@@ -43,7 +43,7 @@ What the card does
   local connections of the services an application declared (service identifiers),
   the first command after the ATR and others; the proactive and envelope response
   handlers; SET UP MENU (title from EF.SUME), SET UP EVENT LIST and POLL INTERVAL sent
-  by the card.
+  by the card, POLL INTERVAL NEGOTIATION answered (accepted or modified).
 - The (U)SAT events of 3GPP TS 31.130: secured short messages and Cell Broadcast
   messages for an application's TAR (data deciphered, the application's answer in the
   response packet), unformatted short messages (also concatenated) and Cell Broadcast

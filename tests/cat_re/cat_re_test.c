@@ -15,6 +15,8 @@
  *   TERMINAL RESPONSE, commands an application may not send, TIMER
  *   EXPIRATION to the owner of the timer, an unrecognized ENVELOPE with an
  *   envelope response, EVENT DOWNLOAD, STATUS, EXTERNAL_FILE_UPDATE;
+ * - POLL INTERVAL NEGOTIATION: "Modified" to the shorter interval an
+ *   application asks for, "Accepted" for a shorter proposal;
  * - PROACTIVE_HANDLER_AVAILABLE while another command is pending;
  * - a disabled menu entry and DELETE: SET UP MENU again, the event list
  *   and the poll interval removed.
@@ -337,6 +339,13 @@ int main(void)
 	send("VERIFY ADM", "0020000a0831323334ffffffff");
 	send("SELECT EF.IMSI", "00a4000c026f07");
 	send("UPDATE BINARY EF.IMSI", "00d6000009080910100000000010");
+
+	/* tk1 asks for 30 s (TS 102 223 7.5.22, result tag '11', TS 102 241
+	 * 6.2: shorter requests win, longer ones are ignored) */
+	printf("== POLL INTERVAL NEGOTIATION\n");
+	send("proposal 60 s: modified to 30 s", "80c200000dd60b99011c82028281 8402013c");
+	send("proposal 10 s: accepted", "80c200000dd60b99011c82028281 8402010a");
+	assert(send("without a duration", "80c2000009d60799011c82028281") == 0x6a80);
 
 	printf("== PROACTIVE_HANDLER_AVAILABLE\n");
 	sw = send("item 10", "80c2000009d30782020181100110");
