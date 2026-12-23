@@ -29,6 +29,7 @@
 #include "access.h"
 #include "apdu.h"
 #include "applet.h"
+#include "uicc_csim.h"
 #include "command.h"
 #include "context.h"
 #include "fcp.h"
@@ -109,6 +110,7 @@ void ss_free_ctx(struct ss_context *ctx)
 	ss_uicc_lchan_free(ctx);
 	ss_uicc_suspend_free(ctx);
 	ss_cat_re_free(ctx);
+	ss_csim_free(ctx);
 	if (!ctx->fs_chg_is_borrowed)
 		SS_FREE(ctx->fs_chg_filelist);
 	SS_FREE(ctx);
@@ -127,6 +129,7 @@ void ss_reset(struct ss_context *ctx)
 	drop_remote_chain(ctx);
 	ss_uicc_lchan_reset(ctx);
 	ss_cat_re_reset(ctx);
+	ss_csim_free(ctx);
 	/* a state stored by SUSPEND UICC is kept for RESUME */
 	ss_uicc_suspend_reset(ctx);
 	end_session(ctx);

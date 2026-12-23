@@ -40,6 +40,11 @@ What the card does
   fast re-authentication, KDF negotiation, MSK and EMSK in EF.EAPKEYS; AUTHENTICATE
   with the EVEN and the ODD instruction code.
 
+**CSIM, 3GPP2 C.S0065 (cdma2000)**
+- CAVE of S.S0053: the SSD update (BASE STATION CHALLENGE, UPDATE SSD, CONFIRM SSD),
+  RUN CAVE for global and unique challenges, GENERATE KEY/VPM (CMEA key and voice
+  privacy mask), STORE ESN_MEID_ME with the ESN_ME or the UIMID of the card.
+
 **Card application toolkit and OTA**
 - TERMINAL PROFILE, ENVELOPE, FETCH, TERMINAL RESPONSE; REFRESH after files changed
   over the air; SEND SHORT MESSAGE.
@@ -92,7 +97,9 @@ What the card does
 
 **Not there (yet)**: a Java Card virtual machine, the TS 31.130 USSD events, access
 rules from the file system (ARF) in the ARA-M's answers,
-R-MAC for SCP02 and SCP81, supplementary security domains, BIP, eUICC (SGP.22/32).
+R-MAC for SCP02 and SCP81, supplementary security domains, BIP, eUICC (SGP.22/32); for
+the CSIM, AKA of 3GPP2, OTASP/OTAPA and the packet data commands (in progress), the
+R-UIM with class `A0`.
 
 Building
 --------

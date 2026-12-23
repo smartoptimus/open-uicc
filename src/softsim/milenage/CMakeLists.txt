@@ -2,6 +2,7 @@
 
 add_library(milenage
 	STATIC
+		ss_cave.c
 		ss_milenage.c
 		ss_milenage_usim.c
 		ss_tuak.c

@@ -34,7 +34,7 @@ struct card_conf {
 	/* digits */
 	char imsi[16];
 	char iccid[21];
-	/* features: usim, isim, suci, suspend, gp, aram, eap, ota, lchan, tuak, 5gs */
+	/* features: usim, isim, csim, suci, suspend, gp, aram, eap, ota, lchan, tuak, 5gs */
 	char features[256];
 	/* AKA: "milenage" or "tuak" */
 	char aka[16];
@@ -92,6 +92,11 @@ struct card_conf {
 	/* TA1 of the ATR (Fi, Di), checked if given */
 	uint8_t ta1;
 	bool have_ta1;
+	/* CSIM: the A-key and SSD_A | SSD_B of the CAVE algorithm */
+	uint8_t cave_a_key[8];
+	bool have_cave_a_key;
+	uint8_t cave_ssd[16];
+	bool have_cave_ssd;
 };
 
 struct test {

@@ -13,6 +13,8 @@
  *   three-key Triple DES in ECB against values from another implementation
  *   (tests/ota_des/gen_vectors.py's library); decryption gives the plaintext
  *   back; parts of a CBC message chain like the whole;
+ * - CAVE: the vectors of 3GPP2 S.S0053-0 3.1 (A-key entry with check digits,
+ *   SSD, AUTH_SIGNATURE, CMEA key and VPM for three RAND_CHALLENGEs);
  * - SHA-1: NIST FIPS 180-4 examples "abc" and the 448-bit message, one
  *   million 'a'; HMAC-SHA-1: RFC 2202 test cases 1, 2 and 6;
  * - the FIPS 186-2 generator of EAP-SIM/AKA: RFC 4186 Appendix A (MK to
@@ -29,6 +31,7 @@
 #include "crypto/ss_aes.h"
 #include "crypto/ss_des.h"
 #include "crypto/ss_sha1.h"
+#include "milenage/ss_cave.h"
 #include "milenage/ss_milenage.h"
 
 #define h2b(out, hex) ss_binary_from_hexstr(out, sizeof(out), hex)
@@ -354,6 +357,56 @@ static void test_sha1(void)
 	printf("RFC 4186 Appendix A FIPS 186-2 PRF: ok\n");
 }
 
+static void test_cave(void)
+{
+	static const struct {
+		const char *rand, *cmea, *vpm;
+		uint32_t sig;
+	} v[3] = {
+		{ "34A2B05F", "A07B1CD102756914",
+		  "189394824A1A2F99A539F95B4D22D57CEE32AC216B260D36A7C96388578CB957E2D6CA1D77B61FD5C71A73A417B2121E953470E39"
+		  "BCA3FD050BE4FD64780CCB8DF",
+		  0x366F6 },
+		{ "5375DF99", "F006A85A05CDB32A",
+		  "2038016B893CF8A028489875AB18655A496E0BBBD2CBA82846E6D5B412B38C9E766C9ED498C8A14AD2DC94B0F6D43EE0D16C7E9EA"
+		  "C6BCA4302C923636F6168E88F",
+		  0x0255A },
+		{ "6C000258", "5AC8042532FB2D54",
+		  "EDA7AA6327EAF83D30268CC518888F6DCD0D1D9721062D911DCF471FDDBEE3E1711826737A5F09CC132A516927552B2B0B305A09F"
+		  "6158FA7A9557A0023D8FD4C3E",
+		  0x08A8A },
+	};
+	uint8_t esn[4], randssd[7], data[3], a_key[8], want[SS_CAVE_VPM_LEN], ssd_a[8], ssd_b[8], r[4], cmea[8],
+		vpm[SS_CAVE_VPM_LEN];
+	struct ss_cave_saved saved = { 0 };
+	unsigned int i;
+
+	h2b(esn, "D75A96EC");
+	h2b(randssd, "4D18EEAA05895C");
+	h2b(data, "792971");
+	assert(ss_cave_a_key_verify("14142135623730950488086500", esn, a_key));
+	h2b(want, "C442F56BE9E17158");
+	assert(!memcmp(a_key, want, 8));
+	assert(ss_cave_a_key_checksum(a_key, esn) == 0x151E4);
+	assert(!ss_cave_a_key_verify("14142135623730950488086501", esn, a_key));
+	ss_cave_ssd_generation(a_key, randssd, esn, ssd_a, ssd_b);
+	h2b(want, "CC3812949F4DCD0D");
+	assert(!memcmp(ssd_a, want, 8));
+	h2b(want, "31050234580E63B4");
+	assert(!memcmp(ssd_b, want, 8));
+	assert(ss_cave_key_vpm(&saved, ssd_b, esn, cmea, vpm) < 0);
+	for (i = 0; i < 3; i++) {
+		h2b(r, v[i].rand);
+		assert(ss_cave_auth_signature(r, esn, data, ssd_a, &saved) == v[i].sig);
+		assert(ss_cave_key_vpm(&saved, ssd_b, esn, cmea, vpm) == 0);
+		h2b(want, v[i].cmea);
+		assert(!memcmp(cmea, want, 8));
+		h2b(want, v[i].vpm);
+		assert(!memcmp(vpm, want, SS_CAVE_VPM_LEN));
+	}
+	printf("S.S0053 CAVE vectors 1, 2, 3: ok\n");
+}
+
 int main(void)
 {
 	uint8_t a[4] = { 1, 2, 3, 4 }, b[4] = { 1, 2, 3, 4 };
@@ -365,6 +418,7 @@ int main(void)
 	test_milenage();
 	test_usim_check();
 	test_sha1();
+	test_cave();
 	assert(ss_ct_memcmp(a, b, 4) == 0);
 	b[3] = 5;
 	assert(ss_ct_memcmp(a, b, 4) == 1);

@@ -92,6 +92,15 @@ CC BY-SA 4.0.
   records are 50 bytes long. Test `eap` against an independent model checked with
   the vectors of the RFCs; card tests `eap/eap_dir` and `eap/eap_aka` (feature
   `eap`).
+- CSIM (3GPP2 C.S0065-C) with CAVE (S.S0053): BASE STATION CHALLENGE, MANAGE SSD
+  (UPDATE SSD, CONFIRM SSD) in their order (`9834` out of order), AUTHENTICATE (RUN
+  CAVE) with AUTH_DATA from IMSI_S1 and the dialled digits and the unique challenge,
+  GENERATE KEY/VPM (CMEA key, voice privacy mask), STORE ESN_MEID_ME; the ESN from
+  the command or the UIMID (EF.USGIND). The A-key and the SSD are in the new secret EF
+  `a018`. The test profile has ADF.CSIM `7FF2` with the mandatory EFs, a third EF.DIR
+  record and the A-key and SSD of the S.S0053 test vectors. Test `csim` against an
+  independent model, CAVE vectors in `crypto`; card tests `csim/*` (feature `csim`,
+  description keys `cave_a_key`, `cave_ssd`).
 - The test algorithm of TS 34.108 §8.1.2 ("XOR-3G") as algorithm `02` of `a001`/`a012`:
   RES of a configurable length, CK, IK, AK, no SQN check, resynchronisation on AMF
   `FFFF`; the GSM context gives c2/c3 of it. A laboratory option bit in the key file

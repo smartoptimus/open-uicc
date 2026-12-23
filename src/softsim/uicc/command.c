@@ -16,6 +16,7 @@
 #include "uicc_admin.h"
 #include "uicc_auth.h"
 #include "uicc_btlv_file.h"
+#include "uicc_csim.h"
 #include "uicc_eap.h"
 #include "uicc_cat.h"
 #include "uicc_file_ops.h"
@@ -87,6 +88,11 @@ const struct ss_command *ss_command_match(struct ss_apdu *apdu)
 	uint8_t cla = ss_apdu_cla_strip(apdu->hdr.cla);
 	bool class_known = false;
 	size_t i;
+	const struct ss_command *csim = ss_csim_command_match(apdu);
+
+	/* the commands of the CSIM first when it is the application */
+	if (csim)
+		return csim;
 
 	for (i = 0; i < SS_ARRAY_SIZE(commands); i++) {
 		if ((cla & commands[i].cla_mask) != commands[i].cla)

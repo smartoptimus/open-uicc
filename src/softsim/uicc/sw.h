@@ -69,6 +69,8 @@ enum sim_status_word {
 	SS_SW_ERR_FILE_EXISTS = 0x6A89,
 
 	/* 10.2.1.6 Application errors */
+	/* GSM 11.11, 3GPP2 C.S0023 4.4 and C.S0065 4.1.1: out of sequence */
+	SS_SW_ERR_OUT_OF_SEQUENCE = 0x9834,
 	SS_SW_ERR_MAX_VALUE = 0x9850,
 	SS_SW_ERR_AUTH_FAILED = 0x9862,
 	SS_SW_ERR_SESSION_EXPIRED = 0x9863,

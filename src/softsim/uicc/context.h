@@ -71,6 +71,9 @@ struct ss_context {
 	/* the context of a file view of an application (fileview.c): its
 	 * access domain decides the access conditions */
 	struct ss_access_domain access_domain;
+
+	/* CSIM (uicc_csim.c): temporary state, NULL until used */
+	struct ss_csim *csim;
 };
 
 struct ss_context *ss_new_reporting_ctx(uint8_t *fs_chg_filelist);

@@ -17,4 +17,5 @@ USIM check (TS 33.102 Annex C): ok
 FIPS 180-4 SHA-1: ok
 RFC 2202 HMAC-SHA-1: ok
 RFC 4186 Appendix A FIPS 186-2 PRF: ok
+S.S0053 CAVE vectors 1, 2, 3: ok
 constant time comparison: ok

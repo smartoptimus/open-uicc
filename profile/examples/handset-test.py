@@ -261,6 +261,26 @@ for df, digit in (("5F30", "1"), ("5F40", "0"), ("5F41", "6")):
     write_binary(pad((digit + IMSI).encode().hex().upper(), 0x20))
 emit()
 
+# the CSIM (3GPP2 C.S0065): IMSI_M and IMSI_T of this IMSI (C.S0005 2.3.1)
+def imsi_cdma(imsi):
+    def d3(x):
+        d = [10 if c == "0" else int(c) for c in x]
+        return 100 * d[0] + 10 * d[1] + d[2] - 111
+    s_, d11, d12 = imsi[-10:], imsi[-11], imsi[-12]
+    s2 = d3(s_[:3])
+    s1 = d3(s_[3:6]) << 14 | (10 if s_[6] == "0" else int(s_[6])) << 10 | d3(s_[7:])
+    e = (10 * (10 if d12 == "0" else int(d12)) + (10 if d11 == "0" else int(d11)) - 11) & 0x7F
+    m = d3(imsi[:3])
+    return bytes([0, s2 & 0xFF, s2 >> 8, s1 & 0xFF, (s1 >> 8) & 0xFF, s1 >> 16, e, 0x80, m & 0xFF, m >> 8]).hex().upper()
+
+
+comment("ADF.CSIM: EF.IMSI_M and EF.IMSI_T of IMSI %s, programmed (C.S0065 5.2.2)" % IMSI)
+select("7FF2", "6F22")
+write_binary(imsi_cdma(IMSI))
+apdu("00A4 000C 02 6F23")
+write_binary(imsi_cdma(IMSI))
+emit()
+
 # ------------------------------------------------------------ EF.ARR
 comment("=" * 74)
 comment("Access rules: record 8 of EF.ARR of the MF, 7 of ADF.USIM: READ with\n"
@@ -497,18 +517,19 @@ def path(fid):
     return tlv("30", tlv("04", fid))
 
 
-# EF.DIR gets a third record: a new file with three records
+# EF.DIR gets a fourth record: a new file with four records
 dir_pkcs15 = tlv("61", tlv("4F", PKCS15_AID) + tlv("50", b"PROVISIONING".hex().upper()) + tlv("51", "3F007F50"))
 # the ISIM's record keeps its EAP clients (TS 102 310 5.2)
 dir_isim = tlv("61", "4F10A0000000871004FFFFFFFF8907090000" + "5005" + b"ISim1".hex().upper()
                + tlv("73", tlv("A0", "8003121732" + "81065F305F405F41" + tlv("82", b"EAP".hex().upper()))))
-comment("EF.DIR again with a third record, PKCS#15 (path 3F00/7F50)")
+comment("EF.DIR again with a fourth record, PKCS#15 (path 3F00/7F50)")
 select()
 apdu("00E4 0000 02 2F00")
-create(ef_body("2F00", "L", 50, 3, ("2F06", 2), 0x1E))
+create(ef_body("2F00", "L", 50, 4, ("2F06", 2), 0x1E))
 write_record(1, pad("61194F10A0000000871002FFFFFFFF890709000050055553696D31", 50))
 write_record(2, pad(dir_isim, 50))
-write_record(3, pad(dir_pkcs15, 50))
+write_record(3, pad("61194F10A0000003431002FFFFFFFF890709000050054353696D31", 50))
+write_record(4, pad(dir_pkcs15, 50))
 emit()
 odf = tlv("A7", path("5207"))
 GP_OID = "2A864886FC6B81480101"

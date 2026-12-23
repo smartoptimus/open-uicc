@@ -53,7 +53,7 @@ foreach(dir base core crypto ct ecies tuak fs_unit storage_rw storage_faults sto
 endforeach()
 
 # Commands and applications
-foreach(dir admin applet ara atr auth_consts eap auth_tuak auth_xor cat_re fileview auth_ust btlv_file cyclic dispatch get_identity isim isim_keys lchan lifecycle
+foreach(dir admin applet ara atr auth_consts csim eap auth_tuak auth_xor cat_re fileview auth_ust btlv_file cyclic dispatch get_identity isim isim_keys lchan lifecycle
 	    pin_tearing scp02 scp03 se_access secret_access secret_scrub security suspend_state term_cap)
 	add_subdirectory(${dir})
 endforeach()

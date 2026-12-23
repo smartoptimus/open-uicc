@@ -314,6 +314,10 @@ static bool conf_line(char *line, const char *where)
 		conf.lchans = (unsigned int)atoi(v);
 	} else if (!strcmp(k, "create_arr")) {
 		conf.have_create_arr = hex2bin(conf.create_arr, 3, v) == 3;
+	} else if (!strcmp(k, "cave_a_key")) {
+		conf.have_cave_a_key = hex2bin(conf.cave_a_key, 8, v) == 8;
+	} else if (!strcmp(k, "cave_ssd")) {
+		conf.have_cave_ssd = hex2bin(conf.cave_ssd, 16, v) == 16;
 	} else if (!strcmp(k, "ta1")) {
 		conf.have_ta1 = hex2bin(&conf.ta1, 1, v) == 1;
 	} else if (!strcmp(k, "suci_priv_a")) {
