@@ -53,6 +53,8 @@ CC BY-SA 4.0.
   file system, READ/UPDATE BINARY and RECORD, SEARCH RECORD, INCREASE, RETRIEVE DATA
   and SET DATA of BER-TLV EFs, STATUS, ACTIVATE/DEACTIVATE, and CREATE/DELETE/RESIZE
   FILE for an AdminFileView.
+- MILENAGE with constants of the operator (c1..c5, r1..r5 of TS 35.206 §4.1, any
+  rotation) from the optional EF `a014`.
 - The test algorithm of TS 34.108 §8.1.2 ("XOR-3G") as algorithm `02` of `a001`/`a012`:
   RES of a configurable length, CK, IK, AK, no SQN check, resynchronisation on AMF
   `FFFF`; the GSM context gives c2/c3 of it. A laboratory option bit in the key file

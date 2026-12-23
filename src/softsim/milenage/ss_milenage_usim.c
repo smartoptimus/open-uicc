@@ -109,7 +109,7 @@ static int f1(const struct ss_milenage_key *key, const uint8_t *opc, const uint8
 	}
 	if (key->alg == SS_AKA_TUAK)
 		return ss_tuak_f1(opc, key->k, &key->tuak, rand, sqn, amf, mac_a, mac_s);
-	return ss_milenage_f1(opc, key->k, rand, sqn, amf, mac_a, mac_s);
+	return ss_milenage_f1_c(key->has_consts ? &key->consts : NULL, opc, key->k, rand, sqn, amf, mac_a, mac_s);
 }
 
 /* res has room for 16 bytes; *res_len is set */
@@ -124,7 +124,7 @@ static int f2345(const struct ss_milenage_key *key, const uint8_t *opc, const ui
 	}
 	if (key->alg == SS_AKA_TUAK)
 		return ss_tuak_f2345(opc, key->k, &key->tuak, rand, res, ck, ik, ak, ak_s);
-	return ss_milenage_f2345(opc, key->k, rand, res, ck, ik, ak, ak_s);
+	return ss_milenage_f2345_c(key->has_consts ? &key->consts : NULL, opc, key->k, rand, res, ck, ik, ak, ak_s);
 }
 
 int ss_aka_gsm(const struct ss_milenage_key *key, const uint8_t rand[16], uint8_t sres[4], uint8_t kc[8])

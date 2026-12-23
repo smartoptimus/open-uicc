@@ -22,6 +22,21 @@ int ss_milenage_f2345(const uint8_t opc[16], const uint8_t k[16], const uint8_t 
 		      uint8_t ck[16], uint8_t ik[16], uint8_t ak[6], uint8_t ak_s[6]);
 int ss_milenage_gsm(const uint8_t opc[16], const uint8_t k[16], const uint8_t rand[16], uint8_t sres[4], uint8_t kc[8]);
 
+/*! Operator chosen constants of MILENAGE (TS 35.206 4.1): c1..c5 (128 bits
+ *  each) and r1..r5 (rotations in bits, 0 to 127) */
+struct ss_milenage_consts {
+	uint8_t c[5][16];
+	uint8_t r[5];
+};
+
+/*! f1 and f2..f5 with the constants mc; NULL for those of TS 35.206 */
+int ss_milenage_f1_c(const struct ss_milenage_consts *mc, const uint8_t opc[16], const uint8_t k[16],
+		     const uint8_t rand[16], const uint8_t sqn[6], const uint8_t amf[2], uint8_t mac_a[8],
+		     uint8_t mac_s[8]);
+int ss_milenage_f2345_c(const struct ss_milenage_consts *mc, const uint8_t opc[16], const uint8_t k[16],
+			const uint8_t rand[16], uint8_t res[8], uint8_t ck[16], uint8_t ik[16], uint8_t ak[6],
+			uint8_t ak_s[6]);
+
 /* Algorithm of a subscriber key */
 #define SS_AKA_MILENAGE 0
 #define SS_AKA_TUAK 1
@@ -43,6 +58,9 @@ struct ss_milenage_key {
 	uint8_t xor_res_len;
 	/* laboratory option: every SQN is accepted (no freshness check) */
 	int sqn_unchecked;
+	/* MILENAGE with constants of the operator */
+	int has_consts;
+	struct ss_milenage_consts consts;
 };
 
 /*! SQN state of the USIM (TS 33.102 Annex C.1.2): SEQ_MS for each IND */

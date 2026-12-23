@@ -14,7 +14,8 @@
  * IND, 3F00/A120 the delta (layouts in docs/configuration.md). The ISIM
  * has keys of its own when 3F00/A012 is there (the layout of A001), and
  * its own SQN when 3F00/A013 is there too (SEQ_MS of each IND, then the
- * delta). Secrets are wiped after use.
+ * delta). With 3F00/A014 MILENAGE uses the constants c1..c5 and r1..r5 of
+ * the operator (TS 35.206 4.1). Secrets are wiped after use.
  */
 
 #include <errno.h>
@@ -39,6 +40,9 @@
 #define KEY_FILE_FID 0xA001
 #define ISIM_KEY_FILE_FID 0xA012
 #define ISIM_SEQ_FILE_FID 0xA013
+/* MILENAGE constants of the operator (TS 35.206 4.1): c1..c5, then r1..r5 */
+#define CONSTS_FILE_FID 0xA014
+#define CONSTS_FILE_LEN (5 * 16 + 5)
 #define SEQ_FILE_FID_BASE 0xA100
 #define UST_FID 0x6F38
 #define SEQ_LEN 8
@@ -219,6 +223,27 @@ static int load_tuak_key(struct ss_milenage_key *key)
 	return rc;
 }
 
+static int load_consts(struct ss_milenage_key *key)
+{
+	uint8_t raw[CONSTS_FILE_LEN];
+	unsigned int i;
+	int rc = read_mf_file(CONSTS_FILE_FID, raw, sizeof(raw));
+
+	if (rc == 0) {
+		memcpy(key->consts.c, raw, sizeof(key->consts.c));
+		memcpy(key->consts.r, raw + sizeof(key->consts.c), sizeof(key->consts.r));
+		for (i = 0; i < 5; i++) {
+			if (key->consts.r[i] > 127) {
+				SS_LOGP(SAUTH, LERROR, "r%u of A014 is %u bits\n", i + 1, key->consts.r[i]);
+				rc = -EINVAL;
+			}
+		}
+		key->has_consts = rc == 0;
+	}
+	ss_memzero(raw, sizeof(raw));
+	return rc;
+}
+
 static int load_key(struct ss_milenage_key *key, enum app app)
 {
 	uint8_t raw[16 + 16 + 1];
@@ -241,6 +266,9 @@ static int load_key(struct ss_milenage_key *key, enum app app)
 		memcpy(key->k, raw, 16);
 		memcpy(key->opc, raw + 16, 16);
 		key->opc_is_op = raw[32] == 0x01;
+		/* MILENAGE with the constants of the operator */
+		if (alg == SS_AKA_MILENAGE && mf_file(CONSTS_FILE_FID))
+			rc = load_consts(key);
 		/* the test algorithm of TS 34.108: K only, RES of n bytes */
 		if (alg == SS_AKA_XOR) {
 			key->xor_res_len = key_byte(fid, KEY_FILE_RESLEN_OFFSET, 16);

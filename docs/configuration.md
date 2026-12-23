@@ -84,6 +84,14 @@ without `a012`).
 
 Default: K = `000102…0f`, OPc = `101112…1f`, flag `00`, MILENAGE.
 
+#### `3f00/a014`: MILENAGE constants of the operator (optional)
+
+Transparent, 85 bytes: c1 to c5 (16 bytes each), then r1 to r5 (1 byte each, a left
+rotation of 0 to 127 bits), the constants an operator may choose for MILENAGE (TS
+35.206 §4.1). With the file every MILENAGE authentication (USIM and ISIM) uses them;
+without it the constants of TS 35.206 (r = 64, 0, 32, 64, 96; c = 0, 1, 2, 4, 8).
+EF.ARR record 7. The test profile has none.
+
 #### `3f00/a012`, `3f00/a013`: keys and SQN of the ISIM (optional)
 
 `a012` has the layout of `a001`: with it the ISIM authenticates with K and OPc of its
@@ -385,13 +393,13 @@ ISIM → `7FF1`. See [`df_name.c`](../src/softsim/uicc/df_name.c).
 
 ### 1.4 Access to the secret files
 
-The 16-bit proprietary files (`a001`–`a013`, `a100`–`a120`) can be selected with
+The 16-bit proprietary files (`a001`–`a014`, `a100`–`a120`) can be selected with
 SELECT by FID, like other EFs. Only the 32-bit files (`5f100001`, `a1df1d01`) are
 unreachable by SELECT. The access rules come from EF.ARR (`3f00/2f06`):
 
 | EF.ARR record | Files | Test profile | Production profile |
 |---|---|---|---|
-| 7 | Secret files: `a001` (K, OPc), `a003` (PIN, PUK, ADM values), `a004` (OTA keys), `a008` (SCP03 keys), `a00b` (Tuak keys), `a00f` (OTA key sets), `a012` (ISIM K, OPc) | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | READ: NEVER, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM |
+| 7 | Secret files: `a001` (K, OPc), `a003` (PIN, PUK, ADM values), `a004` (OTA keys), `a008` (SCP03 keys), `a00b` (Tuak keys), `a00f` (OTA key sets), `a012` (ISIM K, OPc), `a014` (MILENAGE constants) | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | READ: NEVER, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM |
 | 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a00d`, `a00e`, `a010`, `a011`, `a013`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
 
 The card reads its own keys without an access check: AUTHENTICATE, VERIFY and the

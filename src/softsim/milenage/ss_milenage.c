@@ -10,7 +10,7 @@
  *   OUTi = E_K(rot(TEMP xor OPc, ri) xor ci) xor OPc, i = 2..5
  *
  * with r1..r5 = 64, 0, 32, 64, 96 bits and c1..c5 = 0, 1, 2, 4, 8 (in the
- * last byte). f1 = OUT1[0..63], f1* = OUT1[64..127], f5 = OUT2[0..47],
+ * last byte), or constants the operator chose (4.1, ss_milenage_*_c()). f1 = OUT1[0..63], f1* = OUT1[64..127], f5 = OUT2[0..47],
  * f2 = OUT2[64..127], f3 = OUT3, f4 = OUT4, f5* = OUT5[0..47].
  *
  * GSM values from the UMTS ones (TS 33.102 6.8.1.2): SRES = c2(RES) =
@@ -34,14 +34,27 @@ static void e_k(const uint8_t k[16], const uint8_t in[16], uint8_t out[16])
 	ss_ct_memzero(buf, sizeof(buf));
 }
 
-/* Left rotation of a 128 bit value by a multiple of 8 bits */
+/* Left rotation of a 128 bit value by any number of bits */
 static void rot(uint8_t out[16], const uint8_t in[16], unsigned int bits)
 {
-	unsigned int i, n = bits / 8;
+	unsigned int i, n = (bits % 128) / 8, b = bits % 8;
 
-	for (i = 0; i < 16; i++)
+	for (i = 0; i < 16; i++) {
 		out[i] = in[(i + n) % 16];
+		if (b)
+			out[i] = (uint8_t)(out[i] << b | in[(i + n + 1) % 16] >> (8 - b));
+	}
 }
+
+/* The constants of TS 35.206 4.1 */
+static const struct ss_milenage_consts std_consts = {
+	.c = { { 0 },
+	       { [15] = 0x01 },
+	       { [15] = 0x02 },
+	       { [15] = 0x04 },
+	       { [15] = 0x08 } },
+	.r = { 64, 0, 32, 64, 96 },
+};
 
 static void xor16(uint8_t *out, const uint8_t *a, const uint8_t *b)
 {
@@ -76,8 +89,17 @@ static void temp_value(uint8_t temp[16], const uint8_t opc[16], const uint8_t k[
 int ss_milenage_f1(const uint8_t opc[16], const uint8_t k[16], const uint8_t rand[16], const uint8_t sqn[6],
 		   const uint8_t amf[2], uint8_t mac_a[8], uint8_t mac_s[8])
 {
+	return ss_milenage_f1_c(NULL, opc, k, rand, sqn, amf, mac_a, mac_s);
+}
+
+int ss_milenage_f1_c(const struct ss_milenage_consts *mc, const uint8_t opc[16], const uint8_t k[16],
+		     const uint8_t rand[16], const uint8_t sqn[6], const uint8_t amf[2], uint8_t mac_a[8],
+		     uint8_t mac_s[8])
+{
 	uint8_t temp[16], in1[16], t[16], out1[16];
 
+	if (!mc)
+		mc = &std_consts;
 	temp_value(temp, opc, k, rand);
 
 	memcpy(in1, sqn, 6);
@@ -86,8 +108,9 @@ int ss_milenage_f1(const uint8_t opc[16], const uint8_t k[16], const uint8_t ran
 	memcpy(in1 + 14, amf, 2);
 
 	xor16(t, in1, opc);
-	rot(out1, t, 64); /* r1 = 64, c1 = 0 */
+	rot(out1, t, mc->r[0]);
 	xor16(t, out1, temp);
+	xor16(t, t, mc->c[0]);
 	e_k(k, t, out1);
 	xor16(out1, out1, opc);
 
@@ -105,12 +128,12 @@ int ss_milenage_f1(const uint8_t opc[16], const uint8_t k[16], const uint8_t ran
 
 /* OUTi for i = 2..5 */
 static void out_i(uint8_t out[16], const uint8_t temp_opc[16], const uint8_t opc[16], const uint8_t k[16],
-		  unsigned int r, uint8_t c)
+		  unsigned int r, const uint8_t c[16])
 {
 	uint8_t t[16];
 
 	rot(t, temp_opc, r);
-	t[15] ^= c;
+	xor16(t, t, c);
 	e_k(k, t, out);
 	xor16(out, out, opc);
 	ss_ct_memzero(t, sizeof(t));
@@ -121,24 +144,33 @@ static void out_i(uint8_t out[16], const uint8_t temp_opc[16], const uint8_t opc
 int ss_milenage_f2345(const uint8_t opc[16], const uint8_t k[16], const uint8_t rand[16], uint8_t res[8],
 		      uint8_t ck[16], uint8_t ik[16], uint8_t ak[6], uint8_t ak_s[6])
 {
+	return ss_milenage_f2345_c(NULL, opc, k, rand, res, ck, ik, ak, ak_s);
+}
+
+int ss_milenage_f2345_c(const struct ss_milenage_consts *mc, const uint8_t opc[16], const uint8_t k[16],
+			const uint8_t rand[16], uint8_t res[8], uint8_t ck[16], uint8_t ik[16], uint8_t ak[6],
+			uint8_t ak_s[6])
+{
 	uint8_t temp[16], temp_opc[16], out[16];
 
+	if (!mc)
+		mc = &std_consts;
 	temp_value(temp, opc, k, rand);
 	xor16(temp_opc, temp, opc);
 
 	if (res || ak) {
-		out_i(out, temp_opc, opc, k, 0, 0x01);
+		out_i(out, temp_opc, opc, k, mc->r[1], mc->c[1]);
 		if (ak)
 			memcpy(ak, out, 6);
 		if (res)
 			memcpy(res, out + 8, 8);
 	}
 	if (ck)
-		out_i(ck, temp_opc, opc, k, 32, 0x02);
+		out_i(ck, temp_opc, opc, k, mc->r[2], mc->c[2]);
 	if (ik)
-		out_i(ik, temp_opc, opc, k, 64, 0x04);
+		out_i(ik, temp_opc, opc, k, mc->r[3], mc->c[3]);
 	if (ak_s) {
-		out_i(out, temp_opc, opc, k, 96, 0x08);
+		out_i(out, temp_opc, opc, k, mc->r[4], mc->c[4]);
 		memcpy(ak_s, out, 6);
 	}
 
