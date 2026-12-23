@@ -47,3 +47,6 @@ uint8_t ss_ota_packet_kvn(void);
 
 int ss_uicc_remote_cmd_receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_len, uint8_t *response,
 			       struct ss_buf **sms_response, struct ss_context *main_ctx);
+/* A command packet of a Cell Broadcast message (TS 31.115 5.2): no
+ * response packet (5.3) */
+void ss_uicc_remote_cmd_receive_cb(size_t cmd_packet_len, uint8_t *cmd_packet, struct ss_context *main_ctx);

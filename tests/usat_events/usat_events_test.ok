@@ -1,0 +1,56 @@
+== INSTALL
+SELECT ISD: 9000 6f4e8408a000000151000000a542733c06072a864886fc6b01600c060a2a864886fc6b02020301630906072a864886fc6b03640b06092a864886fc6b040370640b06092a864886fc6b0402159f6501ff
+    A: event 0
+    A: register 0 0 0 0 0
+INSTALL A: 9000 00
+    B: event 0
+INSTALL B: 9000 00
+SELECT MF: 9000 
+== a new card session
+TERMINAL PROFILE: 9000 
+== formatted SMS-PP for TAR C00001
+    A: event 2
+    A: secured data 68656c6c6f2c2041
+    A: envelope 82028381860510426587f90b3460039121437ff6624080119342802502700000201516196565c00001000000000102964b96ff648eeee268656c6c6f2c20410000
+  9000, response as expected
+== formatted SMS-PP below the MSL of A
+  9000, response as expected
+== formatted SMS-PP for a TAR nobody has
+  6200
+== unformatted SMS-PP
+    A: event 4
+    A: envelope 82028381860510426587f90b170403912143000462408011934280086869207468657265
+    B: event 4
+    B: post -16
+  9000, response as expected
+== unformatted SMS-PP, part 1 of 2
+  9000
+== unformatted SMS-PP, part 2 of 2
+    A: event 4
+    A: envelope 82028381860510426587f90b26040391214300046240801193428017666972737420706172742c207365636f6e642070617274
+    B: event 4
+    B: post -16
+  9000, response as expected
+== unformatted Cell Broadcast, one page
+    A: event 6
+    A: envelope 820283810c584010123404116f6e6520706167652b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b
+    A: Cell Broadcast page object of 88 bytes
+  9000
+== unformatted Cell Broadcast, page 2 of 2
+  9000
+== unformatted Cell Broadcast, page 1 of 2
+    A: event 6
+    A: envelope 820283810c81aa40101235041270616765206f6e652b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b706167652074776f2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b
+    A: Cell Broadcast page object of 170 bytes
+  9000
+== formatted Cell Broadcast for TAR C00001
+    A: event 24
+    A: secured data 434220666f722041
+    A: envelope 820283810c2840101080041100201516196565c00001000000000402a803be42d5e3eed5434220666f7220410000
+    A: Cell Broadcast page object of 40 bytes
+  9000
+== MO SHORT MESSAGE CONTROL
+    A: event 10
+    A: envelope 8202828106039110320603912143
+  9000, response as expected
+done

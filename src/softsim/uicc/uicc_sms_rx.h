@@ -30,6 +30,9 @@ struct ss_uicc_sms_rx_state {
 	bool msg_id_16bit;
 	uint8_t msg_parts;
 	uint8_t msg_parts_received;
+	/* part 1 has no command packet: the message goes to the toolkit
+	 * applications (TS 31.130 6.2) */
+	bool unformatted;
 	struct ss_list sm;
 };
 
@@ -44,3 +47,9 @@ void ss_uicc_sms_rx_clear(struct ss_context *ctx);
  * without a status word of its own). */
 int ss_uicc_sms_rx(struct ss_context *ctx, struct ss_buf *sms_tpdu, size_t *response_len,
 		   uint8_t response[*response_len]);
+/* The same; a short message without a command packet (TS 31.130 6.2: an
+ * unformatted one), single or reassembled from its parts, is returned in
+ * *unformatted as an SMS TPDU (the elements of the last part, TP-UDL on
+ * one octet, no concatenation IEs) for the toolkit applications. */
+int ss_uicc_sms_rx_ex(struct ss_context *ctx, struct ss_buf *sms_tpdu, size_t *response_len,
+		      uint8_t response[*response_len], struct ss_buf **unformatted);

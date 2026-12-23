@@ -33,14 +33,28 @@
  *  Errors are negative errno values (the ToolkitException of the Java Card
  *  API): -EBUSY a handler is not available, -EPERM a command or resource
  *  the application may not use, -ENOSPC no resource left, -EINVAL bad
- *  arguments, -ENOTSUP an event that this card does not support. */
+ *  arguments, -ENOTSUP an event that this card does not support, -ENOENT
+ *  an event for a TAR when the application has none (TAR_NOT_DEFINED).
+ *
+ *  The (U)SAT events of 3GPP TS 31.130 6.2 are there too: a short message
+ *  or Cell Broadcast message secured by TS 31.115 for one of the
+ *  application's TARs (the _FORMATTED_ events, with the data deciphered,
+ *  see ss_tk_secured_data()), the other ones for every application
+ *  registered (_UNFORMATTED_), and MO short message control for one
+ *  application. */
 
-/*! Events (TS 102 241 table 1) */
+/*! Events (TS 102 241 table 1, TS 31.130 table 1) */
 enum ss_tk_event {
 	SS_TK_EVENT_PROFILE_DOWNLOAD = 1,
+	SS_TK_EVENT_FORMATTED_SMS_PP_ENV = 2,
+	SS_TK_EVENT_FORMATTED_SMS_PP_UPD = 3,
+	SS_TK_EVENT_UNFORMATTED_SMS_PP_ENV = 4,
+	SS_TK_EVENT_UNFORMATTED_SMS_PP_UPD = 5,
+	SS_TK_EVENT_UNFORMATTED_SMS_CB = 6,
 	SS_TK_EVENT_MENU_SELECTION = 7,
 	SS_TK_EVENT_MENU_SELECTION_HELP_REQUEST = 8,
 	SS_TK_EVENT_CALL_CONTROL_BY_NAA = 9,
+	SS_TK_EVENT_MO_SHORT_MESSAGE_CONTROL_BY_NAA = 10,
 	SS_TK_EVENT_TIMER_EXPIRATION = 11,
 	SS_TK_EVENT_EVENT_DOWNLOAD_MT_CALL = 12,
 	SS_TK_EVENT_EVENT_DOWNLOAD_CALL_CONNECTED = 13,
@@ -54,6 +68,7 @@ enum ss_tk_event {
 	SS_TK_EVENT_EVENT_DOWNLOAD_BROWSER_TERMINATION = 21,
 	SS_TK_EVENT_EVENT_DOWNLOAD_DATA_AVAILABLE = 22,
 	SS_TK_EVENT_EVENT_DOWNLOAD_CHANNEL_STATUS = 23,
+	SS_TK_EVENT_FORMATTED_SMS_CB = 24,
 	SS_TK_EVENT_EVENT_DOWNLOAD_ACCESS_TECHNOLOGY_CHANGE = 25,
 	SS_TK_EVENT_EVENT_DOWNLOAD_DISPLAY_PARAMETER_CHANGED = 26,
 	SS_TK_EVENT_EVENT_DOWNLOAD_LOCAL_CONNECTION = 27,
@@ -129,8 +144,15 @@ int ss_tk_deregister_file_event(struct ss_toolkit *tk, int event, const uint8_t 
 
 /*! EnvelopeHandler: the COMPREHENSION-TLVs */
 int ss_tk_envelope(const struct ss_toolkit *tk, const uint8_t **tlvs, size_t *len);
+/*! The secured data of a _FORMATTED_ event, deciphered and without the
+ *  padding: the application data of the command packet (TS 31.130
+ *  USATEnvelopeHandler getSecuredDataOffset()/getSecuredDataLength());
+ *  -EBUSY on other events */
+int ss_tk_secured_data(const struct ss_toolkit *tk, const uint8_t **data, size_t *len);
 /*! EnvelopeResponseHandler: the response data of the ENVELOPE, with '9000'
- *  (success) or '6200' */
+ *  (success) or '6200'; for call control and MO short message control
+ *  always '9000'. For SS_TK_EVENT_FORMATTED_SMS_PP_ENV the data are the
+ *  additional response data of the response packet (TS 31.115). */
 int ss_tk_post(struct ss_toolkit *tk, const uint8_t *tlvs, size_t len, bool success);
 /*! Whether the ProactiveHandler is available */
 bool ss_tk_proactive_available(const struct ss_toolkit *tk);

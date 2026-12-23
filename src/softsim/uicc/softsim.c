@@ -106,6 +106,7 @@ void ss_free_ctx(struct ss_context *ctx)
 	end_session(ctx);
 	ss_uicc_lchan_free(ctx);
 	ss_uicc_suspend_free(ctx);
+	ss_cat_re_free(ctx);
 	if (!ctx->fs_chg_is_borrowed)
 		SS_FREE(ctx->fs_chg_filelist);
 	SS_FREE(ctx);

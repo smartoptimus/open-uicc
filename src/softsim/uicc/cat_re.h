@@ -38,6 +38,19 @@ struct ss_cat_re_update {
 	uint8_t fui[10];
 };
 
+/* Pages of a Cell Broadcast message collected for the (U)SAT framework
+ * (TS 31.130 6.2, TS 23.041 9.4.1.2): the header of the last page and the
+ * content of each page */
+#define SS_CB_PAGE_LEN 88
+#define SS_CB_HDR_LEN 6
+#define SS_CB_CONTENT_LEN 82
+struct ss_cb_rx {
+	uint8_t hdr[SS_CB_HDR_LEN];
+	uint8_t pages;
+	uint16_t received;
+	uint8_t *content;
+};
+
 /* State of the CAT Runtime Environment in a card session */
 struct ss_cat_re {
 	/* TERMINAL PROFILE received: a CAT session */
@@ -66,9 +79,18 @@ struct ss_cat_re {
 	 * context) */
 	unsigned int remote_count;
 	struct ss_cat_re_update remote[SS_CAT_RE_REMOTE_UPDATES];
+	/* the secured data of a _FORMATTED_ event being triggered */
+	const uint8_t *secured;
+	size_t secured_len;
+	/* the SMS-PP or Cell Broadcast download ENVELOPE being processed */
+	const uint8_t *env;
+	size_t env_len;
+	struct ss_cb_rx cb;
 };
 
 void ss_cat_re_reset(struct ss_context *ctx);
+/* The context is freed */
+void ss_cat_re_free(struct ss_context *ctx);
 
 /* TERMINAL PROFILE: a CAT session starts */
 void ss_cat_re_profile(struct ss_context *ctx);
@@ -86,6 +108,29 @@ void ss_cat_re_remote_done(struct ss_context *ctx);
 /* Send system proactive commands and trigger PROACTIVE_HANDLER_AVAILABLE
  * when the proactive channel is free */
 void ss_cat_re_poll(struct ss_context *ctx);
+
+/* The (U)SAT framework (TS 31.130 6.2) */
+
+/* An application is registered to event */
+bool ss_cat_re_registered(int event);
+/* An application owns the TAR: its MSL (TS 102 226 8.2.1.3.2.2.1) */
+bool ss_cat_re_tar_msl(const uint8_t *tar, uint8_t *msl);
+/* A secured packet for the TAR of an application (event
+ * SS_TK_EVENT_FORMATTED_SMS_PP_ENV or _FORMATTED_SMS_CB): env the ENVELOPE
+ * with the data deciphered, secured the application data. The data the
+ * application posts go to rsp (size *rsp_len, NULL for none); returns the
+ * number of applications triggered. */
+int ss_cat_re_formatted(struct ss_context *ctx, int event, const uint8_t *tar, const uint8_t *env, size_t env_len,
+			const uint8_t *secured, size_t secured_len, uint8_t *rsp, size_t *rsp_len);
+/* An ENVELOPE for every application registered to event
+ * (_UNFORMATTED_SMS_PP_ENV, _UNFORMATTED_SMS_CB): a status word as
+ * ss_cat_re_envelope(), -ENOENT when no application is registered */
+int ss_cat_re_unformatted(struct ss_apdu *apdu, int event, const uint8_t *env, size_t env_len);
+/* COMPREHENSION-TLV list env without the objects of tag (CR flag ignored),
+ * followed by tag with value v; length coding of TS 101 220 7.1.2 up to
+ * '82' xx xx. Returns the length, 0 when it does not fit. */
+size_t ss_cat_re_env_replace(uint8_t *out, size_t size, const uint8_t *env, size_t env_len, uint8_t tag,
+			     const uint8_t *v, size_t len);
 
 /* INSTALL [for install]: parse the toolkit parameters of the install
  * parameter field (TS 102 226 8.2.1.3.2); returns a status word */

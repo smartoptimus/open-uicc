@@ -128,6 +128,7 @@ _Static_assert(sizeof(struct tk_record) == SS_TK_RECORD_LEN, "toolkit record len
 #define BTAG_EVENT_DOWNLOAD 0xD6
 #define BTAG_TIMER_EXPIRATION 0xD7
 #define BTAG_TERMINAL_APPLICATIONS 0xDC
+#define BTAG_MO_SM_CONTROL 0xD5
 
 /* Type of command (TS 102 223 9.4) */
 #define TOC_POLL_INTERVAL 0x03
@@ -197,6 +198,9 @@ struct ss_toolkit {
 	const uint8_t *tr;
 	size_t tr_len;
 	bool tr_valid;
+	/* _FORMATTED_ events: the application data */
+	const uint8_t *secured;
+	size_t secured_len;
 };
 
 /* ------------------------------------------------------------------------
@@ -332,6 +336,12 @@ bool ss_tk_find_tlv(const uint8_t *tlvs, size_t len, uint8_t tag, const uint8_t 
 			if (pos >= len)
 				return false;
 			l = tlvs[pos++];
+		} else if (l == 0x82) {
+			/* a reassembled message (TS 31.130 6.2) */
+			if (pos + 2 > len)
+				return false;
+			l = (size_t)tlvs[pos] << 8 | tlvs[pos + 1];
+			pos += 2;
 		} else if (l > 0x7F) {
 			return false;
 		}
@@ -470,6 +480,8 @@ static int trigger(struct ss_context *ctx, int event, const uint8_t *env, size_t
 			tk.env_len = env_len;
 		}
 		tk.rsp_apdu = &rsp_apdu;
+		tk.secured = ctx->cat_re.secured;
+		tk.secured_len = ctx->cat_re.secured_len;
 		tk.proactive = (avail & AV_PROACTIVE) && proactive_free(ctx);
 		if (!rec_read(tk.idx, &tk.rec))
 			continue;
@@ -532,8 +544,14 @@ int ss_tk_set_event(struct ss_toolkit *tk, int event)
 	    event == SS_TK_EVENT_MENU_SELECTION_HELP_REQUEST || event == SS_TK_EVENT_EXTERNAL_FILE_UPDATE ||
 	    event == SS_TK_EVENT_REMOTE_FILE_UPDATE)
 		return -EPERM;
-	/* only one application for call control (TS 102 241 6.2) */
-	if (event == SS_TK_EVENT_CALL_CONTROL_BY_NAA) {
+	/* the formatted events need a TAR (TS 31.130 6.3) */
+	if ((event == SS_TK_EVENT_FORMATTED_SMS_PP_ENV || event == SS_TK_EVENT_FORMATTED_SMS_PP_UPD ||
+	     event == SS_TK_EVENT_FORMATTED_SMS_CB) &&
+	    tk->rec.tar_count == 0)
+		return -ENOENT;
+	/* only one application for call control (TS 102 241 6.2) and MO
+	 * short message control (TS 31.130 6.2) */
+	if (event == SS_TK_EVENT_CALL_CONTROL_BY_NAA || event == SS_TK_EVENT_MO_SHORT_MESSAGE_CONTROL_BY_NAA) {
 		struct tk_record other;
 		int i, n = rec_count();
 
@@ -981,9 +999,22 @@ int ss_tk_post(struct ss_toolkit *tk, const uint8_t *tlvs, size_t len, bool succ
 		return -EINVAL;
 	memcpy(apdu->rsp, tlvs, len);
 	apdu->rsp_len = len;
+	/* the boolean means nothing for call control (TS 102 241 6.5) and
+	 * MO short message control (TS 31.130 6.5) */
+	if (tk->event == SS_TK_EVENT_CALL_CONTROL_BY_NAA || tk->event == SS_TK_EVENT_MO_SHORT_MESSAGE_CONTROL_BY_NAA)
+		success = true;
 	apdu->sw = success ? SS_SW_OK : SS_SW_WARN_UNCHANGED;
 	/* no longer available, for this and the other applications */
 	*tk->rsp_apdu = NULL;
+	return 0;
+}
+
+int ss_tk_secured_data(const struct ss_toolkit *tk, const uint8_t **data, size_t *len)
+{
+	if (!tk->secured)
+		return -EBUSY;
+	*data = tk->secured;
+	*len = tk->secured_len;
 	return 0;
 }
 
@@ -1416,8 +1447,15 @@ void ss_cat_re_poll(struct ss_context *ctx)
  * Events
  * ---------------------------------------------------------------------- */
 
+void ss_cat_re_free(struct ss_context *ctx)
+{
+	SS_FREE(ctx->cat_re.cb.content);
+	ctx->cat_re.cb.content = NULL;
+}
+
 void ss_cat_re_reset(struct ss_context *ctx)
 {
+	ss_cat_re_free(ctx);
 	memset(&ctx->cat_re, 0, sizeof(ctx->cat_re));
 	ctx->cat_re.cmd_owner = -1;
 	ctx->cat_re.pha_last = -1;
@@ -1581,6 +1619,10 @@ int ss_cat_re_envelope(struct ss_apdu *apdu, uint8_t tag, const uint8_t *value, 
 		n = trigger(ctx, SS_TK_EVENT_CALL_CONTROL_BY_NAA, value, value_len,
 			    AV_ENVELOPE | AV_ENV_RESPONSE | AV_PROACTIVE, NULL, NULL, apdu, NULL);
 		break;
+	case BTAG_MO_SM_CONTROL:
+		n = trigger(ctx, SS_TK_EVENT_MO_SHORT_MESSAGE_CONTROL_BY_NAA, value, value_len,
+			    AV_ENVELOPE | AV_ENV_RESPONSE | AV_PROACTIVE, NULL, NULL, apdu, NULL);
+		break;
 	case BTAG_TERMINAL_APPLICATIONS:
 		n = trigger(ctx, SS_TK_EVENT_TERMINAL_APPLICATIONS, value, value_len,
 			    AV_ENVELOPE | AV_PROACTIVE | AV_BUSY, NULL, NULL, apdu, &busy);
@@ -1621,6 +1663,152 @@ int ss_cat_re_envelope(struct ss_apdu *apdu, uint8_t tag, const uint8_t *value, 
 	/* a syntactically correct ENVELOPE does not fail for an application
 	 * (TS 102 241 6.1) */
 	return apdu->sw ? apdu->sw : 0;
+}
+
+/* -------- the (U)SAT framework (TS 31.130 6.2) */
+
+static bool rec_has_tar(const struct tk_record *rec, const uint8_t *tar)
+{
+	unsigned int j;
+
+	for (j = 0; j < rec->tar_count && j < TK_TARS_MAX; j++) {
+		if (memcmp(rec->tars[j], tar, 3) == 0)
+			return true;
+	}
+	return false;
+}
+
+static bool owns_tar(const struct tk_record *rec, int idx, const void *arg)
+{
+	(void)idx;
+	return rec_has_tar(rec, arg);
+}
+
+bool ss_cat_re_registered(int event)
+{
+	struct ss_applet_instance inst;
+	struct tk_record rec;
+	int i, n = rec_count();
+
+	for (i = 0; i < n; i++) {
+		if (rec_read(i, &rec) && app_get(i, &inst) && rec_event(&rec, event))
+			return true;
+	}
+	return false;
+}
+
+bool ss_cat_re_tar_msl(const uint8_t *tar, uint8_t *msl)
+{
+	struct ss_applet_instance inst;
+	struct tk_record rec;
+	int i, n = rec_count();
+
+	for (i = 0; i < n; i++) {
+		if (!rec_read(i, &rec) || !app_get(i, &inst) || !rec_has_tar(&rec, tar))
+			continue;
+		*msl = rec.msl;
+		return true;
+	}
+	return false;
+}
+
+int ss_cat_re_formatted(struct ss_context *ctx, int event, const uint8_t *tar, const uint8_t *env, size_t env_len,
+			const uint8_t *secured, size_t secured_len, uint8_t *rsp, size_t *rsp_len)
+{
+	struct ss_apdu *apdu = NULL;
+	unsigned int avail = AV_ENVELOPE | AV_PROACTIVE;
+	int n;
+
+	/* the envelope response becomes the additional response data of
+	 * the response packet */
+	if (rsp && event == SS_TK_EVENT_FORMATTED_SMS_PP_ENV) {
+		apdu = SS_ALLOC(struct ss_apdu);
+		if (!apdu)
+			return -ENOMEM;
+		memset(apdu, 0, sizeof(*apdu));
+		apdu->ctx = ctx;
+		avail |= AV_ENV_RESPONSE;
+	}
+	ctx->cat_re.secured = secured;
+	ctx->cat_re.secured_len = secured_len;
+	n = trigger(ctx, event, env, env_len, avail, owns_tar, tar, apdu, NULL);
+	ctx->cat_re.secured = NULL;
+	ctx->cat_re.secured_len = 0;
+	if (rsp_len) {
+		if (apdu && apdu->rsp_len <= *rsp_len) {
+			memcpy(rsp, apdu->rsp, apdu->rsp_len);
+			*rsp_len = apdu->rsp_len;
+		} else {
+			*rsp_len = 0;
+		}
+	}
+	SS_FREE(apdu);
+	ss_cat_re_poll(ctx);
+	SS_LOGP(SPROACT, LDEBUG, "formatted event %d for TAR %02x%02x%02x: %d applications triggered\n", event, tar[0],
+		tar[1], tar[2], n);
+	return n;
+}
+
+int ss_cat_re_unformatted(struct ss_apdu *apdu, int event, const uint8_t *env, size_t env_len)
+{
+	unsigned int avail = AV_ENVELOPE | AV_PROACTIVE | AV_BUSY;
+	bool busy = false;
+	int n;
+
+	apdu->rsp_len = 0;
+	apdu->sw = 0;
+	/* only the first application can post a response (TS 31.130 6.2) */
+	if (event == SS_TK_EVENT_UNFORMATTED_SMS_PP_ENV)
+		avail |= AV_ENV_RESPONSE;
+	n = trigger(apdu->ctx, event, env, env_len, avail, NULL, NULL, apdu, &busy);
+	SS_LOGP(SPROACT, LDEBUG, "unformatted event %d: %d applications triggered\n", event, n);
+	ss_cat_re_poll(apdu->ctx);
+	if (!n)
+		return -ENOENT;
+	if (busy)
+		return SS_TK_REPLY_BUSY;
+	return apdu->sw ? apdu->sw : 0;
+}
+
+size_t ss_cat_re_env_replace(uint8_t *out, size_t size, const uint8_t *env, size_t env_len, uint8_t tag,
+			     const uint8_t *v, size_t len)
+{
+	size_t pos = 0, o = 0, l, hl;
+
+	/* the other objects as they are */
+	while (pos + 2 <= env_len) {
+		hl = 2;
+		l = env[pos + 1];
+		if (l == 0x81) {
+			if (pos + 3 > env_len)
+				return 0;
+			l = env[pos + 2];
+			hl = 3;
+		} else if (l > 0x7F) {
+			return 0;
+		}
+		if (pos + hl + l > env_len)
+			return 0;
+		if (ctag(env[pos]) != ctag(tag)) {
+			if (o + hl + l > size)
+				return 0;
+			memcpy(out + o, env + pos, hl + l);
+			o += hl + l;
+		}
+		pos += hl + l;
+	}
+	if (len > 0xFFFF || o + 4 + len > size)
+		return 0;
+	out[o++] = tag;
+	if (len > 0xFF) {
+		out[o++] = 0x82;
+		out[o++] = (uint8_t)(len >> 8);
+	} else if (len > 0x7F) {
+		out[o++] = 0x81;
+	}
+	out[o++] = (uint8_t)len;
+	memcpy(out + o, v, len);
+	return o + len;
 }
 
 /* -------- file updates */

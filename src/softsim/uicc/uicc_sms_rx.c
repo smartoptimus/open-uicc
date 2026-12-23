@@ -144,9 +144,10 @@ static struct ss_buf *join_parts(struct ss_uicc_sms_rx_state *state)
  * with *joined set once the message is complete, or a status word for a
  * part that is refused. */
 static int collect_part(struct ss_uicc_sms_rx_state *state, const struct concat *concat, const struct ss_list *udh,
-			const uint8_t *ud, size_t ud_len, struct ss_buf **joined)
+			const uint8_t *ud, size_t ud_len, bool allow_unformatted, struct ss_buf **joined)
 {
 	struct ss_uicc_sms_rx_sm *sm;
+	int rc;
 
 	*joined = NULL;
 	SS_LOGP(SSMS, LDEBUG, "part %u/%u of message %u: %s\n", concat->part_no, concat->parts, concat->ref,
@@ -157,7 +158,7 @@ static int collect_part(struct ss_uicc_sms_rx_state *state, const struct concat 
 	if (concat->parts == 0 || concat->part_no == 0 || concat->part_no > concat->parts) {
 		SS_LOGP(SSMS, LINFO, "concatenation IE %u/%u ignored, single SM\n", concat->part_no, concat->parts);
 		if (!ss_tlv8_get_ie(udh, IEI_CPI))
-			return -1;
+			return allow_unformatted ? 1 : -1;
 		*joined = copy_ud(ud, ud_len);
 		return *joined ? 0 : SS_SW_ERR_NO_SPACE;
 	}
@@ -184,8 +185,11 @@ static int collect_part(struct ss_uicc_sms_rx_state *state, const struct concat 
 	 * can never become a command packet */
 	if (concat->part_no == 1 && !ss_tlv8_get_ie(udh, IEI_CPI)) {
 		SS_LOGP(SSMS, LDEBUG, "part 1 of message %u is no command packet\n", concat->ref);
-		clear_state(state);
-		return SS_SW_ERR_DATA;
+		if (!allow_unformatted) {
+			clear_state(state);
+			return SS_SW_ERR_DATA;
+		}
+		state->unformatted = true;
 	}
 	if (concat->parts != state->msg_parts) {
 		SS_LOGP(SSMS, LERROR, "part %u of message %u has %u parts, earlier parts had %u\n", concat->part_no,
@@ -217,8 +221,59 @@ static int collect_part(struct ss_uicc_sms_rx_state *state, const struct concat 
 	if (state->msg_parts_received < state->msg_parts)
 		return 0;
 	*joined = join_parts(state);
+	rc = state->unformatted ? 1 : 0;
 	clear_state(state);
-	return *joined ? 0 : SS_SW_ERR_NO_SPACE;
+	return *joined ? rc : SS_SW_ERR_NO_SPACE;
+}
+
+/* The SMS TPDU of an unformatted message reassembled from its parts
+ * (TS 31.130 6.2): the elements of the last part, its user data header
+ * without the concatenation IEs, TP-UDL on one octet, the joined user data
+ * of 8-bit or UCS2 coding. NULL for other codings or no memory. */
+static struct ss_buf *unformatted_tpdu(const uint8_t *tpdu, size_t hdr_len, uint8_t tp_dcs, const uint8_t *udh_raw,
+				       const struct ss_buf *joined)
+{
+	struct ss_buf *out;
+	size_t udhl = 0, pos, o, l;
+
+	/* septets of the default alphabet do not join octet by octet */
+	if (ss_sms_ud_octets(tp_dcs, 140) != 140) {
+		SS_LOGP(SSMS, LERROR, "concatenated SM in 7-bit coding, not reassembled\n");
+		return NULL;
+	}
+	if (udh_raw) {
+		for (pos = 1; pos + 2 <= 1u + udh_raw[0]; pos += 2u + udh_raw[pos + 1]) {
+			if (udh_raw[pos] != TS_23_040_IEI_CONCAT_SMS && udh_raw[pos] != TS_23_040_IEI_CONCAT_SMS_REF)
+				udhl += 2u + udh_raw[pos + 1];
+		}
+	}
+	out = ss_buf_try_alloc(hdr_len + (udhl ? 1 + udhl : 0) + joined->len);
+	if (!out)
+		return NULL;
+	memcpy(out->data, tpdu, hdr_len);
+	/* TP-UDHI (TS 23.040 9.2.3.23) */
+	if (udhl)
+		out->data[0] |= 0x40;
+	else
+		out->data[0] &= (uint8_t)~0x40;
+	o = hdr_len;
+	if (udhl) {
+		out->data[o++] = (uint8_t)udhl;
+		for (pos = 1; pos + 2 <= 1u + udh_raw[0]; pos += 2u + udh_raw[pos + 1]) {
+			l = 2u + udh_raw[pos + 1];
+			if (udh_raw[pos] != TS_23_040_IEI_CONCAT_SMS && udh_raw[pos] != TS_23_040_IEI_CONCAT_SMS_REF) {
+				memcpy(out->data + o, udh_raw + pos, l);
+				o += l;
+			}
+		}
+	}
+	memcpy(out->data + o, joined->data, joined->len);
+	o += joined->len;
+	/* TP-UDL, the last octet of the header, on one octet */
+	l = o - hdr_len;
+	out->data[hdr_len - 1] = (uint8_t)(l > 0xFF ? 0xFF : l);
+	out->len = o;
+	return out;
 }
 
 /* Called when the response SMS is sent: then the terminal learns about the
@@ -270,6 +325,12 @@ static int handle_packet(struct ss_context *ctx, const struct ss_sms_deliver *de
 int ss_uicc_sms_rx(struct ss_context *ctx, struct ss_buf *sms_tpdu, size_t *response_len,
 		   uint8_t response[*response_len])
 {
+	return ss_uicc_sms_rx_ex(ctx, sms_tpdu, response_len, response, NULL);
+}
+
+int ss_uicc_sms_rx_ex(struct ss_context *ctx, struct ss_buf *sms_tpdu, size_t *response_len,
+		      uint8_t response[*response_len], struct ss_buf **unformatted)
+{
 	struct ss_uicc_sms_rx_state *state = &ctx->proactive.sms_rx_state;
 	const struct ss_sms_deliver *deliver;
 	struct ss_list *udh = NULL;
@@ -277,9 +338,12 @@ int ss_uicc_sms_rx(struct ss_context *ctx, struct ss_buf *sms_tpdu, size_t *resp
 	struct ss_sm_hdr hdr;
 	struct concat concat;
 	uint8_t *ud;
+	const uint8_t *udh_raw = NULL;
 	size_t ud_len, udl_octets;
 	int hdr_len, rc = 0;
 
+	if (unformatted)
+		*unformatted = NULL;
 	hdr_len = ss_sms_hdr_decode(&hdr, sms_tpdu->data, sms_tpdu->len);
 	if (hdr_len < 0 || hdr.tp_mti != SMS_MTI_DELIVER) {
 		SS_LOGP(SSMS, LINFO, "no valid SMS-DELIVER, ignored\n");
@@ -301,6 +365,7 @@ int ss_uicc_sms_rx(struct ss_context *ctx, struct ss_buf *sms_tpdu, size_t *resp
 			*response_len = 0;
 			return SS_SW_ERR_DATA;
 		}
+		udh_raw = ud;
 		udh = ss_tlv8_decode(ud + 1, ud[0]);
 		if (!udh) {
 			SS_LOGP(SSMS, LERROR, "user data header is no valid TLV list\n");
@@ -313,13 +378,27 @@ int ss_uicc_sms_rx(struct ss_context *ctx, struct ss_buf *sms_tpdu, size_t *resp
 	}
 
 	if (udh && find_concat(udh, &concat)) {
-		rc = collect_part(state, &concat, udh, ud, ud_len, &joined);
+		rc = collect_part(state, &concat, udh, ud, ud_len, unformatted != NULL, &joined);
 	} else if (ss_tlv8_get_ie(udh, IEI_CPI)) {
 		joined = copy_ud(ud, ud_len);
 		rc = joined ? 0 : SS_SW_ERR_NO_SPACE;
 	} else {
 		SS_LOGP(SSMS, LDEBUG, "SM without a command packet: %s\n", ss_hexdump(ud, ud_len));
-		rc = -1;
+		rc = unformatted ? 1 : -1;
+	}
+
+	/* unformatted: the SMS TPDU for the toolkit applications */
+	if (rc == 1) {
+		*response_len = 0;
+		if (joined)
+			*unformatted =
+				unformatted_tpdu(sms_tpdu->data, (size_t)hdr_len, deliver->tp_dcs, udh_raw, joined);
+		else
+			*unformatted = copy_ud(sms_tpdu->data, sms_tpdu->len);
+		rc = *unformatted ? 0 : -1;
+		ss_buf_free(joined);
+		ss_tlv8_free(udh);
+		return rc;
 	}
 
 	if (rc == 0 && joined)

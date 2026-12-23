@@ -67,6 +67,7 @@
 #include "fs.h"
 #include "fs_utils.h"
 #include "proactive.h"
+#include "sms.h"
 #include "sw.h"
 #include "uicc_lchan.h"
 #include "uicc_pin.h"
@@ -431,6 +432,7 @@ static bool find_keys(const struct packet *p, struct keys *keys, bool *msl_ok)
 	struct ss_list path;
 	struct key_record rec;
 	size_t no, records = 0;
+	uint8_t app_msl;
 
 	/* the key sets of the ISD first */
 	find_keyset_keys(p, keys, &need_kic, &need_kid);
@@ -477,6 +479,16 @@ static bool find_keys(const struct packet *p, struct keys *keys, bool *msl_ok)
 		ss_buf_free(buf);
 	}
 	ss_path_reset(&path);
+
+	/* the TAR of a toolkit application: its MSL (TS 102 226
+	 * 8.2.1.3.2.2.1), the keys of the key sets */
+	if (!have_msl && ss_cat_re_tar_msl(p->tar, &app_msl)) {
+		*msl_ok = msl_met(p->spi1, app_msl);
+		have_msl = true;
+		if (!*msl_ok)
+			SS_LOGP(SREMOTECMD, LERROR, "SPI1 %02x below the MSL %02x of the application\n", p->spi1,
+				app_msl);
+	}
 
 	if (!have_msl || need_kic || need_kid) {
 		SS_LOGP(SREMOTECMD, LERROR, "TAR %s or its keys unknown\n", ss_hexdump(p->tar, TAR_LEN));
@@ -1895,17 +1907,95 @@ static int open_packet(struct packet *p, struct keys *keys, uint8_t *pkt, size_t
 	return 0;
 }
 
-int ss_uicc_remote_cmd_receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_len, uint8_t *response,
-			       struct ss_buf **sms_response, struct ss_context *main_ctx)
+/* The ENVELOPE of a formatted event (TS 31.130 6.2): the one being
+ * processed, with the SMS TPDU (TP-UDL on one octet, the command packet
+ * header in the user data header) or the Cell Broadcast page holding the
+ * command packet in clear. NULL when there is none. */
+static uint8_t *formatted_env(struct ss_context *main_ctx, bool cb, const uint8_t *pkt, size_t pkt_len, size_t *env_len)
+{
+	const uint8_t *env = main_ctx ? main_ctx->cat_re.env : NULL, *v;
+	size_t len = main_ctx ? main_ctx->cat_re.env_len : 0, l, size, obj_len;
+	uint8_t *obj, *out;
+	struct ss_sm_hdr hdr;
+	int hl;
+
+	if (!env || !ss_tk_find_tlv(env, len, cb ? 0x0C : 0x0B, &v, &l))
+		return NULL;
+	if (cb) {
+		if (l < 6)
+			return NULL;
+		hl = 6;
+	} else {
+		hl = ss_sms_hdr_decode(&hdr, v, l);
+		if (hl < 1)
+			return NULL;
+	}
+	obj_len = (size_t)hl + (cb ? 0 : 3) + pkt_len;
+	obj = SS_ALLOC_N(obj_len);
+	size = len + obj_len + 4;
+	out = obj ? SS_ALLOC_N(size) : NULL;
+	if (!out) {
+		SS_FREE(obj);
+		return NULL;
+	}
+	memcpy(obj, v, (size_t)hl);
+	if (cb) {
+		memcpy(obj + hl, pkt, pkt_len);
+	} else {
+		/* TP-UDHI, TP-UDL, then UDHL, IEI '70', IEIDL 0 (TS 31.115
+		 * 4.2) */
+		obj[0] |= 0x40;
+		obj[hl - 1] = (uint8_t)(3 + pkt_len > 0xFF ? 0xFF : 3 + pkt_len);
+		obj[hl] = 0x02;
+		obj[hl + 1] = 0x70;
+		obj[hl + 2] = 0x00;
+		memcpy(obj + hl + 3, pkt, pkt_len);
+	}
+	*env_len = ss_cat_re_env_replace(out, size, env, len, cb ? 0x0C : 0x0B, obj, obj_len);
+	ss_memzero(obj, obj_len);
+	SS_FREE(obj);
+	if (!*env_len) {
+		SS_FREE(out);
+		return NULL;
+	}
+	return out;
+}
+
+/* The command packet for the TAR of a toolkit application: the
+ * application posts the additional response data */
+static struct script_result run_app(struct ss_context *main_ctx, bool cb, const uint8_t *pkt, size_t pkt_len,
+				    const uint8_t *tar, const uint8_t *data, size_t data_len, uint8_t *rsp,
+				    size_t rsp_size)
+{
+	struct script_result res = { .len = 0, .error = false };
+	size_t env_len = 0, len = rsp_size;
+	uint8_t *env = formatted_env(main_ctx, cb, pkt, pkt_len, &env_len);
+
+	if (main_ctx)
+		ss_cat_re_formatted(main_ctx, cb ? SS_TK_EVENT_FORMATTED_SMS_CB : SS_TK_EVENT_FORMATTED_SMS_PP_ENV, tar,
+				    env, env_len, data, data_len, rsp, &len);
+	else
+		len = 0;
+	res.len = len;
+	if (env) {
+		ss_memzero(env, env_len);
+		SS_FREE(env);
+	}
+	return res;
+}
+
+static int receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_len, uint8_t *response,
+		   struct ss_buf **sms_response, struct ss_context *main_ctx, bool cb)
 {
 	struct packet p;
 	struct keys keys;
 	struct ss_list cntr_path;
 	struct ss_buf *msg;
 	struct script_result res;
-	uint8_t *script = NULL, rsc;
+	uint8_t *script = NULL, rsc, app_msl;
 	size_t script_len = 0, cntr_record, data_at;
 	uint64_t cntr = 0;
+	bool app = false;
 	int rc;
 
 	memset(&keys, 0, sizeof(keys));
@@ -1919,7 +2009,7 @@ int ss_uicc_remote_cmd_receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_
 	if (rsc == RSC_POR_OK && tar_is_ram(p.tar) && p.in_int != INT_CC)
 		rsc = RSC_INSUFFICIENT_SECURITY;
 	if (rsc != RSC_POR_OK) {
-		rc = answer_error(rsc, &p, &keys, response_len, response, sms_response);
+		rc = cb ? 0 : answer_error(rsc, &p, &keys, response_len, response, sms_response);
 		goto out;
 	}
 
@@ -1930,8 +2020,8 @@ int ss_uicc_remote_cmd_receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_
 	}
 	rsc = check_cntr(&p, &cntr);
 	if (rsc != RSC_POR_OK) {
-		rc = p.in_int == INT_CC ? answer_error(rsc, &p, &keys, response_len, response, sms_response) :
-					  SS_SW_WARN_UNCHANGED;
+		rc = p.in_int == INT_CC && !cb ? answer_error(rsc, &p, &keys, response_len, response, sms_response) :
+						 SS_SW_WARN_UNCHANGED;
 		goto out;
 	}
 	if (store_cntr(&cntr_path, cntr_record, cntr) < 0) {
@@ -1945,13 +2035,28 @@ int ss_uicc_remote_cmd_receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_
 		goto out;
 	}
 	data_at = RSP_HDR_LEN + out_cc_len(&p);
-	packet_kvn = keys.kvn;
-	res = run_script(main_ctx, p.tar, script, script_len, msg->data + data_at, SCRIPT_RSP_MAX + 16);
-	packet_kvn = 0;
-	/* EVENT_REMOTE_FILE_UPDATE for the files the command string updated */
-	if (main_ctx)
-		ss_cat_re_remote_done(main_ctx);
-	if (!res.len) {
+	if (!tar_is_ram(p.tar) && ss_cat_re_tar_msl(p.tar, &app_msl)) {
+		/* a toolkit application (TS 31.130 6.2) */
+		res = run_app(main_ctx, cb, cmd_packet, cmd_packet_len, p.tar, script, script_len, msg->data + data_at,
+			      SCRIPT_RSP_MAX);
+		app = true;
+	} else {
+		packet_kvn = keys.kvn;
+		res = run_script(main_ctx, p.tar, script, script_len, msg->data + data_at, SCRIPT_RSP_MAX + 16);
+		packet_kvn = 0;
+		/* EVENT_REMOTE_FILE_UPDATE for the files the command string
+		 * updated */
+		if (main_ctx)
+			ss_cat_re_remote_done(main_ctx);
+	}
+	/* no response packet for a Cell Broadcast message (TS 31.115 5.3) */
+	if (cb) {
+		ss_buf_free(msg);
+		*response_len = 0;
+		rc = 0;
+		goto out;
+	}
+	if (!res.len && !app) {
 		ss_buf_free(msg);
 		rc = SS_SW_ERR_MEMORY;
 		goto out;
@@ -1977,4 +2082,18 @@ out:
 	ss_path_reset(&cntr_path);
 	ss_memzero(&keys, sizeof(keys));
 	return rc;
+}
+
+int ss_uicc_remote_cmd_receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_len, uint8_t *response,
+			       struct ss_buf **sms_response, struct ss_context *main_ctx)
+{
+	return receive(cmd_packet_len, cmd_packet, response_len, response, sms_response, main_ctx, false);
+}
+
+void ss_uicc_remote_cmd_receive_cb(size_t cmd_packet_len, uint8_t *cmd_packet, struct ss_context *main_ctx)
+{
+	uint8_t response[1];
+	size_t response_len = 0;
+
+	receive(cmd_packet_len, cmd_packet, &response_len, response, NULL, main_ctx, true);
 }

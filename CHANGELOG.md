@@ -52,6 +52,14 @@ CC BY-SA 4.0.
   SIM toolkit parameters of INSTALL, kept in EF `a00d`; SELECT confined to the view's
   file system, READ/UPDATE BINARY and RECORD, SEARCH RECORD, INCREASE, STATUS,
   ACTIVATE/DEACTIVATE, and CREATE/DELETE/RESIZE FILE for an AdminFileView.
+- The (U)SAT events of TS 31.130 for toolkit applications: FORMATTED_SMS_PP_ENV (a
+  packet for the application's TAR, its MSL, the data deciphered,
+  `ss_tk_secured_data()`, the posted data in the response packet),
+  UNFORMATTED_SMS_PP_ENV (single and concatenated messages), Cell Broadcast download
+  with pages collected, FORMATTED_SMS_CB (message identifiers `1080`–`109F`, also for
+  remote management, no response packet) and UNFORMATTED_SMS_CB, MO SHORT MESSAGE
+  CONTROL; registration rules of §6.3. EF `a005` of the test profile has a counter
+  for the TARs `C00000`–`CFFFFF`.
 - Script Chaining `11` for remote file management: the chained context (current file,
   active ADF, current record, tag pointer, PIN verification status) is kept across
   card resets in the optional EF `a010` until the last script; without the file the

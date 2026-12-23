@@ -265,7 +265,10 @@ Linear fixed, 11-byte records, `struct cntr_record` in `uicc_remote_cmd.c`.
 | 6 | 5 | CNTR: the last accepted counter |
 
 When the counter reaches `FFFFFFFFFF`, the TAR is blocked (PoR status `04`).
-Default: `B00011`, `B00012` and `000000`, each with the exact TAR.
+Default: `B00011`, `B00012` and `000000`, each with the exact TAR, and `C00000` with
+mask `F00000`: one counter for the TARs of toolkit applications (TS 31.130 formatted
+events). A toolkit application's TAR needs no record in `a004`: its MSL comes from the
+toolkit parameters of INSTALL, its keys from the key sets of `a00f`.
 
 #### `3f00/7f10/6f53`: EF.RMA
 
