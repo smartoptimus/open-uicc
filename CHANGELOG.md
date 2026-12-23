@@ -65,7 +65,11 @@ CC BY-SA 4.0.
   between ARAs, unknown data objects left out with '6382'. The AIDs are those of
   GP SEAC §2.1. Rules in the form of Android's UICC carrier privileges are taken as
   well: a REF-DO without AID-REF-DO, a SHA-256 DeviceAppID, PKG-REF-DO `CA` and
-  PERM-AR-DO `DB`. The rules are in the new
+  PERM-AR-DO `DB`.
+- Example personalization of a handset test card (`profile/examples/handset-test.*`,
+  made by `handset-test.py`): the layout of common handset validation sample cards on
+  Release 17 files, ISIM identities from the IMSI, an ARA-C with access rules and the
+  same rules as Access Rule Files in a PKCS#15 application; ctest `profile_handset`. The rules are in the new
   EF `a015`, written in one storage transaction. The ISD has INSTALL [for
   personalization] and passes STORE DATA to the application's new `process_data()`
   callback. The test profile installs the ARA-M; card test `gp/aram` (feature

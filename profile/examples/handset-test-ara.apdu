@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+#
+# Checks of a card personalized with handset-test.apdu: a rule of the ARA-C
+# answered by the ARA-M (GET DATA [Specific] on a logical channel: AID_Y for
+# h1, APDU access ALWAYS).
+needs aram
+needs lchan
+
+> 0070 0000 01
+< 01 9000
+> 01A4 040C 09 A00000015141434C00
+< 9000
+> 81CA FF50 28 E1264F0EA000000018308005596563686F59C114ABFF7159B0530044CD71C6561B0F9D55CBAE8984 00
+< FF5005E303D00101 9000
+> 0070 8001
+< 9000

@@ -53,6 +53,19 @@ the card for `uicc-test`, and
 [`private-network-aka.apdu`](examples/private-network-aka.apdu) checks its MILENAGE
 answers against a published example (ctest `profile_example`).
 
+[`examples/handset-test.apdu`](examples/handset-test.apdu) is a test card for handset
+validation in the layout of the sample cards handset makers use, on the files of
+Release 17: PIN1 `1234`, PIN2 `5678`, ADM1 `ADM11111`, IMSI 001010123456789, SPN
+`OPEN-UICC`, the ISIM identities made from the IMSI (TS 23.003 §13), the USIM files of
+TS 31.102 with DF.GSM-ACCESS, DF.WLAN, DF.HNB and EF.UST to match, the global phone
+book, graphics and multimedia DFs in DF.TELECOM, and access control: an ARA-C
+registered to the ARA-M with eight rules, the same rules as Access Rule Files in a
+PKCS#15 DF selectable by the PKCS#15 AID. [`handset-test.py`](examples/handset-test.py)
+makes the script (run it after a change); [`handset-test.conf`](examples/handset-test.conf)
+describes the card, [`handset-test-check.apdu`](examples/handset-test-check.apdu) and
+[`handset-test-ara.apdu`](examples/handset-test-ara.apdu) check it (ctest
+`profile_handset`).
+
 The scripts are APDU scripts of `uicc-test` ([docs/card-tests.md](../docs/card-tests.md),
 "Scripts"): `> APDU` and `< expected response` lines. A step without its expected
 answer is reported, the following steps are still sent, and the run fails.

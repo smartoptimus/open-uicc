@@ -105,6 +105,27 @@ if(TARGET uicc-test)
 	string(APPEND ex " --conf '${PROJECT_SOURCE_DIR}/profile/examples/private-network.conf'")
 	string(APPEND ex " '${PROJECT_SOURCE_DIR}/profile/examples/private-network-aka.apdu'")
 	add_test(NAME profile_example COMMAND sh -c "${ex}")
+
+	# the handset test card of profile/examples: the script made by
+	# handset-test.py, the card tests with its description, then its checks
+	set(ht "rm -rf handset.out && sh '${PROJECT_SOURCE_DIR}/profile/build.sh' '${PROJECT_BINARY_DIR}' handset.out")
+	string(APPEND ht " '${PROJECT_SOURCE_DIR}/profile/perso.apdu'")
+	string(APPEND ht " '${PROJECT_SOURCE_DIR}/profile/examples/handset-test.apdu'")
+	string(APPEND ht " '${PROJECT_SOURCE_DIR}/profile/lock.apdu' > handset.log")
+	string(APPEND ht " && rm -rf handset.run && cp -R handset.out handset.run")
+	string(APPEND ht " && '$<TARGET_FILE:uicc-test>' --card sim:handset.run")
+	string(APPEND ht " --conf '${PROJECT_SOURCE_DIR}/profile/examples/handset-test.conf'")
+	string(APPEND ht " --set 'lchans=${SS_CARD_LCHANS}' --set 'features=${SS_CARD_FEATURES}' --modify --destructive")
+	string(APPEND ht " && rm -rf handset.run && cp -R handset.out handset.run")
+	string(APPEND ht " && '$<TARGET_FILE:uicc-test>' --card sim:handset.run")
+	string(APPEND ht " --conf '${PROJECT_SOURCE_DIR}/profile/examples/handset-test.conf'")
+	string(APPEND ht " --set 'lchans=${SS_CARD_LCHANS}' --set 'features=${SS_CARD_FEATURES}'")
+	string(APPEND ht " '${PROJECT_SOURCE_DIR}/profile/examples/handset-test-check.apdu'")
+	string(APPEND ht " '${PROJECT_SOURCE_DIR}/profile/examples/handset-test-ara.apdu'")
+	# the script is the output of the generator
+	string(APPEND ht " && python3 '${PROJECT_SOURCE_DIR}/profile/examples/handset-test.py'")
+	string(APPEND ht " | diff -u '${PROJECT_SOURCE_DIR}/profile/examples/handset-test.apdu' -")
+	add_test(NAME profile_handset COMMAND sh -c "${ht}")
 endif()
 
 # The profile tree: FCPs, sizes, SFI tables, access rule references
