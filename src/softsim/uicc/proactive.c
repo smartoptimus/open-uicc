@@ -10,6 +10,7 @@
 #include <open-uicc/softsim/log.h>
 #include <open-uicc/softsim/utils.h>
 #include "context.h"
+#include "cat_re.h"
 #include "ctlv.h"
 #include "proactive.h"
 #include "uicc_refresh.h"
@@ -41,6 +42,8 @@ void ss_proactive_poll(struct ss_context *ctx)
 	for (i = 0; i < SS_ARRAY_SIZE(tasks); i++)
 		tasks[i].handler(ctx);
 #endif
+	/* system proactive commands and PROACTIVE_HANDLER_AVAILABLE */
+	ss_cat_re_poll(ctx);
 
 	/* the wait for the response starts when the command is fetched */
 	if (!pc->term_resp_cb || pc->data_len)

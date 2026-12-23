@@ -38,6 +38,7 @@ set(uicc_collection
 	scp03.c
 	scp02.c
 	applet.c
+	cat_re.c
 	gp_isd.c
 )
 

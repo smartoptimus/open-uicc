@@ -151,6 +151,32 @@ open, until the last LOAD. `ss_reset()` and `ss_free_ctx()` of the outer context
 Immediate and Error Actions put their proactive command into the outer context with
 `ss_proactive_put()`, unless a proactive session is already running there.
 
+## The CAT Runtime Environment
+
+[`cat_re.c`](../src/softsim/uicc/cat_re.c) is the toolkit framework of TS 102 241 §6
+for native applications (and later a virtual machine). The registry is EF `a00c`,
+one record per record of the application registry `a007`, written by INSTALL from the
+toolkit parameters and by the applications through
+[`toolkit.h`](../include/open-uicc/softsim/toolkit.h). Events come from
+`ss_uicc_cat_cmd_term_profile()` (PROFILE_DOWNLOAD), `ss_uicc_cat_cmd_envelope()`
+(every template but SMS-PP: menu selection, timer expiration, event download, call
+control, terminal applications, unrecognized), and from the hooks around each APDU in
+`apdu_transact()` (FIRST_COMMAND_AFTER_ATR, STATUS, TERMINAL CAPABILITY,
+EXTERNAL_FILE_UPDATE, APPLICATION_DESELECT). The inner context of remote commands
+(`remote_parent` set) collects the updates of a command string for
+REMOTE_FILE_UPDATE, which `ss_uicc_remote_cmd_receive()` triggers at its end. An
+application's proactive command goes into the one proactive slot with `term_resp()` as
+its handler, which notes channels opened and closed and calls the application's
+callback. `ss_cat_re_poll()` (after each event, after each TERMINAL RESPONSE, from
+`ss_proactive_poll()`) sends the system commands when the slot is free and then
+triggers PROACTIVE_HANDLER_AVAILABLE, cycling through applications of equal priority.
+
+Not covered: the 3GPP events of TS 31.130 (formatted and unformatted SMS-PP to a
+toolkit application's TAR, CB, MO SM control), service identifiers (DECLARE SERVICE,
+LOCAL_CONNECTION), EVENT_MEMORY_FAILURE (registration answers `-ENOTSUP`), and the
+"Modified" answer to POLL INTERVAL NEGOTIATION: the proposal is accepted and the
+interval the applications ask for follows with POLL INTERVAL.
+
 ## Testing
 
 **Golden transcripts.** Most suites run a plain-C `main()`, redirect stdout, and
@@ -175,6 +201,7 @@ Tests never build when the repo is consumed via `add_subdirectory` (project-name
 | `ota_crypto`, `ota_security`, `ota_spi` | OTA padding and checksum helpers, the DES CBC MAC, CRC 16 and CRC 32 against TS 102 225 annex B; security levels, counters, SPI combinations |
 | `ota_des` | Packets with Triple DES (three and two keys), DES and DES-ECB, the algorithm of the key, CRC 16 and CRC 32; refused codings. Packets and expected response packets come from [`gen_vectors.py`](../tests/ota_des/gen_vectors.py) with another DES implementation; the card must answer them byte for byte |
 | `ota_expanded` | Remote scripts of TS 102 226: the expanded format (definite and indefinite), R-APDUs kept, Le, errors, Bad format TLVs, Immediate and Error Actions with FETCH of their proactive commands, EF.RMA, Script Chaining; remote application management on the ISD in both formats (GET STATUS, PUT KEY, a load file over three compact scripts, INSTALL, DELETE). Packets and expected responses from [`gen_vectors.py`](../tests/ota_expanded/gen_vectors.py) with another Triple DES implementation, byte for byte |
+| `cat_re` | The CAT Runtime Environment with two native toolkit applications installed by the ISD: registration at installation, SET UP MENU (EF.SUME title, Menu Entries' list, help, next actions), SET UP EVENT LIST, POLL INTERVAL, menu selection with and without help, proactive commands with their TERMINAL RESPONSE and the commands refused, timer expiration, an unrecognized ENVELOPE with a posted response, event download, STATUS, EXTERNAL_FILE_UPDATE, PROACTIVE_HANDLER_AVAILABLE, DELETE |
 | `sms_off` | Only with `CONFIG_DISABLE_SMS`: the card still works, SMS-PP DOWNLOAD answered `6F00` (TS 31.111 7.1.1.1), the reason in the log, no OTA AES linked |
 | `crypto`, `ecies`, `tuak` | Crypto, ECIES and Tuak known answer tests |
 | `scp03`, `applet` | SCP03 card side against RFC 4493 and pySim's `test_globalplatform.py` sessions; ISD and native applications (skipped with `CONFIG_DISABLE_GP`) |

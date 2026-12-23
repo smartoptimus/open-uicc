@@ -37,6 +37,23 @@ PROFILE, FETCH, TERMINAL RESPONSE, ENVELOPE, SUSPEND UICC, TERMINAL CAPABILITY);
 its `select()` answer is the response to SELECT.
 Commands with secure messaging reach only modules with `secure_messaging` set.
 
+**Toolkit applications** ([`toolkit.h`](../include/open-uicc/softsim/toolkit.h), the
+CAT Runtime Environment of TS 102 241 §6 in
+[`cat_re.c`](../src/softsim/uicc/cat_re.c)). An instance installed with toolkit
+parameters gets `process_toolkit(aid, aid_len, tk)` calls: once with event 0 right
+after INSTALL to register (menu entries, events, timers, poll interval, file events),
+then on each event it is registered to, in the order of priority and installation.
+The handle gives the EnvelopeHandler (`ss_tk_envelope()`), the EnvelopeResponseHandler
+(`ss_tk_post()`) and the ProactiveHandler (`ss_tk_send()`) as table 2 of TS 102 241
+allows. `ss_tk_send()` queues the command; the TERMINAL RESPONSE comes to the callback
+given with it, with the ProactiveHandler available again. An application that finds
+the handler busy registers to `SS_TK_EVENT_PROACTIVE_HANDLER_AVAILABLE`. The card
+refuses the system proactive commands, TIMER MANAGEMENT of another application's timer,
+channel commands for another application's channel, OPEN CHANNEL beyond the
+application's channels and DECLARE SERVICE (`-EPERM`). It sends SET UP MENU, SET UP
+EVENT LIST and POLL INTERVAL/POLLING OFF itself at the start of a CAT session and when
+the registrations change.
+
 **Buffer contracts** ([`softsim.c`](../src/softsim/uicc/softsim.c),
 [`apdu.h`](../src/softsim/uicc/apdu.h)):
 

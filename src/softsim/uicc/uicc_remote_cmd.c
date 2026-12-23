@@ -60,6 +60,7 @@
 #include "crypto/ss_aes.h"
 #include "apdu.h"
 #include "applet.h"
+#include "cat_re.h"
 #include "context.h"
 #include "fcp.h"
 #include "fs.h"
@@ -657,6 +658,7 @@ static struct ss_context *script_ctx_new(struct ss_context *main_ctx, const uint
 	if (!ctx)
 		return NULL;
 	ss_reset(ctx);
+	ctx->remote_parent = main_ctx;
 	/* the MF, or the ADF of an ADF RFM application, is implicitly
 	 * selected at the beginning of a command session (TS 102 226 7.2,
 	 * 7.3) */
@@ -1520,6 +1522,9 @@ int ss_uicc_remote_cmd_receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_
 	}
 	data_at = RSP_HDR_LEN + out_cc_len(&p);
 	res = run_script(main_ctx, p.tar, script, script_len, msg->data + data_at, SCRIPT_RSP_MAX + 16);
+	/* EVENT_REMOTE_FILE_UPDATE for the files the command string updated */
+	if (main_ctx)
+		ss_cat_re_remote_done(main_ctx);
 	if (!res.len) {
 		ss_buf_free(msg);
 		rc = SS_SW_ERR_MEMORY;

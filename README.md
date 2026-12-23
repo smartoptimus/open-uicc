@@ -36,6 +36,13 @@ What the card does
 **Card application toolkit and OTA**
 - TERMINAL PROFILE, ENVELOPE, FETCH, TERMINAL RESPONSE; REFRESH after files changed
   over the air; SEND SHORT MESSAGE.
+- The CAT Runtime Environment of ETSI TS 102 241 for card applications: the toolkit
+  registry from the INSTALL parameters (menu entries, events, timers, channels, poll
+  interval, file events), triggering by priority on menu selection, timer expiration,
+  event download, call control, STATUS, file updates by the terminal or over the air,
+  the first command after the ATR and others; the proactive and envelope response
+  handlers; SET UP MENU (title from EF.SUME), SET UP EVENT LIST and POLL INTERVAL sent
+  by the card.
 - SMS-PP data download with secured packets (ETSI TS 102 225): ciphering with AES or
   Triple DES (and DES of earlier releases), cryptographic checksums with AES-CMAC or
   the DES CBC MAC, redundancy checks with CRC 16 or CRC 32, in any combination, the
@@ -56,7 +63,7 @@ What the card does
 - Card applications in C next to the file system, selected by AID on any channel,
   and an interface for a virtual machine to load code.
 
-**Not there (yet)**: a Java Card virtual machine, CAT beyond OTA and REFRESH, PUT KEY of
+**Not there (yet)**: a Java Card virtual machine, the 3GPP toolkit events of TS 31.130, PUT KEY of
 the OTA key sets, Script Chaining kept over a reset, R-MAC for SCP02 and SCP81,
 supplementary security domains, BIP, eUICC (SGP.22/32).
 

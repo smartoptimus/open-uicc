@@ -26,6 +26,8 @@ static const char f_3f00_7f10_5f100001[] = "ffffffffffffffffffffffffffffffffffff
 static const char f_3f00_7f10_5f100001_def[] = "62108205022100021f83045f10000180013e";
 static const char f_3f00_7f10_6f53[] = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
 static const char f_3f00_7f10_6f53_def[] = "62198205422100140283026f538a01058b032f0606800200288800";
+static const char f_3f00_7f10_6f54[] = "85096f70656e2d75696363ffffffffff";
+static const char f_3f00_7f10_6f54_def[] = "62168202412183026f548a01058b032f0606800200108800";
 static const char f_3f00_7ff0_def[] = "62228202782183027ff08410a0000000871002ffffffff89070900008a01058b032f060f";
 static const char f_3f00_7ff0_5f100001[] = "6fb76f056fadffffffff6f786f076f086f09ffff6f7e6f736f7bffff6f5b6f5cffff6f31ffffffffffffffff6f066fe4ffffffffffffffffffff6fe3ffff";
 static const char f_3f00_7ff0_5f100001_def[] = "62108205022100021f83045f10000180013e";
@@ -121,6 +123,8 @@ static const char f_3f00_a00a[] = "a006010102020000a14b80010181205a8d38864820197
 static const char f_3f00_a00a_def[] = "6216820241218302a00a8a01058b032f0606800200558800";
 static const char f_3f00_a00b[] = "00100401bd04d9530e87513c5d837ac2ad954623a8e2330c115305a73eb45d1f40cccbffabababababababababababababababab00000000000000000000000000000000";
 static const char f_3f00_a00b_def[] = "6216820241218302a00b8a01058b032f0607800200448800";
+static const char f_3f00_a00c[] = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+static const char f_3f00_a00c_def[] = "62198205422100ff088302a00c8a01058b032f0606800207f88800";
 static const char f_3f00_a100[] = "0000000000000000";
 static const char f_3f00_a100_def[] = "6216820241218302a1008a01058b032f0606800200088800";
 static const char f_3f00_a101[] = "0000000000000000";
@@ -176,6 +180,8 @@ const ss_file_t ss_files_arr[] = {
 	{ .name = "/3f00/7f10/5f100001.def", .data = (const uint8_t *)f_3f00_7f10_5f100001_def, .size = 36 },
 	{ .name = "/3f00/7f10/6f53", .data = (const uint8_t *)f_3f00_7f10_6f53, .size = 80 },
 	{ .name = "/3f00/7f10/6f53.def", .data = (const uint8_t *)f_3f00_7f10_6f53_def, .size = 54 },
+	{ .name = "/3f00/7f10/6f54", .data = (const uint8_t *)f_3f00_7f10_6f54, .size = 32 },
+	{ .name = "/3f00/7f10/6f54.def", .data = (const uint8_t *)f_3f00_7f10_6f54_def, .size = 48 },
 	{ .name = "/3f00/7ff0.def", .data = (const uint8_t *)f_3f00_7ff0_def, .size = 72 },
 	{ .name = "/3f00/7ff0/5f100001", .data = (const uint8_t *)f_3f00_7ff0_5f100001, .size = 124 },
 	{ .name = "/3f00/7ff0/5f100001.def", .data = (const uint8_t *)f_3f00_7ff0_5f100001_def, .size = 36 },
@@ -271,6 +277,8 @@ const ss_file_t ss_files_arr[] = {
 	{ .name = "/3f00/a00a.def", .data = (const uint8_t *)f_3f00_a00a_def, .size = 48 },
 	{ .name = "/3f00/a00b", .data = (const uint8_t *)f_3f00_a00b, .size = 136 },
 	{ .name = "/3f00/a00b.def", .data = (const uint8_t *)f_3f00_a00b_def, .size = 48 },
+	{ .name = "/3f00/a00c", .data = (const uint8_t *)f_3f00_a00c, .size = 4080 },
+	{ .name = "/3f00/a00c.def", .data = (const uint8_t *)f_3f00_a00c_def, .size = 54 },
 	{ .name = "/3f00/a100", .data = (const uint8_t *)f_3f00_a100, .size = 16 },
 	{ .name = "/3f00/a100.def", .data = (const uint8_t *)f_3f00_a100_def, .size = 48 },
 	{ .name = "/3f00/a101", .data = (const uint8_t *)f_3f00_a101, .size = 16 },
@@ -308,7 +316,7 @@ const ss_file_t ss_files_arr[] = {
 	{ .name = "/3f00/a1df1d01", .data = (const uint8_t *)f_3f00_a1df1d01, .size = 576 },
 	{ .name = "/3f00/a1df1d01.def", .data = (const uint8_t *)f_3f00_a1df1d01_def, .size = 38 },
 };
-const uint32_t ss_files_len = 149;
+const uint32_t ss_files_len = 153;
 const uint32_t ss_dirs_len = 5;
 const ss_file_t *ss_files = ss_files_arr;
 const ss_dir_t *ss_dirs = ss_dirs_arr;

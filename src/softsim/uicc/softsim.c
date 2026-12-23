@@ -123,6 +123,7 @@ void ss_reset(struct ss_context *ctx)
 		ss_storage_recover();
 	drop_remote_chain(ctx);
 	ss_uicc_lchan_reset(ctx);
+	ss_cat_re_reset(ctx);
 	/* a state stored by SUSPEND UICC is kept for RESUME */
 	ss_uicc_suspend_reset(ctx);
 	end_session(ctx);
@@ -356,6 +357,9 @@ static void restore_path(struct ss_apdu *apdu, const struct ss_list *backup)
 static int apdu_transact(struct ss_context *ctx, struct ss_apdu *apdu)
 {
 	struct ss_list backup;
+	uint8_t adf_aid[16];
+	size_t adf_aid_len = 0;
+	bool btlv_complete = false;
 	int used = -1;
 
 	ss_list_init(&backup);
@@ -385,6 +389,11 @@ static int apdu_transact(struct ss_context *ctx, struct ss_apdu *apdu)
 	ss_uicc_lchan_discard_responses(ctx, apdu->lchan);
 	apdu->lchan->last_apdu_keep = false;
 	ss_fs_utils_path_clone(&backup, &apdu->lchan->fs_path);
+	/* toolkit events: the first command after the ATR comes first; the
+	 * state before the command for the file and deselect events */
+	ss_cat_re_before_apdu(ctx, apdu);
+	adf_aid_len = ss_cat_re_adf_aid(apdu->lchan, adf_aid);
+	btlv_complete = apdu->lchan->btlv.complete;
 
 	if (apdu->malformed) {
 		/* no command runs with length fields that cannot be trusted */
@@ -400,6 +409,8 @@ static int apdu_transact(struct ss_context *ctx, struct ss_apdu *apdu)
 		used = run_command(apdu);
 	}
 
+	if (apdu->lchan && used >= 0)
+		ss_cat_re_after_apdu(ctx, apdu, adf_aid, adf_aid_len, btlv_complete);
 out:
 	complete_sw(ctx, apdu);
 	SS_LOGP(SLCHAN, LDEBUG, "R-APDU %04X %s\n", apdu->sw, ss_hexdump(apdu->rsp, apdu->rsp_len));

@@ -35,6 +35,7 @@
 #include <open-uicc/softsim/list.h>
 #include "fcp.h"
 #include "applet.h"
+#include "cat_re.h"
 #include "context.h"
 #include "uicc_lchan.h"
 #include "apdu.h"
@@ -1060,7 +1061,8 @@ static bool aid_len_valid(size_t len)
 	return len >= 5 && len <= SS_APPLET_AID_MAX;
 }
 
-static uint16_t install_for_install(struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc, bool selectable)
+static uint16_t install_for_install(struct ss_context *ctx, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc,
+				    bool selectable)
 {
 	const uint8_t *val[6];
 	uint8_t len[6];
@@ -1098,6 +1100,10 @@ static uint16_t install_for_install(struct ss_applet_cmd *cmd, const uint8_t *da
 	if (i >= n)
 		return SS_SW_ERR_NO_SPACE;
 
+	/* toolkit parameters (TS 102 226 8.2.1.3.2.2) */
+	sw = ss_cat_re_install_check(val[4], len[4]);
+	if (sw != SS_SW_OK)
+		return sw;
 	install_params(val[4], len[4], &c9, &c9_len);
 	if (m->ops->install) {
 		sw = m->ops->install(val[2], len[2], c9, c9_len);
@@ -1112,12 +1118,15 @@ static uint16_t install_for_install(struct ss_applet_cmd *cmd, const uint8_t *da
 	memcpy(inst.module_aid, val[1], len[1]);
 	inst.lifecycle = selectable ? SS_GP_APP_SELECTABLE : SS_GP_APP_INSTALLED;
 	memcpy(inst.privileges, val[3], len[3]);
-	if (ss_applet_registry_write(i, &inst) < 0) {
+	sw = ss_applet_registry_write(i, &inst) < 0 ? SS_SW_ERR_MEMORY : ss_cat_re_install(i, val[4], len[4]);
+	if (sw != SS_SW_OK) {
 		if (m->ops->uninstall)
 			m->ops->uninstall(val[2], len[2]);
-		return SS_SW_ERR_MEMORY;
+		return sw;
 	}
 	SS_LOGP(SADMIN, LINFO, "application %s installed\n", ss_hexdump(inst.aid, inst.aid_len));
+	/* a toolkit application registers to its events */
+	ss_cat_re_installed(ctx, i);
 	cmd->rsp[0] = 0x00;
 	cmd->rsp_len = 1;
 	return SS_SW_OK;
@@ -1171,7 +1180,8 @@ static uint16_t install_for_load(struct isd_session *isd, struct ss_applet_cmd *
 	return SS_SW_OK;
 }
 
-static uint16_t install(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+static uint16_t install(struct ss_context *ctx, struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data,
+			size_t lc)
 {
 	if (cmd->p2 != 0x00)
 		return SS_SW_ERR_P1P2_INCORRECT;
@@ -1179,9 +1189,9 @@ static uint16_t install(struct isd_session *isd, struct ss_applet_cmd *cmd, cons
 	case 0x02:
 		return install_for_load(isd, cmd, data, lc);
 	case 0x04:
-		return install_for_install(cmd, data, lc, false);
+		return install_for_install(ctx, cmd, data, lc, false);
 	case 0x0C:
-		return install_for_install(cmd, data, lc, true);
+		return install_for_install(ctx, cmd, data, lc, true);
 	case 0x08:
 		return install_for_make_selectable(cmd, data, lc);
 	default:
@@ -1226,6 +1236,7 @@ static uint16_t delete_instance(struct ss_applet_session *s, int idx, const stru
 	m = ss_applet_module_find(NULL, 0, inst->module_aid, inst->module_aid_len);
 	if (m && m->ops->uninstall)
 		m->ops->uninstall(inst->aid, inst->aid_len);
+	ss_cat_re_uninstall(s->ctx, idx);
 	if (ss_applet_registry_write(idx, NULL) < 0)
 		return SS_SW_ERR_MEMORY;
 	SS_LOGP(SADMIN, LINFO, "application %s deleted\n", ss_hexdump(inst->aid, inst->aid_len));
@@ -1487,7 +1498,7 @@ uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cm
 			sw = put_key(isd, cmd, data, lc);
 			break;
 		case INS_INSTALL:
-			sw = install(isd, cmd, data, lc);
+			sw = install(s->ctx, isd, cmd, data, lc);
 			break;
 		case INS_LOAD:
 			sw = load(isd, cmd, data, lc);

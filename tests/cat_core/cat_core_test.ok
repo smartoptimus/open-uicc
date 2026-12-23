@@ -12,7 +12,8 @@ FETCH: 9000 (long)
 TERMINAL RESPONSE: 9000 
 == ENVELOPE
 template longer than the data: 6a80 
-event download, no handler: 6a81 
+event download (user activity), no application: 9000 
+event download without event list: 6a80 
 SMS-PP download without SMS TPDU: 6a80 
 == EF.IMSI changed remotely: location files reset
 SELECT USIM: 9000 

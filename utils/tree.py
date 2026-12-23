@@ -257,6 +257,7 @@ NAMES = {
     "2fe2": "EF.ICCID (TS 102 221 13.2)",
     "7f10": "DF.TELECOM (TS 102 222 7)",
     "6f53": "EF.RMA, remote management actions (TS 102 222 7.2)",
+    "6f54": "EF.SUME, SET UP MENU elements (TS 102 222 7.1)",
     "7ff0": "ADF.USIM (3GPP TS 31.102)",
     "7ff1": "ADF.ISIM (3GPP TS 31.103)",
     "5fc0": "DF.5GS (TS 31.102 4.4.11)",
@@ -270,6 +271,7 @@ NAMES = {
     "a009": "state stored by SUSPEND UICC (internal)",
     "a00a": "SUCI protection schemes and home network keys (internal)",
     "a00b": "Tuak keys and lengths (internal)",
+    "a00c": "toolkit registry (internal)",
     "a120": "SQN: largest accepted jump, delta (internal)",
 }
 USIM_NAMES = {

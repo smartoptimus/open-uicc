@@ -45,6 +45,7 @@ values change the behaviour of the card.
 | `3f00/2f00` | EF.DIR | Applications on the card (USIM `A0000000871002…`, ISIM `A0000000871004…`), their labels | TS 102 221 §13.1 |
 | `3f00/2f06` | EF.ARR (MF) | Access rules. FCP tag `8B` of each file points to a record of this file. Record 6: proprietary files, record 7: secret files ([section 1.4](#14-access-to-the-secret-files)) | TS 102 221 §9.2.3 |
 | `3f00/2f08` | EF.UMPC | Power class and options. Default `3C 05 02 00 00`: 60 mA, T_OP 5, additional info bit 2 = SUSPEND UICC supported | TS 102 221 §13.6 |
+| `3f00/7f10/6f54` | EF.SUME | Title of SET UP MENU: alpha identifier, icon, text attribute TLVs. Default "open-uicc" | TS 102 222 §7.1 |
 | `3f00/7f10/6f53` | EF.RMA | Proactive commands that remote scripts reference ([below](#3f007f106f53-efrma)) | TS 102 222 §7.2 |
 | `3f00/7ff0/6f07` | EF.IMSI | Subscriber identity | TS 31.102 §4.2.2 |
 | `3f00/7ff0/6f38` | EF.UST | Services of the USIM. Service 27 (GSM access): AUTHENTICATE in the GSM context is refused (`6B00`) without it, and the 3G context returns Kc only with it | TS 31.102 §4.2.8, §7.1.2 |
@@ -77,6 +78,17 @@ Transparent, 34 bytes (33 accepted: then MILENAGE). Read by `load_key()` in
 | 33 | 1 | Algorithm: `00` MILENAGE (3GPP TS 35.206), `01` Tuak (TS 35.231, keys in `a00b`) |
 
 Default: K = `000102…0f`, OPc = `101112…1f`, flag `00`, MILENAGE.
+
+#### `3f00/a00c`: toolkit registry
+
+Linear fixed, one record of 255 bytes for each record of `a007` (`struct tk_record` in
+[`cat_re.c`](../src/softsim/uicc/cat_re.c)); `FF` = no toolkit application. INSTALL
+with UICC toolkit parameters (TS 102 226 §8.2.1.3.2.2.1, tag `EA`/`80`, or the SIM
+toolkit parameters `EF`/`CA`) writes it: priority, number of timers, longest menu text
+(at most 20), menu entries (at most 4, position and item identifier each), channels
+(at most 7), MSL and TARs (at most 3). The application then adds its registrations:
+events, menu entries with their place in the Menu Entries' list, timers, a poll
+interval, files for the file events. EF.ARR record 6.
 
 #### `3f00/a00b`: Tuak keys and lengths
 
@@ -299,7 +311,7 @@ unreachable by SELECT. The access rules come from EF.ARR (`3f00/2f06`):
 | EF.ARR record | Files | Test profile | Production profile |
 |---|---|---|---|
 | 7 | Secret files: `a001` (K, OPc), `a003` (PIN, PUK, ADM values), `a004` (OTA keys), `a008` (SCP03 keys), `a00b` (Tuak keys) | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | READ: NEVER, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM |
-| 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
+| 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
 
 The card reads its own keys without an access check: AUTHENTICATE, VERIFY and the
 other PIN commands, OTA and SCP03 work with READ: NEVER. Remote commands (RFM) run

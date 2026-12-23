@@ -106,7 +106,9 @@ static void channel(void)
 
 	printf("== ENVELOPE\n");
 	assert(send("template longer than the data", "80c2000003d10501") == 0x6a80);
-	assert(send("event download, no handler", "80c2000005d603020282") == 0x6a81);
+	/* the CAT RE takes it; no application is registered */
+	assert(send("event download (user activity), no application", "80c2000009d60799010482028281") == 0x9000);
+	assert(send("event download without event list", "80c2000005d603020282") == 0x6a80);
 #ifndef CONFIG_DISABLE_SMS
 	assert(send("SMS-PP download without SMS TPDU", "80c2000006d10482028381") == 0x6a80);
 #else

@@ -33,6 +33,8 @@
 
 #define SS_APPLET_AID_MAX 16
 
+struct ss_toolkit;
+
 /*! A command for an applet. */
 struct ss_applet_cmd {
 	/*! command header; the logical channel and secure messaging bits of
@@ -71,6 +73,10 @@ struct ss_applet_ops {
 	uint16_t (*process)(void *priv, struct ss_applet_cmd *cmd);
 	/*! The instance is deleted. */
 	void (*uninstall)(const uint8_t *aid, size_t aid_len);
+	/*! A toolkit application (toolkit.h) is triggered on an event; event
+	 *  0 right after INSTALL, to register (ToolkitRegistry only). Returns
+	 *  '9000', or SS_TK_REPLY_BUSY. */
+	uint16_t (*process_toolkit)(const uint8_t *aid, size_t aid_len, struct ss_toolkit *tk);
 };
 
 /*! An executable module. */

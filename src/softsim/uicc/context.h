@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "cat_re.h"
 #include "uicc_lchan.h"
 #include "proactive.h"
 #include "uicc_term_cap.h"
@@ -56,6 +57,12 @@ struct ss_context {
 	 * commands kept for the next script of the TAR, NULL for none */
 	struct ss_context *remote_chain;
 	uint8_t remote_chain_tar[3];
+
+	/* the context of the card when this one runs remote commands */
+	struct ss_context *remote_parent;
+
+	/* the CAT Runtime Environment (cat_re.c) */
+	struct ss_cat_re cat_re;
 };
 
 struct ss_context *ss_new_reporting_ctx(uint8_t *fs_chg_filelist);

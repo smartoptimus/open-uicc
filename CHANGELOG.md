@@ -42,6 +42,11 @@ CC BY-SA 4.0.
   compact scripts until the last LOAD). The MF or the ADF is selected at the start of
   each command session. The profile has DF.TELECOM with EF.RMA and Triple DES keys
   for TAR `000000`.
+- CAT Runtime Environment (TS 102 241 6): toolkit registry in EF `a00c` from the
+  toolkit parameters of INSTALL, `toolkit.h` for native applications
+  (`process_toolkit()`), events with their handlers, PROACTIVE_HANDLER_AVAILABLE,
+  system proactive commands SET UP MENU, SET UP EVENT LIST, POLL INTERVAL and POLLING
+  OFF. The profile has EF.SUME.
 - Master image and cards: the master card is packed as an image before it is locked;
   each card is made from it with its own ICCID, IMSI, K, OPc and PINs, then locked and
   tested with its own card description (`utils/image.py`).

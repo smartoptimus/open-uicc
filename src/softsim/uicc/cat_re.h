@@ -1,0 +1,97 @@
+/*
+ * SPDX-License-Identifier: CC-BY-SA-4.0
+ *
+ * The CAT Runtime Environment (ETSI TS 102 241 6): the toolkit registry of
+ * the installed applications, the triggering of toolkit applications on
+ * their events, the proactive commands they send and the system proactive
+ * commands (SET UP MENU, SET UP EVENT LIST, POLL INTERVAL). The interface
+ * of the applications is <open-uicc/softsim/toolkit.h>.
+ */
+
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <open-uicc/softsim/toolkit.h>
+
+struct ss_context;
+struct ss_apdu;
+struct ss_lchan;
+
+/* The toolkit registry: one record per record of the application registry
+ * (SS_GP_REGISTRY_FID) */
+#define SS_TK_REGISTRY_FID 0xA00C
+#define SS_TK_RECORD_LEN 255
+
+/* Files updated by a remote command string, kept for
+ * EVENT_REMOTE_FILE_UPDATE */
+#define SS_CAT_RE_REMOTE_UPDATES 8
+
+struct ss_cat_re_update {
+	uint8_t aid_len;
+	uint8_t aid[16];
+	uint8_t path_len;
+	uint8_t path[8];
+	/* File Update Information value (TS 102 241 6.2) */
+	uint8_t fui_len;
+	uint8_t fui[10];
+};
+
+/* State of the CAT Runtime Environment in a card session */
+struct ss_cat_re {
+	/* TERMINAL PROFILE received: a CAT session */
+	bool session;
+	/* system proactive commands to send */
+	bool menu_dirty, events_dirty, poll_dirty;
+	/* what the terminal has: a menu, an event list, a poll interval */
+	bool menu_sent, events_sent;
+	uint8_t poll_unit, poll_interval;
+	/* EVENT_FIRST_COMMAND_AFTER_ATR: done, or queued while a suspended
+	 * state waits for RESUME */
+	bool first_done, first_queued;
+	/* the proactive command of an application: its registry record, -1
+	 * for none, its callback and what the CAT RE has to note of it */
+	int cmd_owner;
+	ss_tk_response_cb cmd_cb;
+	int cmd_event;
+	uint8_t cmd_type, cmd_qualifier, cmd_channel;
+	/* owner of channels 1 to 7: registry record + 1, 0 free */
+	uint8_t channel_owner[8];
+	/* the last application triggered on PROACTIVE_HANDLER_AVAILABLE */
+	int pha_last;
+	/* applications are being triggered */
+	bool busy;
+	/* remote file updates of the running command string (in the main
+	 * context) */
+	unsigned int remote_count;
+	struct ss_cat_re_update remote[SS_CAT_RE_REMOTE_UPDATES];
+};
+
+void ss_cat_re_reset(struct ss_context *ctx);
+
+/* TERMINAL PROFILE: a CAT session starts */
+void ss_cat_re_profile(struct ss_context *ctx);
+/* ENVELOPE templates of the CAT RE; returns the status word, response data
+ * in apdu->rsp */
+int ss_cat_re_envelope(struct ss_apdu *apdu, uint8_t tag, const uint8_t *value, size_t value_len);
+/* Hooks around each APDU of the main context and of remote commands */
+void ss_cat_re_before_apdu(struct ss_context *ctx, struct ss_apdu *apdu);
+void ss_cat_re_after_apdu(struct ss_context *ctx, struct ss_apdu *apdu, const uint8_t *adf_aid, size_t adf_aid_len,
+			  bool btlv_complete_before);
+/* The AID of the ADF of a channel; 0 when none */
+size_t ss_cat_re_adf_aid(struct ss_lchan *lchan, uint8_t *aid);
+/* End of a remote command string: EVENT_REMOTE_FILE_UPDATE */
+void ss_cat_re_remote_done(struct ss_context *ctx);
+/* Send system proactive commands and trigger PROACTIVE_HANDLER_AVAILABLE
+ * when the proactive channel is free */
+void ss_cat_re_poll(struct ss_context *ctx);
+
+/* INSTALL [for install]: parse the toolkit parameters of the install
+ * parameter field (TS 102 226 8.2.1.3.2); returns a status word */
+uint16_t ss_cat_re_install_check(const uint8_t *params, size_t len);
+uint16_t ss_cat_re_install(int idx, const uint8_t *params, size_t len);
+/* After INSTALL: the application registers (process_toolkit() with event 0) */
+void ss_cat_re_installed(struct ss_context *ctx, int idx);
+/* DELETE of an application */
+void ss_cat_re_uninstall(struct ss_context *ctx, int idx);

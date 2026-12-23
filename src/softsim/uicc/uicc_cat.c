@@ -1,8 +1,9 @@
 /*
  * SPDX-License-Identifier: CC-BY-SA-4.0
  *
- * CAT commands, see uicc_cat.h. ENVELOPE takes one BER-TLV template; only
- * SMS-PP data download ('D1', TS 31.111 7.1.1) has a handler.
+ * CAT commands, see uicc_cat.h. ENVELOPE takes one BER-TLV template: SMS-PP
+ * data download ('D1', TS 31.111 7.1.1) carries secured packets, the other
+ * templates go to the CAT Runtime Environment (cat_re.c).
  */
 
 #include <stdbool.h>
@@ -10,6 +11,7 @@
 #include <open-uicc/softsim/log.h>
 #include <open-uicc/softsim/utils.h>
 #include "apdu.h"
+#include "cat_re.h"
 #include "context.h"
 #include "ctlv.h"
 #include "proactive.h"
@@ -83,6 +85,8 @@ int ss_uicc_cat_cmd_term_profile(struct ss_apdu *apdu)
 	memset(pc->term_profile, 0, sizeof(pc->term_profile));
 	memcpy(pc->term_profile, apdu->cmd, len);
 	pc->enabled = true;
+	/* a CAT session: EVENT_PROFILE_DOWNLOAD, SET UP MENU and others */
+	ss_cat_re_profile(apdu->ctx);
 	return 0;
 }
 
@@ -100,7 +104,8 @@ int ss_uicc_cat_cmd_envelope(struct ss_apdu *apdu)
 	/* device identities and at least one more object */
 	if (tag == TS_101_220_IEI_SMS_PP_DWNLD && value_len >= 3)
 		return sms_pp_download(apdu, value, value_len);
-	return SS_SW_ERR_FUNCTION_NOT_SUPPORTED;
+	/* the other templates go to the toolkit applications */
+	return ss_cat_re_envelope(apdu, tag, value, value_len);
 }
 
 int ss_uicc_cat_cmd_fetch(struct ss_apdu *apdu)
