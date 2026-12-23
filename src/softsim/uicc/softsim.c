@@ -63,9 +63,8 @@ struct ss_context *ss_new_ctx(void)
 	return ctx;
 }
 
-#ifndef CONFIG_DISABLE_SMS
-/* A context for remote commands: the files it changes are recorded in the
- * list of the main context */
+/* A context for remote commands or a file view: the files it changes are
+ * recorded in the list of the main context, if one is given */
 struct ss_context *ss_new_reporting_ctx(uint8_t *fs_chg_filelist)
 {
 	struct ss_context *ctx = SS_ALLOC(struct ss_context);
@@ -78,7 +77,6 @@ struct ss_context *ss_new_reporting_ctx(uint8_t *fs_chg_filelist)
 	ctx->fs_chg_record = fs_chg_filelist != NULL;
 	return ctx;
 }
-#endif
 
 /* End of a card session: the SMS queues are emptied, the location files
  * reset if EF.IMSI was changed remotely (uicc_refresh.c) */

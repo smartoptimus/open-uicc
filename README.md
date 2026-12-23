@@ -62,6 +62,9 @@ What the card does
   levels.
 - Card applications in C next to the file system, selected by AID on any channel,
   and an interface for a virtual machine to load code.
+- File access of applications (FileView and AdminFileView of TS 102 241) under the
+  access domains given at INSTALL (full, UICC access mechanism with PINs, ADMs and
+  ALWAYS, no access), independent of the PIN states at the terminal interface.
 
 **Not there (yet)**: a Java Card virtual machine, the 3GPP toolkit events of TS 31.130, PUT KEY of
 the OTA key sets, Script Chaining kept over a reset, R-MAC for SCP02 and SCP81,

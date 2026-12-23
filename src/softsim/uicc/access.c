@@ -33,6 +33,7 @@
 #include <open-uicc/softsim/utils.h>
 #include "access.h"
 #include "apdu.h"
+#include "context.h"
 #include "btlv.h"
 #include "fcp.h"
 #include "fs.h"
@@ -246,21 +247,51 @@ static int template_counts(const struct ss_apdu *apdu, const struct ber_tlv_hdr 
 	return rc;
 }
 
+/* Whether the access domain of an application's file view grants a key
+ * reference (TS 102 226 8.2.1.3.2.5.2): application PINs '01'..'08' in
+ * byte 1, ADM1..ADM8 ('0A'..'11') in byte 2, ADM9, ADM10 ('12', '13') and
+ * any local PIN ('81'..'88') in byte 3 */
+static bool domain_grants(const struct ss_access_domain *ad, uint8_t key)
+{
+	if (ad->adp == SS_ADP_FULL)
+		return true;
+	if (ad->adp != SS_ADP_UICC)
+		return false;
+	if (key >= 0x01 && key <= 0x08)
+		return (ad->add[0] >> (key - 0x01)) & 1;
+	if (key >= 0x0A && key <= 0x11)
+		return (ad->add[1] >> (key - 0x0A)) & 1;
+	if (key == 0x12 || key == 0x13)
+		return (ad->add[2] >> (key - 0x12)) & 1;
+	if (key >= 0x81 && key <= 0x88)
+		return (ad->add[2] >> 3) & 1;
+	return false;
+}
+
 /* Evaluate one SC_DO: 1 satisfied, 0 not */
 static int sc_satisfied(const struct ss_apdu *apdu, const struct ber_tlv_hdr *obj, unsigned int depth)
 {
+	const struct ss_access_domain *ad = apdu->ctx && apdu->ctx->access_domain.on ? &apdu->ctx->access_domain : NULL;
 	unsigned int n_true, n_all;
 	uint8_t key;
 
 	switch (obj->tag_encoded) {
 	case SC_ALWAYS:
-		return 1;
+		/* an application with the UICC access mechanism needs its
+		 * ALWAYS bit */
+		if (ad && ad->adp == SS_ADP_UICC)
+			return (ad->add[2] >> 2) & 1;
+		return ad ? ad->adp == SS_ADP_FULL : 1;
 	case SC_CRT:
 		key = crt_key_ref(obj);
 		if (!key) {
 			SS_LOGP(SACCESS, LERROR, "security condition not understood\n");
 			return 0;
 		}
+		/* the PIN states at the terminal interface do not count for
+		 * an application's view (TS 102 226 6.2) */
+		if (ad)
+			return domain_grants(ad, key);
 		if (!ss_uicc_pin_verified(key, apdu->lchan)) {
 			SS_LOGP(SACCESS, LDEBUG, "key reference %02x not verified\n", key);
 			return 0;

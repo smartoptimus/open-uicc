@@ -143,6 +143,10 @@
 # record of a007, free ('FF') until a toolkit application is installed
 > 00E0 0000 1B 62198205422100FF088302A00C8A01058B032F0606800207F88800
 < 9000
+# /3f00/a00d  access domains (internal): one record of 88 bytes for each record
+# of a007, free ('FF') until an application with access parameters is installed
+> 00E0 0000 1B 6219820542210058088302A00D8A01058B032F0606800202C08800
+< 9000
 # /3f00/a100  SQN: SEQ_MS of IND 0 (internal)
 > 00E0 0000 18 6216820241218302A1008A01058B032F0606800200088800
 < 9000

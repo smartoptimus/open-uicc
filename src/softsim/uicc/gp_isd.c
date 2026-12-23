@@ -36,6 +36,7 @@
 #include "fcp.h"
 #include "applet.h"
 #include "cat_re.h"
+#include "fileview_int.h"
 #include "context.h"
 #include "uicc_lchan.h"
 #include "apdu.h"
@@ -1102,6 +1103,8 @@ static uint16_t install_for_install(struct ss_context *ctx, struct ss_applet_cmd
 
 	/* toolkit parameters (TS 102 226 8.2.1.3.2.2) */
 	sw = ss_cat_re_install_check(val[4], len[4]);
+	if (sw == SS_SW_OK)
+		sw = ss_fv_install_check(val[4], len[4]);
 	if (sw != SS_SW_OK)
 		return sw;
 	install_params(val[4], len[4], &c9, &c9_len);
@@ -1119,6 +1122,8 @@ static uint16_t install_for_install(struct ss_context *ctx, struct ss_applet_cmd
 	inst.lifecycle = selectable ? SS_GP_APP_SELECTABLE : SS_GP_APP_INSTALLED;
 	memcpy(inst.privileges, val[3], len[3]);
 	sw = ss_applet_registry_write(i, &inst) < 0 ? SS_SW_ERR_MEMORY : ss_cat_re_install(i, val[4], len[4]);
+	if (sw == SS_SW_OK)
+		sw = ss_fv_install(i, val[4], len[4]);
 	if (sw != SS_SW_OK) {
 		if (m->ops->uninstall)
 			m->ops->uninstall(val[2], len[2]);
@@ -1237,6 +1242,7 @@ static uint16_t delete_instance(struct ss_applet_session *s, int idx, const stru
 	if (m && m->ops->uninstall)
 		m->ops->uninstall(inst->aid, inst->aid_len);
 	ss_cat_re_uninstall(s->ctx, idx);
+	ss_fv_uninstall(idx);
 	if (ss_applet_registry_write(idx, NULL) < 0)
 		return SS_SW_ERR_MEMORY;
 	SS_LOGP(SADMIN, LINFO, "application %s deleted\n", ss_hexdump(inst->aid, inst->aid_len));

@@ -37,6 +37,16 @@ PROFILE, FETCH, TERMINAL RESPONSE, ENVELOPE, SUSPEND UICC, TERMINAL CAPABILITY);
 its `select()` answer is the response to SELECT.
 Commands with secure messaging reach only modules with `secure_messaging` set.
 
+**File access of applications** ([`fileview.h`](../include/open-uicc/softsim/fileview.h),
+TS 102 241 §7). `ss_fv_open(app_aid, fs_aid, admin)` gives an application a view of the
+UICC file system (no `fs_aid`) or of an ADF when its INSTALL gave it an access domain
+for it; NULL otherwise or for "no access". A view has its own current file, starts at
+the MF or the ADF and cannot select files outside them (`6A82`). The access rules of
+the files apply with the key references of the access domain (and ALWAYS only with its
+ALWAYS bit), not with the PINs verified at the terminal; full access passes everything
+but NEVER. The functions return the status word of the command. Not covered: the
+BER-TLV operations (RETRIEVE/SET DATA) and access rules referenced by SE ID.
+
 **Toolkit applications** ([`toolkit.h`](../include/open-uicc/softsim/toolkit.h), the
 CAT Runtime Environment of TS 102 241 §6 in
 [`cat_re.c`](../src/softsim/uicc/cat_re.c)). An instance installed with toolkit

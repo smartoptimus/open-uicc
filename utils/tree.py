@@ -272,6 +272,7 @@ NAMES = {
     "a00a": "SUCI protection schemes and home network keys (internal)",
     "a00b": "Tuak keys and lengths (internal)",
     "a00c": "toolkit registry (internal)",
+    "a00d": "access domains (internal)",
     "a120": "SQN: largest accepted jump, delta (internal)",
 }
 USIM_NAMES = {

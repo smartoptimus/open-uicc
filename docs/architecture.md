@@ -177,6 +177,15 @@ LOCAL_CONNECTION), EVENT_MEMORY_FAILURE (registration answers `-ENOTSUP`), and t
 "Modified" answer to POLL INTERVAL NEGOTIATION: the proposal is accepted and the
 interval the applications ask for follows with POLL INTERVAL.
 
+## File views
+
+[`fileview.c`](../src/softsim/uicc/fileview.c) keeps the access domains of the
+applications in EF `a00d` (from INSTALL) and gives views. A view runs the commands of
+TS 102 221/102 222 on a context of its own whose `access_domain` is set; `sc_satisfied()`
+in [`access.c`](../src/softsim/uicc/access.c) then decides with the access domain in
+place of the PIN states. After each SELECT the view checks that its path stays in its
+file system and goes back otherwise.
+
 ## Testing
 
 **Golden transcripts.** Most suites run a plain-C `main()`, redirect stdout, and
@@ -202,6 +211,7 @@ Tests never build when the repo is consumed via `add_subdirectory` (project-name
 | `ota_des` | Packets with Triple DES (three and two keys), DES and DES-ECB, the algorithm of the key, CRC 16 and CRC 32; refused codings. Packets and expected response packets come from [`gen_vectors.py`](../tests/ota_des/gen_vectors.py) with another DES implementation; the card must answer them byte for byte |
 | `ota_expanded` | Remote scripts of TS 102 226: the expanded format (definite and indefinite), R-APDUs kept, Le, errors, Bad format TLVs, Immediate and Error Actions with FETCH of their proactive commands, EF.RMA, Script Chaining; remote application management on the ISD in both formats (GET STATUS, PUT KEY, a load file over three compact scripts, INSTALL, DELETE). Packets and expected responses from [`gen_vectors.py`](../tests/ota_expanded/gen_vectors.py) with another Triple DES implementation, byte for byte |
 | `cat_re` | The CAT Runtime Environment with two native toolkit applications installed by the ISD: registration at installation, SET UP MENU (EF.SUME title, Menu Entries' list, help, next actions), SET UP EVENT LIST, POLL INTERVAL, menu selection with and without help, proactive commands with their TERMINAL RESPONSE and the commands refused, timer expiration, an unrecognized ENVELOPE with a posted response, event download, STATUS, EXTERNAL_FILE_UPDATE, PROACTIVE_HANDLER_AVAILABLE, DELETE |
+| `fileview` | File views of applications installed with access parameters: the UICC access mechanism with and without ALWAYS, full access, no access, the SIM access domain, views confined to their file system, rules applied with the access domain and not the PIN states, an AdminFileView, DELETE |
 | `sms_off` | Only with `CONFIG_DISABLE_SMS`: the card still works, SMS-PP DOWNLOAD answered `6F00` (TS 31.111 7.1.1.1), the reason in the log, no OTA AES linked |
 | `crypto`, `ecies`, `tuak` | Crypto, ECIES and Tuak known answer tests |
 | `scp03`, `applet` | SCP03 card side against RFC 4493 and pySim's `test_globalplatform.py` sessions; ISD and native applications (skipped with `CONFIG_DISABLE_GP`) |

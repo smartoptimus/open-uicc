@@ -7,6 +7,7 @@
 #pragma once
 
 #include "cat_re.h"
+#include "fileview_int.h"
 #include "uicc_lchan.h"
 #include "proactive.h"
 #include "uicc_term_cap.h"
@@ -63,6 +64,10 @@ struct ss_context {
 
 	/* the CAT Runtime Environment (cat_re.c) */
 	struct ss_cat_re cat_re;
+
+	/* the context of a file view of an application (fileview.c): its
+	 * access domain decides the access conditions */
+	struct ss_access_domain access_domain;
 };
 
 struct ss_context *ss_new_reporting_ctx(uint8_t *fs_chg_filelist);

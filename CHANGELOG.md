@@ -47,6 +47,11 @@ CC BY-SA 4.0.
   (`process_toolkit()`), events with their handlers, PROACTIVE_HANDLER_AVAILABLE,
   system proactive commands SET UP MENU, SET UP EVENT LIST, POLL INTERVAL and POLLING
   OFF. The profile has EF.SUME.
+- File access of applications (`fileview.h`): views of the UICC file system and of
+  ADFs with the access domains of the UICC (administrative) access parameters or the
+  SIM toolkit parameters of INSTALL, kept in EF `a00d`; SELECT confined to the view's
+  file system, READ/UPDATE BINARY and RECORD, SEARCH RECORD, INCREASE, STATUS,
+  ACTIVATE/DEACTIVATE, and CREATE/DELETE/RESIZE FILE for an AdminFileView.
 - Master image and cards: the master card is packed as an image before it is locked;
   each card is made from it with its own ICCID, IMSI, K, OPc and PINs, then locked and
   tested with its own card description (`utils/image.py`).

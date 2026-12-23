@@ -90,6 +90,15 @@ toolkit parameters `EF`/`CA`) writes it: priority, number of timers, longest men
 events, menu entries with their place in the Menu Entries' list, timers, a poll
 interval, files for the file events. EF.ARR record 6.
 
+#### `3f00/a00d`: access domains
+
+Linear fixed, one record of 88 bytes for each record of `a007`: four entries of kind
+(`01` FileView, `02` AdminFileView), length and AID of the file system (none: the UICC
+file system), access domain parameter (`00` full, `02` UICC access mechanism, `FF`
+none) and its 3 data bytes (TS 102 226 §8.2.1.3.2.5). INSTALL writes it from the UICC
+access (`EA`/`81`) and administrative access (`EA`/`82`) parameters or the access
+domain of the SIM toolkit parameters (`EF`/`CA`). EF.ARR record 6.
+
 #### `3f00/a00b`: Tuak keys and lengths
 
 Transparent, 68 bytes, a secret file (EF.ARR record 7). Used when `a001` names Tuak.
@@ -311,7 +320,7 @@ unreachable by SELECT. The access rules come from EF.ARR (`3f00/2f06`):
 | EF.ARR record | Files | Test profile | Production profile |
 |---|---|---|---|
 | 7 | Secret files: `a001` (K, OPc), `a003` (PIN, PUK, ADM values), `a004` (OTA keys), `a008` (SCP03 keys), `a00b` (Tuak keys) | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | READ: NEVER, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM |
-| 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
+| 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a00d`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
 
 The card reads its own keys without an access check: AUTHENTICATE, VERIFY and the
 other PIN commands, OTA and SCP03 work with READ: NEVER. Remote commands (RFM) run
