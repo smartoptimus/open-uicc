@@ -1004,6 +1004,145 @@ step("SSPR CONFIGURATION REQUEST, the new PRL", "805400010401000040" + "00",
 step("COMMIT with P1 '01'", "80cc010001", "6b00")
 step("COMMIT with P2 '01'", "80cc000101", "6b00")
 
+
+# ------------------------------------------------------------- 3GPD and IP
+# authentication (C.S0016 3.5.8, 4.5.7; C.S0023 4.5.12, 4.5.13, 4.8.1)
+def nai_entry(b, idx, nai):
+    b.put(idx, 4).put(len(nai), 8)
+    for c in nai:
+        b.put(c, 8)
+
+
+def sipupp(entries):
+    b = Bits().put(len(entries), 4)
+    for idx, nai, auth in entries:
+        nai_entry(b, idx, nai)
+        b.put(auth, 4)
+    return b.bytes()
+
+
+def ss_block(entries, mip=False):
+    b = Bits().put(len(entries), 4)
+    for e in entries:
+        b.put(e[0], 4).put(len(e[1]), 5)
+        for c in e[1]:
+            b.put(c, 8)
+        if mip:
+            b.put(len(e[2]), 5)
+            for c in e[2]:
+                b.put(c, 8)
+    return b.bytes()
+
+
+SIPCAP = Bits().put(2, 4).put(72, 8).put(16, 5).put(0xC0, 8).put(0, 7).bytes()
+MIPCAP = Bits().put(2, 4).put(72, 8).put(16, 5).put(0x80, 8).put(16, 5).put(0x80, 8).put(0, 2).bytes()
+HRPDCAP = Bits().put(72, 8).put(16, 5).put(0, 3).put(0x80, 8).bytes()
+mb = Bits().put(0, 1).put(1, 4)
+nai_entry(mb, 0, b"mip@open-uicc.test")
+mb.put(1, 1).put(0, 32).put(0x0A000001, 32).put(0x0A000002, 32).put(1, 4).put(1, 1).put(2, 32).put(1, 4).put(1, 1).put(3, 32)
+MIPUPP = mb.bytes()
+hb = Bits().put(19, 8)
+for c in b"hrpd@open-uicc.test":
+    hb.put(c, 8)
+HRPDUPP = hb.put(1, 4).put(0, 4).bytes()
+CHAP_SS = {0: b"chap-secret-0000"}
+MIP_SS = {0: (b"mn-aaa-secret-00", b"mn-ha-secret-000")}
+HRPD_SS = b"hrpd-secret-0000"
+SIP_ENTRIES = [(0, b"sip@open-uicc.test", 1)]
+
+
+def cfg3(block):
+    return "8054000301%02x" % block + "00"
+
+
+step("SELECT EF.ME3GPDOPC", "00a4000c026f48")
+step("UPDATE BINARY EF.ME3GPDOPC: the ME has Simple IP, Mobile IP and the fallback", "00d600000107")
+for blk, data, nm in ((0, b"\xe0", "operation capability"), (1, b"\x00", "operation mode"),
+                      (2, SIPCAP, "Simple IP capability"), (3, MIPCAP, "Mobile IP capability"),
+                      (4, sipupp(SIP_ENTRIES), "Simple IP user profile"), (5, MIPUPP, "Mobile IP user profile"),
+                      (6, b"\x00", "Simple IP status"), (7, b"\x00", "Mobile IP status"),
+                      (0x0B, HRPDCAP, "HRPD capability"), (0x0C, HRPDUPP, "HRPD user profile"),
+                      (0x0E, b"\x00", "eHRPD AKA algorithms")):
+    step("3GPD CONFIGURATION REQUEST, %s" % nm, cfg3(blk), cfg_rsp(blk, data))
+step("3GPD CONFIGURATION REQUEST, CHAP secrets without the secure mode", cfg3(9), "6982")
+step("3GPD CONFIGURATION REQUEST, eHRPD MILENAGE: none", cfg3(0x0F), "6982")
+step("3GPD CONFIGURATION REQUEST, block 16", cfg3(0x10), cfg_rsp(0x10, b"", 0x07))
+step("3GPD DOWNLOAD REQUEST, CHAP secrets without the secure mode", dl(3, 9, ss_block([(1, b"x")])), "6982")
+r2 = rand(2)
+fresh = (r2[0] << 8 | r2[1]) & 0x7FFF
+smck = f3_fmk(Card.ssd, rand_sm * 2, FMK)
+step("SECURE MODE start", "804a000008" + rand_sm.hex() + "01", "009000")
+step("FRESH get", "804c0100" + "02", "%04x" % fresh + "9000")
+step("3GPD CONFIGURATION REQUEST, CHAP secrets encrypted", cfg3(9),
+     cfg_rsp(9, ss_block([(0, CHAP_SS[0])]), key=smck, fresh=fresh))
+step("3GPD CONFIGURATION REQUEST, Mobile IP secrets encrypted", cfg3(0x0A),
+     cfg_rsp(0x0A, ss_block([(0, MIP_SS[0][0], MIP_SS[0][1])], True), key=smck, fresh=fresh))
+step("3GPD CONFIGURATION REQUEST, HRPD secret encrypted", cfg3(0x0D),
+     cfg_rsp(0x0D, Bits().put(len(HRPD_SS), 5).put(int.from_bytes(HRPD_SS, "big"), 8 * len(HRPD_SS)).put(0, 3).bytes(),
+             key=smck, fresh=fresh))
+step("FRESH put", "804c00000200" + "07")
+step("3GPD DOWNLOAD REQUEST, CHAP secret of NAI 1", dl(3, 9, ss_block([(1, b"chap-secret-one!")]), smck, 7),
+     "09009000")
+step("3GPD DOWNLOAD REQUEST, CHAP secret of NAI 2: index mismatch", dl(3, 9, ss_block([(2, b"x")]), smck, 7),
+     "09209000")
+step("3GPD DOWNLOAD REQUEST, CHAP secret of 17 octets", dl(3, 9, ss_block([(1, b"x" * 17)]), smck, 7), "09189000")
+step("3GPD DOWNLOAD REQUEST, Mobile IP secrets of NAI 1",
+     dl(3, 0x0A, ss_block([(1, b"aaa-one", b"ha-one")], True), smck, 7), "0a009000")
+step("SECURE MODE stop", "804a0100" + "01", "009000")
+step("3GPD DOWNLOAD REQUEST, Simple IP NAI 1", dl(3, 1, sipupp([(1, b"two@open-uicc.test", 2)])), "01009000")
+step("3GPD DOWNLOAD REQUEST, Simple IP NAI 2: too many", dl(3, 1, sipupp([(2, b"x", 1)])), "01139000")
+step("3GPD DOWNLOAD REQUEST, Simple IP NAI of 73 octets", dl(3, 1, sipupp([(1, b"x" * 73, 1)])), "01149000")
+step("3GPD DOWNLOAD REQUEST, Simple IP block one octet short", dl(3, 1, sipupp(SIP_ENTRIES)[:-1]), "01029000")
+step("3GPD DOWNLOAD REQUEST, operation mode Mobile IP only", dl(3, 0, b"\x80"), "00009000")
+step("3GPD DOWNLOAD REQUEST, operation mode 3", dl(3, 0, b"\xc0"), "00049000")
+step("3GPD DOWNLOAD REQUEST, Simple IP status NAI 1", dl(3, 6, b"\x10"), "06009000")
+step("3GPD DOWNLOAD REQUEST, Mobile IP status NAI 3", dl(3, 7, b"\x30"), "071e9000")
+step("COMMIT: the 3GPD blocks", "80cc000001", "009000")
+SIP_ENTRIES.append((1, b"two@open-uicc.test", 2))
+CHAP_SS[1] = b"chap-secret-one!"
+MIP_SS[1] = (b"aaa-one", b"ha-one")
+step("3GPD CONFIGURATION REQUEST, Simple IP user profile with NAI 1", cfg3(4), cfg_rsp(4, sipupp(SIP_ENTRIES)))
+step("3GPD CONFIGURATION REQUEST, operation mode", cfg3(1), cfg_rsp(1, b"\x80"))
+step("3GPD CONFIGURATION REQUEST, Simple IP status", cfg3(6), cfg_rsp(6, b"\x10"))
+step("SELECT EF.ME3GPDOPC", "00a4000c026f48")
+step("UPDATE BINARY EF.ME3GPDOPC: Simple IP only", "00d600000101")
+step("3GPD DOWNLOAD REQUEST, operation mode Mobile IP only: mismatch", dl(3, 0, b"\x80"), "00129000")
+
+# COMPUTE IP AUTHENTICATION with MD5
+step("SELECT EF.CSIM_ST", "00a4000c026f32")
+step("UPDATE BINARY EF.CSIM_ST: HRPD, 3GPD SIP and MIP, AKA", "00d6000002e0e2")
+for idx in (0, 1):
+    chal = bytes(range(16 + idx))
+    step("COMPUTE IP AUTHENTICATION, CHAP of NAI %d" % idx,
+         "8080000012" + "%02x" % (0x42 + idx) + "%02x" % idx + chal[:16].hex() + "10",
+         hashlib.md5(bytes([0x42 + idx]) + CHAP_SS[idx] + chal[:16]).hexdigest() + "9000")
+step("COMPUTE IP AUTHENTICATION, CHAP of NAI 5: no secret", "80800000030005aa10", "6a88")
+step("COMPUTE IP AUTHENTICATION, HRPD", "8080040005" + "07" + "01020304" + "10",
+     hashlib.md5(b"\x07" + HRPD_SS + bytes([1, 2, 3, 4])).hexdigest() + "9000")
+rrq = bytes(range(0x20, 0x50))
+step("COMPUTE IP AUTHENTICATION, MIP-RRQ hash before MN-HA", "8080020210" + rrq[:16].hex(), "9834")
+reg = bytes(range(0x30, 0x30 + 200))
+step("COMPUTE IP AUTHENTICATION, MN-HA first block", "80800100%02x" % 101 + "01" + reg[:100].hex())
+step("COMPUTE IP AUTHENTICATION, MN-HA last block", "80800103%02x" % 100 + reg[100:].hex() + "10",
+     hashlib.md5(MIP_SS[1][1] + reg + MIP_SS[1][1]).hexdigest() + "9000")
+hdr = bytes.fromhex("2412000000000002")
+step("COMPUTE IP AUTHENTICATION, MIP-RRQ hash, single block", "80800202%02x" % (len(rrq) + 8) + (rrq + hdr).hex())
+rrq_hash = hashlib.md5(rrq + hdr).digest()
+chal = bytes((0x90 + i) & 0xFF for i in range(238))
+step("COMPUTE IP AUTHENTICATION, MN-AAA with a challenge of 238 octets", "80800300ef" + "01" + chal.hex() + "10",
+     hashlib.md5(chal[:1] + MIP_SS[1][0] + rrq_hash + chal[1:]).hexdigest() + "9000")
+step("COMPUTE IP AUTHENTICATION, MN-AAA again: out of sequence", "8080030005" + "00" + "01020304" + "10", "9834")
+step("COMPUTE IP AUTHENTICATION, MN-HA next block without a first", "8080010104" + "01020304", "9834")
+step("COMPUTE IP AUTHENTICATION, MN-HA single block", "80800102%02x" % 21 + "00" + reg[:20].hex() + "10",
+     hashlib.md5(MIP_SS[0][1] + reg[:20] + MIP_SS[0][1]).hexdigest() + "9000")
+step("COMPUTE IP AUTHENTICATION, MIP-RRQ hash first block", "80800200%02x" % 20 + rrq[:20].hex())
+step("COMPUTE IP AUTHENTICATION, MIP-RRQ hash last block", "80800203%02x" % (len(rrq) - 20 + 8) + (rrq[20:] + hdr).hex())
+chal = bytes(range(0x10, 0x10 + 20))
+step("COMPUTE IP AUTHENTICATION, MN-AAA of NAI 0", "8080030015" + "00" + chal.hex() + "10",
+     hashlib.md5(chal[:1] + MIP_SS[0][0] + rrq_hash + chal).hexdigest() + "9000")
+step("COMPUTE IP AUTHENTICATION, P1 '05'", "8080050003010203" + "10", "6b00")
+step("UPDATE BINARY EF.CSIM_ST: no 3GPD SIP", "00d6000002e0c2")
+step("COMPUTE IP AUTHENTICATION, CHAP without service 14", "80800000030000aa10", "6985")
 print("/* SPDX-License-Identifier: CC-BY-SA-4.0 */")
 print("/* made by gen_vectors.py: name, command ('reset': a card reset), response (data and SW) */")
 print("static const struct step {\n\tconst char *name;\n\tconst char *apdu;\n\tconst char *rsp;\n} steps[] = {")

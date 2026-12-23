@@ -121,6 +121,15 @@ CC BY-SA 4.0.
   to 160 bytes (eHRPD, IMS, BCMCS root keys, the user password of A_KEY_P_REV 5 and
   8); the test profile has EF.MDN and EF.OTA with the features. Test `csim` covers it
   against an independent model; card test `csim/csim_otasp`.
+- 3G packet data on the CSIM (`uicc_csim_3gpd.c`): 3GPD CONFIGURATION and DOWNLOAD
+  REQUEST (C.S0016 3.5.8, 4.5.7) on EF.ME3GPDOPC, EF.3GPDOPM, EF.SIPCAP, EF.MIPCAP,
+  EF.SIPUPP, EF.MIPUPP, EF.SIPSP, EF.MIPSP, EF.SIPPAPSS, EF.HRPDCAP, EF.HRPDUPP (NAI
+  entries replaced by index, checked against the capabilities), the CHAP, Mobile IP
+  and HRPD secrets and the eHRPD MILENAGE OP in the new secret EF `a01a`, their
+  blocks only in the secure mode; COMPUTE IP AUTHENTICATION (C.S0023 4.8.1): CHAP,
+  MN-HA authenticator, MIP-RRQ hash and MN-AAA authenticator in sequence with chained
+  blocks, HRPD access authentication. MD5 (RFC 1321) in the crypto library. The test
+  profile has the 3GPD EFs and services 8, 14 and 15.
 - The test algorithm of TS 34.108 §8.1.2 ("XOR-3G") as algorithm `02` of `a001`/`a012`:
   RES of a configurable length, CK, IK, AK, no SQN check, resynchronisation on AMF
   `FFFF`; the GSM context gives c2/c3 of it. A laboratory option bit in the key file

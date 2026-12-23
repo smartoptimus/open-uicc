@@ -69,6 +69,7 @@ values change the behaviour of the card.
 | `3f00/7ff2/6f33`, `6f46`, `6f34` | EF.SPC, EF.SPCS, EF.OTAPASPC | The service programming code (BCD, default `000000`) and its status, which COMMIT writes; bit 1 of EF.OTAPASPC `1` refuses OTAPA, bit 5 `1` refuses a change of the SPC from the default | C.S0065 §5.2.19, 5.2.20, 5.2.37 |
 | `3f00/7ff2/6f36` | EF.OTA | The OTASP features of the card: NAM download 2, key exchange 2–8, SSPR 1, service programming lock 1, OTASP 1, secure mode 2 (C.S0016 table 3.5.1.7-1) | C.S0065 §5.2.22 |
 | `3f00/7ff2/6f28`, `6f2c`, `6f2d`, `6f44`, `6f55` | EF.CDMAHOME, EF.ACCOLC, EF.TERM, EF.MDN, EF.MECRP | The NAM of the CONFIGURATION and DOWNLOAD REQUEST blocks (C.S0023 annex F): SID/NID pairs (MAX_SID_NID is the number of records, unused ones all `FF`), the access overload class, the termination preferences, the directory number (test profile: 5551234567), SCM, MOB_P_REV and the local control bits; EF.AH, EF.AOP and EF.ACP for the analog fields when present | C.S0065 §5.2.8, 5.2.12, 5.2.13, 5.2.35, 5.2.52 |
+| `3f00/7ff2/6f48`–`6f50`, `6f56`, `6f57` | EF.ME3GPDOPC, EF.3GPDOPM, EF.SIPCAP, EF.MIPCAP, EF.SIPUPP, EF.MIPUPP, EF.SIPSP, EF.MIPSP, EF.SIPPAPSS, EF.HRPDCAP, EF.HRPDUPP | The 3GPD blocks of C.S0016 §3.5.8 as they are (the user profiles and EF.SIPPAPSS with a length byte first). A 3GPD DOWNLOAD REQUEST replaces the NAI entries it names at COMMIT and keeps the others; the capabilities limit the NAI entries, NAI and secret lengths and the algorithms. The ME writes its modes into EF.ME3GPDOPC. The test profile: NAI 0 `sip@open-uicc.test` (CHAP), `mip@open-uicc.test` (home agents 10.0.0.1, 10.0.0.2, MD5), `hrpd@open-uicc.test`; services n8, n14, n15 in EF.CSIM_ST | C.S0065 §5.2.39–5.2.47, 5.2.53, 5.2.54 |
 | `3f00/7ff2/6f5a`, `6f58` | EF.EPRL, EF.CSSPR | The extended PRL and its protocol revision, when present (not in the test profile: the extended dimensions are those of EF.PRL with CUR_SSPR_P_REV 1, its download is refused) | C.S0065 §5.2.55, 5.2.57 |
 
 The access rule of the proprietary files below is EF.ARR record 6 of the MF, and
@@ -232,6 +233,26 @@ Without the file the commands answer `6985`. The test profile: the A-key and SSD
 test vectors of S.S0053 §3.1, the root key of those of S.S0055 §4.2, WLAN root key
 `0F0E…00`, RES of 8 bytes, UAK supported, no eHRPD, IMS or BCMCS root key, the password
 `OPEN-UICC MS_PW!`.
+
+#### `3f00/a01a`: packet data secrets of the CSIM (optional)
+
+Transparent, 1600 bytes, a secret file (EF.ARR record 7). Entries of a length byte
+(`FF`: none) and 31 bytes:
+
+| Offset | Length | Field |
+|---|---|---|
+| 0 | 16 × 32 | Simple IP CHAP secrets of NAI entries 0–15 |
+| 512 | 16 × 32 | Mobile IP MN-AAA secrets |
+| 1024 | 16 × 32 | Mobile IP MN-HA secrets |
+| 1536 | 32 | HRPD access authentication CHAP secret |
+| 1568 | 16 | MILENAGE OP or OPc of eHRPD |
+| 1584 | 1 | `01` the OP present, `02` it is OPc |
+| 1585 | 15 | Reserved |
+
+C.S0065 has no EF for these: 3GPD DOWNLOAD REQUEST writes them at COMMIT, COMPUTE
+IP AUTHENTICATION ([`uicc_csim_3gpd.c`](../src/softsim/uicc/uicc_csim_3gpd.c),
+C.S0023 §4.8.1) uses them with MD5; a missing secret answers `6A88`. The test profile:
+entry 0 of each, the HRPD secret.
 
 #### `3f00/a019`: SQN of the CSIM's AKA (optional)
 

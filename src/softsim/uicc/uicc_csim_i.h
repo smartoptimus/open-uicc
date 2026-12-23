@@ -76,6 +76,8 @@ struct ss_lchan;
 #define SEQ_BLOCK ((32 + 1) * 8)
 
 struct ss_csim_otasp;
+struct ss_csim_3gpd;
+struct ss_csim_ipauth;
 
 struct ss_csim {
 	/* BASE STATION CHALLENGE, UPDATE SSD, CONFIRM SSD */
@@ -93,6 +95,8 @@ struct ss_csim {
 	uint8_t ck[16], ik[16], uak[16];
 	/* the OTASP/OTAPA session (uicc_csim_otasp.c) */
 	struct ss_csim_otasp *otasp;
+	/* COMPUTE IP AUTHENTICATION (uicc_csim_3gpd.c) */
+	struct ss_csim_ipauth *ipauth;
 };
 
 /* Content of an EF of the ADF (or the MF with mf), up to len bytes; the
@@ -135,3 +139,22 @@ const uint8_t *ss_csim_otasp_a_key(const struct ss_csim *c);
 const uint8_t *ss_csim_otasp_ssd(const struct ss_csim *c);
 void ss_csim_otasp_set_ssd(struct ss_csim *c, const uint8_t ssd[16]);
 void ss_csim_otasp_free(struct ss_csim *c);
+/* For the other blocks of OTASP: the secure mode active; locked
+ * (SP_LOCK_STATE or NAM_LOCK_STATE); the parameter data of a block en- or
+ * decrypted in the secure mode (0 or a status word) */
+bool ss_csim_otasp_sm(const struct ss_csim_otasp *o);
+bool ss_csim_otasp_locked(const struct ss_csim_otasp *o, const struct ss_lchan *lchan);
+int ss_csim_otasp_crypt(struct ss_csim_otasp *o, uint8_t block, bool from_network, uint8_t *data, size_t len);
+
+/* 3GPD blocks of OTASP (uicc_csim_3gpd.c): 3GPD CONFIGURATION REQUEST (the
+ * response), 3GPD DOWNLOAD REQUEST of the decrypted data (into *pd), what
+ * the downloads change at COMMIT (-1 if a write failed) */
+int ss_csim_3gpd_configuration(struct ss_apdu *apdu, struct ss_csim_otasp *o);
+int ss_csim_3gpd_download(struct ss_apdu *apdu, struct ss_csim_otasp *o, struct ss_csim_3gpd **pd, uint8_t block,
+			  uint8_t *data, size_t len);
+int ss_csim_3gpd_commit(const struct ss_lchan *lchan, struct ss_csim_3gpd *pd);
+void ss_csim_3gpd_free(struct ss_csim_3gpd **pd);
+/* COMPUTE IP AUTHENTICATION: the command, its cases, the state freed */
+int ss_csim_cmd_compute_ip_auth(struct ss_apdu *apdu);
+enum ss_command_case ss_csim_ip_auth_case(const struct ss_apdu *apdu);
+void ss_csim_ipauth_free(struct ss_csim_ipauth **ia);

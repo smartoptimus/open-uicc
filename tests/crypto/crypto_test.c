@@ -24,6 +24,7 @@
  *   Fermat's little theorem for the 1024-bit prime of C.S0016 5.3.1, G^X and
  *   an inverse modulo that prime against Python's integers, the modulus
  *   checks;
+ * - MD5: the test suite of RFC 1321 A.5, and a long message in parts;
  * - SHA-1: NIST FIPS 180-4 examples "abc" and the 448-bit message, one
  *   million 'a'; HMAC-SHA-1: RFC 2202 test cases 1, 2 and 6;
  * - the FIPS 186-2 generator of EAP-SIM/AKA: RFC 4186 Appendix A (MK to
@@ -40,6 +41,7 @@
 #include "crypto/ss_aes.h"
 #include "crypto/ss_bn.h"
 #include "crypto/ss_des.h"
+#include "crypto/ss_md5.h"
 #include "crypto/ss_sha1.h"
 #include "milenage/ss_aka3gpp2.h"
 #include "milenage/ss_cave.h"
@@ -574,6 +576,41 @@ static void test_bn(void)
 	printf("modular arithmetic of the OTASP key exchanges: ok\n");
 }
 
+static void test_md5(void)
+{
+	static const char *const msg[] = { "",
+					   "a",
+					   "abc",
+					   "message digest",
+					   "abcdefghijklmnopqrstuvwxyz",
+					   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+					   "1234567890123456789012345678901234567890123456789012345678901234567890"
+					   "1234567890" };
+	static const char *const want_hex[] = {
+		"d41d8cd98f00b204e9800998ecf8427e", "0cc175b9c0f1b6a831c399e269772661",
+		"900150983cd24fb0d6963f7d28e17f72", "f96b697d7cb7938d525a2f31aaf161d0",
+		"c3fcd3d76192e4007dfb496cca67e13b", "d174ab98d277d9f5a5611c2c9f419d9f",
+		"57edf4a22be3c955ac49da2e2107b67a",
+	};
+	struct ss_md5_ctx ctx;
+	uint8_t out[16], want[16];
+	unsigned int i;
+
+	for (i = 0; i < SS_ARRAY_SIZE(msg); i++) {
+		ss_md5(out, (const uint8_t *)msg[i], strlen(msg[i]));
+		h2b(want, want_hex[i]);
+		assert(!memcmp(out, want, 16));
+	}
+	/* the last one in parts of 1, 63 and 16 bytes */
+	ss_md5_init(&ctx);
+	ss_md5_update(&ctx, (const uint8_t *)msg[6], 1);
+	ss_md5_update(&ctx, (const uint8_t *)msg[6] + 1, 63);
+	ss_md5_update(&ctx, (const uint8_t *)msg[6] + 64, 16);
+	ss_md5_final(&ctx, out);
+	assert(!memcmp(out, want, 16));
+	printf("MD5 (RFC 1321 A.5): ok\n");
+}
+
 int main(void)
 {
 	uint8_t a[4] = { 1, 2, 3, 4 }, b[4] = { 1, 2, 3, 4 };
@@ -589,6 +626,7 @@ int main(void)
 	test_aka3gpp2();
 	test_f0_esp();
 	test_bn();
+	test_md5();
 	assert(ss_ct_memcmp(a, b, 4) == 0);
 	b[3] = 5;
 	assert(ss_ct_memcmp(a, b, 4) == 1);

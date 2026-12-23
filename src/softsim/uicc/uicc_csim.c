@@ -267,6 +267,7 @@ void ss_csim_free(struct ss_context *ctx)
 	if (!ctx || !ctx->csim)
 		return;
 	ss_csim_otasp_free(ctx->csim);
+	ss_csim_ipauth_free(&ctx->csim->ipauth);
 	ss_memzero(ctx->csim, sizeof(*ctx->csim));
 	SS_FREE(ctx->csim);
 	ctx->csim = NULL;
@@ -757,6 +758,8 @@ static const struct ss_command commands[] = {
 	  .case_ = SS_COMMAND_CASE_4 },
 	{ .name = "SECURE MODE", .cla = 0x80, .cla_mask = 0xF0, .ins = 0x4A, .handler = ss_csim_cmd_secure_mode,
 	  .case_ = SS_COMMAND_CASE_4, .case_of = ss_csim_secure_mode_case },
+	{ .name = "COMPUTE IP AUTHENTICATION", .cla = 0x80, .cla_mask = 0xF0, .ins = 0x80,
+	  .handler = ss_csim_cmd_compute_ip_auth, .case_ = SS_COMMAND_CASE_4, .case_of = ss_csim_ip_auth_case },
 	{ .name = "FRESH", .cla = 0x80, .cla_mask = 0xF0, .ins = 0x4C, .handler = ss_csim_cmd_fresh,
 	  .case_ = SS_COMMAND_CASE_3, .case_of = ss_csim_fresh_case },
 };

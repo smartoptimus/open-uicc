@@ -152,6 +152,8 @@ struct ss_csim_otasp {
 	/* OTAPA */
 	bool otapa, auth_otapa_ok;
 	uint32_t auth_otapa;
+	/* 3GPD downloads */
+	struct ss_csim_3gpd *pd;
 };
 
 /* ------------------------------------------------------------------------
@@ -224,6 +226,7 @@ static void clear_temp(struct ss_csim_otasp *o)
 	memset(o->nam_len, 0, sizeof(o->nam_len));
 	memset(o->nam_order, 0, sizeof(o->nam_order));
 	o->order = 0;
+	ss_csim_3gpd_free(&o->pd);
 }
 
 void ss_csim_otasp_free(struct ss_csim *c)
@@ -301,6 +304,16 @@ static bool locked(const struct ss_csim_otasp *o, const struct ss_lchan *lchan)
 	return o->sp_lock || (ef_byte(lchan, EF_NAMLOCK) & NL_STATE);
 }
 
+bool ss_csim_otasp_locked(const struct ss_csim_otasp *o, const struct ss_lchan *lchan)
+{
+	return locked(o, lchan);
+}
+
+bool ss_csim_otasp_sm(const struct ss_csim_otasp *o)
+{
+	return o->sm;
+}
+
 /* UPDATE BINARY of EF.NAMLOCK by the ME (C.S0065 5.2.21): bits 1 and 2 kept,
  * OTA_MODE starts a session; a user-initiated one unlocks the NAM */
 int ss_csim_namlock_update(struct ss_apdu *apdu)
@@ -356,6 +369,11 @@ static int crypt(struct ss_csim_otasp *o, uint8_t block_id, bool from_network, u
 	fresh[1] = (uint8_t)(f >> 8);
 	fresh[2] = (uint8_t)f;
 	return ss_esp_aes(o->smck, fresh, sizeof(fresh), data, 0, 8 * len) < 0 ? SS_SW_ERR_UNKNOWN : 0;
+}
+
+int ss_csim_otasp_crypt(struct ss_csim_otasp *o, uint8_t block, bool from_network, uint8_t *data, size_t len)
+{
+	return crypt(o, block, from_network, data, len);
 }
 
 enum ss_command_case ss_csim_secure_mode_case(const struct ss_apdu *apdu)
@@ -1278,13 +1296,15 @@ int ss_csim_cmd_configuration(struct ss_apdu *apdu)
 		return 0;
 	if (apdu->hdr.p1 != 0x00 || apdu->hdr.p2 > 0x06)
 		return SS_SW_ERR_P1P2;
-	if (apdu->hdr.p2 > 0x01)
+	if (apdu->hdr.p2 == 0x02 || apdu->hdr.p2 > 0x03)
 		return SS_SW_ERR_FUNCTION_NOT_SUPPORTED;
-	if (apdu->lc != (apdu->hdr.p2 ? 4u : 1u))
+	if (apdu->lc != (apdu->hdr.p2 == 0x01 ? 4u : 1u))
 		return SS_SW_ERR_LENGTH;
 	o = session(c, apdu->lchan);
 	if (!o)
 		return SS_SW_ERR_MEMORY;
+	if (apdu->hdr.p2 == 0x03)
+		return ss_csim_3gpd_configuration(apdu, o);
 	return apdu->hdr.p2 ? sspr_configuration(apdu, o) : configuration(apdu, o);
 }
 
@@ -1405,7 +1425,7 @@ int ss_csim_cmd_download(struct ss_apdu *apdu)
 		return 0;
 	if (apdu->hdr.p1 != 0x00 || apdu->hdr.p2 > 0x06)
 		return SS_SW_ERR_P1P2;
-	if (apdu->hdr.p2 > 0x01)
+	if (apdu->hdr.p2 == 0x02 || apdu->hdr.p2 > 0x03)
 		return SS_SW_ERR_FUNCTION_NOT_SUPPORTED;
 	if (apdu->lc < 2 || apdu->lc != 2u + apdu->cmd[1] || apdu->cmd[1] > BLOCK_MAX)
 		return SS_SW_ERR_LENGTH;
@@ -1418,6 +1438,11 @@ int ss_csim_cmd_download(struct ss_apdu *apdu)
 	sw = crypt(o, block, true, data, len);
 	if (sw)
 		return sw;
+	if (apdu->hdr.p2 == 0x03) {
+		sw = ss_csim_3gpd_download(apdu, o, &o->pd, block, data, len);
+		ss_memzero(data, sizeof(data));
+		return sw;
+	}
 	apdu->rsp[0] = block;
 	if (apdu->hdr.p2 == 0x00) {
 		apdu->rsp[1] = download(o, apdu->lchan, block, data, len);
@@ -1613,6 +1638,8 @@ static int commit(struct ss_csim_otasp *o, const struct ss_lchan *lchan)
 		    ss_csim_ef_write(lchan, false, EF_SPCS, 0, &v, 1) < 0)
 			return -1;
 	}
+	if (ss_csim_3gpd_commit(lchan, o->pd) < 0)
+		return -1;
 	/* NAM_LOCK, bit 2 of EF.NAMLOCK */
 	if (o->temp & T_NAM_LOCK) {
 		v = (uint8_t)((ef_byte(lchan, EF_NAMLOCK) & ~NL_LOCK) | (o->nam_lock ? NL_LOCK : 0));

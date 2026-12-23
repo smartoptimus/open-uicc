@@ -52,6 +52,9 @@ What the card does
   VALIDATE (SPC, SPASM), configuration and download of the NAM blocks and of the
   preferred roaming list with its CRC, COMMIT into the EFs, OTAPA REQUEST with
   AUTH_OTAPA, the secure mode with ESP_AES (S.S0055) and FRESH.
+- 3G packet data: the 3GPD blocks of OTASP (capabilities, user profiles with their NAI
+  tables, status, the PAP, CHAP, Mobile IP and HRPD shared secrets in the secure mode)
+  and COMPUTE IP AUTHENTICATION with MD5 (CHAP, MN-HA, MIP-RRQ hash, MN-AAA, HRPD).
 
 **Card application toolkit and OTA**
 - TERMINAL PROFILE, ENVELOPE, FETCH, TERMINAL RESPONSE; REFRESH after files changed
@@ -106,8 +109,8 @@ What the card does
 **Not there (yet)**: a Java Card virtual machine, the TS 31.130 USSD events, access
 rules from the file system (ARF) in the ARA-M's answers,
 R-MAC for SCP02 and SCP81, supplementary security domains, BIP, eUICC (SGP.22/32); for
-the CSIM, the PUZL, 3GPD, MMS, MMD, System Tag and MMSS blocks of OTASP and the packet
-data commands (in progress), the R-UIM with class `A0`.
+the CSIM, the PUZL, MMS, MMD, System Tag and MMSS blocks of OTASP, BCMCS, application
+authentication and LCS (in progress), the R-UIM with class `A0`.
 
 Building
 --------
