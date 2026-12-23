@@ -14,6 +14,9 @@ struct ss_lchan;
 struct ss_context;
 
 #define SS_APPLET_MODULES_MAX 8
+/* modules built into the firmware: the ARA (ara.c) */
+#define SS_APPLET_BUILTIN 1
+#define SS_APPLET_MODULES_ALL (SS_APPLET_MODULES_MAX + SS_APPLET_BUILTIN)
 
 /* Proprietary EFs under the MF */
 #define SS_GP_CARD_FID 0xA006 /* card life cycle state */

@@ -123,8 +123,11 @@
 < 9000
 > 00DC 0104 04 0FFFFFFF
 < 9000
-# /3f00/a007  application registry (internal)
+# /3f00/a007  application registry (internal); record 1: the ARA-M
+# A00000015141434C00 of the built-in ARA module, selectable, no privileges
 > 00E0 0000 1B 6219820542210028088302A0078A01058B032F0606800201408800
+< 9000
+> 00DC 0104 28 09A00000015141434C000000000000000009A00000015141434C0000000000000000070000000000
 < 9000
 # /3f00/a008  key sets of the ISD (internal): KVN 30 AES-128 for SCP03; KVN 20
 # DES for SCP02 (key length byte 90), the GlobalPlatform test keys 40..4F
@@ -170,6 +173,12 @@
 # record of a007 (maximum number of services, identifiers allocated), free
 # ('FF') until a toolkit application with services is installed
 > 00E0 0000 1B 6219820542210002088302A0118A01058B032F0606800200108800
+< 9000
+# /3f00/a015  access rules of the ARA-M and the ARA-Cs (internal): refresh tag,
+# length of the entries, entries; no rules
+> 00E0 0000 18 6216820241218302A0158A01058B032F0606800204008800
+< 9000
+> 00D6 0000 0A 00000000000000000000
 < 9000
 # /3f00/a100  SQN: SEQ_MS of IND 0 (internal)
 > 00E0 0000 18 6216820241218302A1008A01058B032F0606800200088800

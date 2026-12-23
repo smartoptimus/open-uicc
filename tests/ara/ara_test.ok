@@ -1,0 +1,129 @@
+MANAGE CHANNEL open 1: 9000
+MANAGE CHANNEL open 2: 9000
+SELECT ARA-M on channel 1: 9000
+GET DATA [Config] right after SELECT: 9000
+GET DATA [Config] later: 6985
+GET DATA [Refresh tag]: 9000
+GET DATA [All], no rules: 6a88
+GET DATA [Next] without [All]: 6985
+GET DATA, unknown P1 P2: 6a86
+GET DATA, class '0X': 6e00
+STORE DATA (Store) on the channel, not allowed: 6982
+STORE DATA (Get) on the channel: 9000
+STORE DATA, P1 without BER-TLV: 6a86
+SELECT ISD: 9000
+INITIALIZE UPDATE: 9000
+EXTERNAL AUTHENTICATE (SL 01): 9000
+STORE DATA without INSTALL [for personalization]: 6985
+INSTALL [for personalization] of an unknown application: 6a88
+INSTALL [for personalization]: 9000
+STORE DATA (Store): APDU ALWAYS for APP1 and HASH1: 9000
+STORE DATA after the last block: 6985
+GET DATA [Refresh tag], new: 9000
+GET DATA [All]: 9000
+INSTALL [for personalization]: 9000
+STORE DATA (Store): generic rule, two APDU filters: 9000
+STORE DATA (Store): an unknown data object is left out: 6382
+STORE DATA (Store): NFC rule added to the APDU rule (table 5-3): 9000
+STORE DATA (Store): DeviceAppID-REF-DO missing: 6a80
+STORE DATA (Store): APDU-AR-DO of 3 bytes: 6a80
+STORE DATA (Store): AID of 4 bytes: 6a80
+STORE DATA (Store): P1 b1 set: 6a86
+GET DATA [Refresh tag] after four changes: 9000
+GET DATA [All], Le 32: 9000
+GET DATA [Next] from 32: 9000
+GET DATA [Next] from 64: 9000
+GET DATA [Next] from 96: 9000
+GET DATA [Next] after the end: 6985
+GET DATA [Specific] APP1 HASH1: 9000
+GET DATA [Specific], no such rule: 6a88
+GET DATA [All], Le 16: 9000
+INSTALL [for personalization]: 9000
+STORE DATA (Update-Refresh-Tag): 9000
+GET DATA [Next]: rules updated: 6984
+GET DATA [Next] after the error: 6985
+INSTALL [for personalization]: 9000
+STORE DATA (Store), first block: 9000
+STORE DATA, next block, wrong number: 6a86
+INSTALL [for personalization]: 9000
+STORE DATA (Store), first block: 9000
+STORE DATA, last block before the whole rule: 6a80
+INSTALL [for personalization]: 9000
+STORE DATA (Store), first block: 9000
+STORE DATA, second block: 9000
+STORE DATA, last block: 9000
+INSTALL [for personalization]: 9000
+STORE DATA (Block-DO offset 0, Store): 9000
+INSTALL [for personalization]: 9000
+STORE DATA without Block-DO in the block session: 6985
+INSTALL [for personalization]: 9000
+STORE DATA (Block-DO offset 0, Store) again: 9000
+INSTALL [for personalization]: 9000
+STORE DATA (Block-DO, wrong offset): 6a80
+STORE DATA (Block-DO, rest): 9000
+INSTALL [for personalization]: 9000
+STORE DATA (Get-All), Block-DO length 40: 9000
+INSTALL [for personalization]: 9000
+STORE DATA (Get-Next), Block-DO: 9000
+STORE DATA (Get-Next), the same block again: 9000
+STORE DATA (Get-Next), wrong offset: 6a80
+STORE DATA (Get-Next) without Block-DO: 6985
+STORE DATA (Get-Next), Block-DO past the rest: 9000
+STORE DATA (Get-All): 9000
+STORE DATA, Block-DO cut short: 6a80
+STORE DATA (Get-Client-AIDs), none: 9000
+STORE DATA (Get-Device-Config): 9000
+STORE DATA (Delete) with Block-DO: 6985
+SELECT ARA-M on channel 2: 9000
+GET DATA [Refresh tag] on channel 2: 9000
+INSTALL [for personalization]: 9000
+STORE DATA (Get-Device-Config), two enforcers: 9000
+INSTALL ARA-C 1: 9000
+INSTALL [for personalization]: 9000
+STORE DATA (Store) to an ARA-C not registered: 6985
+INSTALL [for personalization]: 9000
+STORE DATA (Register-Client-AIDs) to an ARA-C: 6981
+INSTALL [for personalization]: 9000
+STORE DATA (Register-Client-AIDs): ARA-C 1 and an unknown AID: 9000
+INSTALL [for personalization]: 9000
+STORE DATA (Get-Client-AIDs): 9000
+INSTALL [for personalization]: 9000
+STORE DATA (Store) to ARA-C 1: REF-DO of a rule of the ARA-M: 6a89
+STORE DATA (Store) to ARA-C 1: 9000
+STORE DATA (Get) of ARA-C 1: 9000
+STORE DATA (Get-All) to an ARA-C: 6981
+INSTALL [for personalization]: 9000
+STORE DATA (Get) of the ARA-M: 9000
+STORE DATA (Get) of ARA-C 1 from the ARA-M: 9000
+STORE DATA (Get) of an ARA-C not registered: 6a88
+SELECT ARA-C 1 on channel 2: 9000
+GET DATA to an ARA-C: 6d00
+GET DATA [All] with the rules of ARA-C 1: 9000
+INSTALL [for personalization]: 9000
+STORE DATA (Delete) the NFC rule of APP1 HASH1: 9000
+STORE DATA (Delete) the same again: 6a88
+STORE DATA (Delete) by AID-REF-DO of APP2: 9000
+STORE DATA (Delete) by REF-DO, generic rule: 9000
+STORE DATA (Delete), AR-DO not empty: 6a80
+GET DATA [All] after the deletions: 9000
+card reset
+MANAGE CHANNEL open 1: 9000
+SELECT ARA-M on channel 1: 9000
+GET DATA [Refresh tag] after the reset: 9000
+GET DATA [All] after the reset: 9000
+SELECT ISD: 9000
+INITIALIZE UPDATE: 9000
+EXTERNAL AUTHENTICATE (SL 01): 9000
+INSTALL ARA-C 2, STORE DATA on its channel allowed: 9000
+INSTALL [for personalization]: 9000
+STORE DATA (Register-Client-AIDs): ARA-C 2: 9000
+MANAGE CHANNEL open 2: 9000
+SELECT ARA-C 2 on channel 2: 9000
+STORE DATA (Store) on the channel of ARA-C 2: 9000
+GET DATA [All] with both ARA-Cs: 9000
+DELETE ARA-C 1: 9000
+GET DATA [Refresh tag] after DELETE: 9000
+GET DATA [All] without ARA-C 1: 9000
+INSTALL [for personalization]: 9000
+STORE DATA (Get-Client-AIDs) after DELETE: 9000
+done

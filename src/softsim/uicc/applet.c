@@ -28,6 +28,7 @@
 #include "sw.h"
 #include "uicc_ins.h"
 #include "uicc_lchan.h"
+#include "ara.h"
 #include "utils.h"
 
 const uint8_t ss_gp_isd_aid[8] = { 0xA0, 0x00, 0x00, 0x01, 0x51, 0x00, 0x00, 0x00 };
@@ -36,6 +37,9 @@ const uint8_t ss_gp_isd_aid[8] = { 0xA0, 0x00, 0x00, 0x01, 0x51, 0x00, 0x00, 0x0
 #define AID_MIN_PARTIAL 5
 
 static const struct ss_applet_module *modules[SS_APPLET_MODULES_MAX];
+
+/* modules built into the firmware, after the registered ones */
+static const struct ss_applet_module *const builtin[SS_APPLET_BUILTIN] = { &ss_ara_module };
 static const struct ss_applet_loader *loader;
 
 /*! Register an executable module.
@@ -93,11 +97,13 @@ const struct ss_applet_loader *ss_applet_loader_get(void)
 	return loader;
 }
 
+/*! Module idx: the registered ones (0 .. SS_APPLET_MODULES_MAX - 1), then
+ *  the built-in ones, up to SS_APPLET_MODULES_ALL - 1 */
 const struct ss_applet_module *ss_applet_module_get(unsigned int idx)
 {
-	if (idx >= SS_APPLET_MODULES_MAX)
+	if (idx >= SS_APPLET_MODULES_ALL)
 		return NULL;
-	return modules[idx];
+	return idx < SS_APPLET_MODULES_MAX ? modules[idx] : builtin[idx - SS_APPLET_MODULES_MAX];
 }
 
 static bool aid_equal(const uint8_t *a, size_t a_len, const uint8_t *b, size_t b_len)
@@ -112,14 +118,16 @@ const struct ss_applet_module *ss_applet_module_find(const uint8_t *elf_aid, siz
 {
 	unsigned int i;
 
-	for (i = 0; i < SS_APPLET_MODULES_MAX; i++) {
-		if (!modules[i])
+	for (i = 0; i < SS_APPLET_MODULES_ALL; i++) {
+		const struct ss_applet_module *m = ss_applet_module_get(i);
+
+		if (!m)
 			continue;
-		if (!aid_equal(modules[i]->module_aid, modules[i]->module_aid_len, module_aid, module_aid_len))
+		if (!aid_equal(m->module_aid, m->module_aid_len, module_aid, module_aid_len))
 			continue;
-		if (elf_aid && !aid_equal(modules[i]->elf_aid, modules[i]->elf_aid_len, elf_aid, elf_aid_len))
+		if (elf_aid && !aid_equal(m->elf_aid, m->elf_aid_len, elf_aid, elf_aid_len))
 			continue;
-		return modules[i];
+		return m;
 	}
 	return NULL;
 }

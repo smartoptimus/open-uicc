@@ -128,6 +128,34 @@ services of the toolkit application (INSTALL, TS 102 226 §8.2.1.3.2.2.1, at mos
 and the service identifiers 0–7 allocated to it, one bit each (`FF FF`: free record).
 Without the file INSTALL with services is refused (`6A84`). EF.ARR record 6.
 
+#### `3f00/a015`: access rules of the ARA (optional)
+
+Transparent (the test profile: 1024 bytes): the refresh tag of the ARA-M (8 bytes),
+the length L of the entries (2 bytes), then L bytes of entries. An entry is a kind
+(1 byte), the length and AID of an instance of the built-in ARA module (GlobalPlatform
+Secure Element Access Control v1.1, [`ara.c`](../src/softsim/uicc/ara.c)), a data
+length (2 bytes) and the data:
+
+| Kind | Data |
+|---|---|
+| `01` | The rules of the instance: REF-AR-DOs (tag `E2`) one after the other |
+| `02` | None: the instance is an ARA-C registered to the ARA-M |
+| `03` | The options of the instance (1 byte, from its install parameters) |
+
+The ARA writes the whole file in one storage transaction at each change; do not edit
+it by hand unless the card is off. Without the file INSTALL of an ARA is refused
+(`6A84`); the file's size limits the number of rules (`6A84` when full). Initial
+content: ten bytes `00` (no rules). EF.ARR record 6.
+
+The ARA itself: the instance with the AID `A00000015141434C00` is the ARA-M, any
+other instance of the module (load file `A00000015141434C`, module
+`A00000015141434C00`, AIDs chosen by this project) an ARA-C. The test profile installs
+the ARA-M in record 1 of `a007` (selectable, no privileges). Install parameters (the
+contents of tag `C9`): none, or one byte of options; bit 1 lets STORE DATA that
+changes rules come directly on a logical channel of the instance. Without it rules
+come only through the ISD: INSTALL [for personalization] and STORE DATA in a secure
+channel session (SCP02, SCP03) or by remote application management.
+
 #### `3f00/a00e`: RFM bindings (optional)
 
 Linear fixed, records of 20 bytes: TAR (3), length of an AID (1), AID (16, padded
@@ -320,14 +348,15 @@ v2.3 §5.1.1), bytes 1 to 3 are RFU. Default `0F` = SECURED. Changed with SET ST
 #### `3f00/a007`: application registry
 
 Linear fixed, 8 records of 40 bytes, `struct ss_applet_instance` in
-[`applet.h`](../src/softsim/uicc/applet.h). Written by INSTALL and DELETE.
+[`applet.h`](../src/softsim/uicc/applet.h). Written by INSTALL and DELETE. The test
+profile has the ARA-M in record 1 (see `a015`).
 
 | Offset | Length | Field |
 |---|---|---|
 | 0 | 1 | Length of the instance AID (`FF` = free record) |
 | 1 | 16 | Instance AID |
 | 17 | 1 | Length of the module AID |
-| 18 | 16 | Module AID (the native module that the integrator registered with `ss_applet_register()`) |
+| 18 | 16 | Module AID (a native module that the integrator registered with `ss_applet_register_module()`, or the built-in ARA) |
 | 34 | 1 | Life cycle state of the application |
 | 35 | 3 | Privileges |
 | 38 | 2 | RFU |
@@ -393,14 +422,14 @@ ISIM → `7FF1`. See [`df_name.c`](../src/softsim/uicc/df_name.c).
 
 ### 1.4 Access to the secret files
 
-The 16-bit proprietary files (`a001`–`a014`, `a100`–`a120`) can be selected with
+The 16-bit proprietary files (`a001`–`a015`, `a100`–`a120`) can be selected with
 SELECT by FID, like other EFs. Only the 32-bit files (`5f100001`, `a1df1d01`) are
 unreachable by SELECT. The access rules come from EF.ARR (`3f00/2f06`):
 
 | EF.ARR record | Files | Test profile | Production profile |
 |---|---|---|---|
 | 7 | Secret files: `a001` (K, OPc), `a003` (PIN, PUK, ADM values), `a004` (OTA keys), `a008` (SCP03 keys), `a00b` (Tuak keys), `a00f` (OTA key sets), `a012` (ISIM K, OPc), `a014` (MILENAGE constants) | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | READ: NEVER, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM |
-| 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a00d`, `a00e`, `a010`, `a011`, `a013`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
+| 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a00d`, `a00e`, `a010`, `a011`, `a013`, `a015`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
 
 The card reads its own keys without an access check: AUTHENTICATE, VERIFY and the
 other PIN commands, OTA and SCP03 work with READ: NEVER. Remote commands (RFM) run

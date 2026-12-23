@@ -39,6 +39,7 @@
 #include "uicc_admin.h"
 #include <open-uicc/softsim/storage.h>
 #include "uicc_ins.h"
+#include "ara.h"
 #include "uicc_lchan.h"
 #include "uicc_suspend.h"
 
@@ -60,6 +61,7 @@ struct ss_context *ss_new_ctx(void)
 	}
 	ctx->fs_chg_filelist[0] = 0;
 #endif
+	ss_ara_power_up();
 	return ctx;
 }
 
@@ -118,8 +120,10 @@ void ss_reset(struct ss_context *ctx)
 	/* a reset is a new power-up: undo what a power loss interrupted (not
 	 * for the inner context of remote commands, which runs inside a
 	 * command of the card) */
-	if (!ctx->fs_chg_is_borrowed)
+	if (!ctx->fs_chg_is_borrowed) {
 		ss_storage_recover();
+		ss_ara_power_up();
+	}
 	drop_remote_chain(ctx);
 	ss_uicc_lchan_reset(ctx);
 	ss_cat_re_reset(ctx);

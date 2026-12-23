@@ -67,18 +67,26 @@ What the card does
   also across a card reset (`11`).
 
 **GlobalPlatform**
-- Issuer Security Domain (Card Specification v2.3): GET DATA, GET STATUS, INSTALL,
+- Issuer Security Domain (Card Specification v2.3): GET DATA, GET STATUS, INSTALL
+  (also [for personalization], with STORE DATA passed to the application),
   LOAD, DELETE, SET STATUS, PUT KEY (AES and DES key sets, OTA key sets); SCP02 (option
   `15`: C-MAC, C-DECRYPTION) with DES key sets, also on the OTA key sets; SCP03 with AES-128/192/256 and all security
   levels.
 - Card applications in C next to the file system, selected by AID on any channel,
   and an interface for a virtual machine to load code.
+- Access Rule Application of Secure Element Access Control v1.1, built in: the ARA-M
+  (`A00000015141434C00`, in the test profile) answers the device's GET DATA ([All],
+  [Next], [Specific], [Refresh tag], [Config]); rules come by STORE DATA through the
+  ISD (secure channel or OTA) or, if allowed at INSTALL, on a logical channel, also in
+  blocks; ARA-Cs register to the ARA-M, whose answers combine their rules. The rules
+  live in EF `a015`.
 - File access of applications (FileView and AdminFileView of TS 102 241) under the
   access domains given at INSTALL (full, UICC access mechanism with PINs, ADMs and
   ALWAYS, no access), independent of the PIN states at the terminal interface; also
   RETRIEVE DATA and SET DATA of BER-TLV files.
 
-**Not there (yet)**: a Java Card virtual machine, the TS 31.130 USSD events,
+**Not there (yet)**: a Java Card virtual machine, the TS 31.130 USSD events, access
+rules from the file system (ARF) in the ARA-M's answers,
 R-MAC for SCP02 and SCP81, supplementary security domains, BIP, eUICC (SGP.22/32).
 
 Building

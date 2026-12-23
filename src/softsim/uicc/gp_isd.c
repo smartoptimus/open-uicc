@@ -61,6 +61,7 @@
 #define INS_LOAD 0xE8
 #define INS_PUT_KEY 0xD8
 #define INS_SET_STATUS 0xF0
+#define INS_STORE_DATA 0xE2
 
 #define SW_AUTH_FAILED 0x6300
 #define SW_MORE_DATA 0x6310
@@ -196,6 +197,11 @@ struct isd_session {
 	/* PUT KEY by remote application management: the static DEK is a
 	 * Triple DES key (else AES) */
 	bool dek_des;
+	/* STORE DATA goes to this application after INSTALL [for
+	 * personalization], until its last block */
+	bool perso;
+	uint8_t perso_aid[SS_APPLET_AID_MAX];
+	uint8_t perso_aid_len;
 };
 
 /* ------------------------------------------------------------------------
@@ -409,6 +415,7 @@ static void session_abort(struct isd_session *isd)
 	isd->ota_kvn = 0;
 	isd->status_pending = false;
 	isd->load_pending = false;
+	isd->perso = false;
 }
 
 static uint16_t initialize_update_ota(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data);
@@ -685,7 +692,7 @@ static size_t status_entry_encode(uint8_t *out, const struct status_entry *e)
 	if (e->aid != ss_gp_isd_aid)
 		len += put_tlv(body + len, 0xCC, ss_gp_isd_aid, sizeof(ss_gp_isd_aid));
 	if (e->elf && e->with_modules) {
-		for (i = 0; i < SS_APPLET_MODULES_MAX; i++) {
+		for (i = 0; i < SS_APPLET_MODULES_ALL; i++) {
 			const struct ss_applet_module *m = ss_applet_module_get(i);
 
 			if (!m || m->elf_aid_len != e->aid_len || memcmp(m->elf_aid, e->aid, e->aid_len))
@@ -739,7 +746,7 @@ static bool status_entry_get(uint8_t p1, unsigned int idx, struct status_entry *
 		return false;
 	case 0x20:
 	case 0x10:
-		for (i = 0; i < SS_APPLET_MODULES_MAX; i++) {
+		for (i = 0; i < SS_APPLET_MODULES_ALL; i++) {
 			const struct ss_applet_module *m = ss_applet_module_get(i);
 			bool first = true;
 
@@ -1540,6 +1547,65 @@ static uint16_t install_for_load(struct isd_session *isd, struct ss_applet_cmd *
 	return SS_SW_OK;
 }
 
+/* INSTALL [for personalization] (11.5.2.3.3): the STORE DATA commands that
+ * follow go to the application */
+static uint16_t install_for_personalization(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data,
+					    size_t lc)
+{
+	const struct ss_applet_module *m;
+	struct ss_applet_instance inst;
+	const uint8_t *val[6];
+	uint8_t len[6];
+
+	if (!lv_split(data, lc, val, len, 6) || len[0] || len[1] || !aid_len_valid(len[2]) || len[3] || len[4] ||
+	    len[5])
+		return SS_SW_ERR_DATA;
+	if (ss_applet_registry_find(val[2], len[2], &inst) < 0)
+		return SS_SW_ERR_REF_NOT_FOUND;
+	m = ss_applet_module_find(NULL, 0, inst.module_aid, inst.module_aid_len);
+	if (!m || !m->ops->process_data || (inst.lifecycle & SS_GP_APP_LOCKED))
+		return SS_SW_ERR_CONDITIONS;
+	isd->perso = true;
+	isd->perso_aid_len = len[2];
+	memcpy(isd->perso_aid, val[2], len[2]);
+	cmd->rsp[0] = 0x00;
+	cmd->rsp_len = 1;
+	return SS_SW_OK;
+}
+
+/* STORE DATA (11.11) for the application of INSTALL [for personalization],
+ * passed on without the secure messaging of the ISD */
+static uint16_t store_data(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+{
+	const struct ss_applet_module *m;
+	struct ss_applet_instance inst;
+	struct ss_applet_cmd fwd;
+	uint16_t sw;
+
+	if (!isd->perso)
+		return SS_SW_ERR_CONDITIONS;
+	if (ss_applet_registry_find(isd->perso_aid, isd->perso_aid_len, &inst) < 0 ||
+	    !(m = ss_applet_module_find(NULL, 0, inst.module_aid, inst.module_aid_len)) || !m->ops->process_data) {
+		isd->perso = false;
+		return SS_SW_ERR_CONDITIONS;
+	}
+	fwd = *cmd;
+	fwd.cla = ss_apdu_cla_strip(cmd->cla) & ~0x0C;
+	fwd.data = data;
+	fwd.lc = lc;
+	fwd.rsp_len = 0;
+	/* room for the R-MAC and the padding of R-ENCRYPTION */
+	fwd.rsp_max = cmd->rsp_max > 24 + 2 ? cmd->rsp_max - 24 - 2 : 0;
+	if (fwd.le > fwd.rsp_max)
+		fwd.le = fwd.rsp_max;
+	sw = m->ops->process_data(isd->perso_aid, isd->perso_aid_len, &fwd);
+	cmd->rsp_len = fwd.rsp_len <= fwd.rsp_max ? fwd.rsp_len : 0;
+	/* the last block ends the personalization */
+	if (cmd->p1 & 0x80)
+		isd->perso = false;
+	return sw ? sw : SS_SW_ERR_UNKNOWN;
+}
+
 static uint16_t install(struct ss_context *ctx, struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data,
 			size_t lc)
 {
@@ -1554,9 +1620,11 @@ static uint16_t install(struct ss_context *ctx, struct isd_session *isd, struct 
 		return install_for_install(ctx, cmd, data, lc, true);
 	case 0x08:
 		return install_for_make_selectable(cmd, data, lc);
+	case 0x20:
+		return install_for_personalization(isd, cmd, data, lc);
 	default:
-		/* extradition, personalization, registry update, combined
-		 * commands and chains of INSTALL commands */
+		/* extradition, registry update, combined commands and chains
+		 * of INSTALL commands */
 		return SS_SW_ERR_P1P2_INCORRECT;
 	}
 }
@@ -1641,7 +1709,7 @@ static uint16_t delete_object(struct ss_applet_session *s, struct ss_applet_cmd 
 	}
 
 	/* a load file */
-	for (i = 0; i < SS_APPLET_MODULES_MAX && !elf; i++) {
+	for (i = 0; i < SS_APPLET_MODULES_ALL && !elf; i++) {
 		const struct ss_applet_module *m = ss_applet_module_get(i);
 
 		if (m && m->elf_aid_len == aid_len && !memcmp(m->elf_aid, aid, aid_len))
@@ -1840,6 +1908,7 @@ uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cm
 	case INS_LOAD:
 	case INS_DELETE:
 	case INS_SET_STATUS:
+	case INS_STORE_DATA:
 		/* card content management: only in a session with C-MAC */
 		if (!protected_cmd) {
 			sw = SS_SW_ERR_SECURITY_STATUS;
@@ -1847,6 +1916,8 @@ uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cm
 		}
 		if (cmd->ins != INS_GET_STATUS)
 			isd->status_pending = false;
+		if (cmd->ins != INS_STORE_DATA)
+			isd->perso = false;
 		if (cmd->ins != INS_LOAD && cmd->ins != INS_INSTALL)
 			isd->load_pending = false;
 		/* a command that changes several records does all or nothing */
@@ -1866,6 +1937,9 @@ uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cm
 			break;
 		case INS_DELETE:
 			sw = delete_object(s, cmd, data, lc);
+			break;
+		case INS_STORE_DATA:
+			sw = store_data(isd, cmd, data, lc);
 			break;
 		default:
 			sw = set_status(cmd, data, lc);

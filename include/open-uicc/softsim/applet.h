@@ -77,6 +77,13 @@ struct ss_applet_ops {
 	 *  0 right after INSTALL, to register (ToolkitRegistry only). Returns
 	 *  '9000', or SS_TK_REPLY_BUSY. */
 	uint16_t (*process_toolkit)(const uint8_t *aid, size_t aid_len, struct ss_toolkit *tk);
+	/*! A STORE DATA command for the instance that the Issuer Security
+	 *  Domain passes on after INSTALL [for personalization] (GlobalPlatform
+	 *  Card Specification 11.5.2.3.3), with the secure messaging of the
+	 *  ISD removed; the response data goes to cmd->rsp. Without this
+	 *  callback INSTALL [for personalization] of an instance of the module
+	 *  is refused. */
+	uint16_t (*process_data)(const uint8_t *aid, size_t aid_len, struct ss_applet_cmd *cmd);
 };
 
 /*! An executable module. */

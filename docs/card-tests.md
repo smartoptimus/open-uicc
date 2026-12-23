@@ -72,7 +72,7 @@ and the PUK of the description before `--modify` or `--destructive`.
 | `cat` | TERMINAL PROFILE, FETCH and TERMINAL RESPONSE until nothing is pending | TS 31.111 5, 6.6 |
 | `ota` | RFM over SMS-PP DOWNLOAD with AES ciphering and CMAC, PoR in the SMS-DELIVER-REPORT; wrong checksum; replayed counter; the same with Triple DES ciphering and CBC MAC (feature `ota3des`); the expanded format with definite and indefinite length coding and a Bad format TLV (feature `expanded`); remote application management: GET STATUS of the ISD in the expanded and the compact format (feature `ram`); EF.IMSI read over a TAR bound to ADF.USIM (feature `ota_usim`); Script Chaining `11` over two card resets, the chain ended by the last script, `01` not kept across a reset (feature `chain_reset`) | TS 102 225; TS 102 226; TS 31.115 |
 | `suspend` | SUSPEND UICC, reset, RESUME with the token; the token is used up | TS 102 221 11.1.22 |
-| `gp` | SCP03 and SCP02: INITIALIZE UPDATE (card cryptogram), EXTERNAL AUTHENTICATE with C-MAC, a command with C-MAC, a wrong C-MAC | GP Card Specification v2.3 Amendment D, v2.3.1 annex E |
+| `gp` | SCP03 and SCP02: INITIALIZE UPDATE (card cryptogram), EXTERNAL AUTHENTICATE with C-MAC, a command with C-MAC, a wrong C-MAC; the ARA-M as a device's Access Control Enforcer sees it, read only (feature `aram`): SELECT on a logical channel, GET DATA [Config] right after SELECT only (a card of version 1.0 is noted), [Refresh tag], [All] and [Next] to the end, the coding of each rule, the refresh tag unchanged | GP Card Specification v2.3 Amendment D, v2.3.1 annex E; GP Secure Element Access Control v1.1 4 |
 | `admin` | CREATE FILE, UPDATE and READ BINARY, DELETE FILE with ADM; skipped when the MF does not allow it | TS 102 222 |
 
 The OTA counter is taken from the clock (seconds since 1970), so it is higher
@@ -116,7 +116,8 @@ are skipped or fail. The description of the test profile in `files/` is
 `lchan`, `ota`, `ota3des` (OTA with Triple DES keys), `expanded` (expanded remote
 format), `ota_usim` (`ota_tar` bound to ADF.USIM), `chain_reset` (Script Chaining
 `11`: the chained context survives a card reset), `ram` (remote application
-management), `suspend`, `gp`.
+management), `suspend`, `gp`, `aram` (an ARA-M with the AID `A00000015141434C00`
+and a logical channel for it).
 
 ## Through PC/SC with the softsim program
 

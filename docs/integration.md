@@ -36,6 +36,14 @@ MANAGE CHANNEL, GET RESPONSE and the card-wide commands with CLA `80` (TERMINAL
 PROFILE, FETCH, TERMINAL RESPONSE, ENVELOPE, SUSPEND UICC, TERMINAL CAPABILITY);
 its `select()` answer is the response to SELECT.
 Commands with secure messaging reach only modules with `secure_messaging` set.
+After INSTALL [for personalization] the ISD passes the STORE DATA commands of its
+secure channel session (or of remote application management) to the module's
+`process_data(aid, aid_len, cmd)`, without the secure messaging, until the last block;
+a module without that callback refuses INSTALL [for personalization] (`6985`).
+The library has one module of its own besides the registered ones: the Access Rule
+Application of GlobalPlatform Secure Element Access Control (ARA-M and ARA-Cs,
+[`ara.c`](../src/softsim/uicc/ara.c), see [configuration.md](configuration.md)
+`a015`); it needs no registration and counts apart from the 8.
 
 **File access of applications** ([`fileview.h`](../include/open-uicc/softsim/fileview.h),
 TS 102 241 §7). `ss_fv_open(app_aid, fs_aid, admin)` gives an application a view of the

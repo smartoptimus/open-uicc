@@ -358,13 +358,16 @@ inst = (bytes([len(elf)]) + elf + bytes([len(module)]) + module + bytes([len(app
 ota("RAM: INSTALL [for install and make selectable]", RAM,
     definite(capdu("80e60c00" + bytes([len(inst)]).hex() + inst.hex() + "00")), rsp_def(1, rapdu(b"\0")))
 app_status = tlv(0xE3, tlv(0x4F, app_aid) + hx("9f700107") + hx("c503000000") + tlv(0xC4, elf) + tlv(0xCC, isd_aid))
+# the ARA-M of the profile comes first
+ara_status = tlv(0xE3, tlv(0x4F, hx("a00000015141434c00")) + hx("9f700107") + hx("c503000000")
+                 + tlv(0xC4, hx("a00000015141434c")) + tlv(0xCC, isd_aid))
 ota("RAM: GET STATUS of the application", RAM,
-    definite(capdu("80f24002024f0000")), rsp_def(1, rapdu(app_status)))
+    definite(capdu("80f24002024f0000")), rsp_def(1, rapdu(ara_status + app_status)))
 ota("RAM: DELETE of the application", RAM,
     definite(capdu("80e40000" + bytes([len(app_aid) + 2]).hex() + "4f" + bytes([len(app_aid)]).hex() + app_aid.hex() + "00")),
     rsp_def(1, rapdu(b"\0")))
-ota("RAM: GET STATUS, no application left", RAM,
-    definite(capdu("80f24002024f0000")), rsp_def(1, rapdu(b"", "6a88")))
+ota("RAM: GET STATUS, no application left but the ARA-M", RAM,
+    definite(capdu("80f24002024f0000")), rsp_def(1, rapdu(ara_status)))
 
 # PUT KEY of OTA key sets (TS 102 226 8.2.1.5): key set 6 (Triple DES, DEK
 # 9A..A9) replaced, key set 9 made under the AES DEK of key set 8

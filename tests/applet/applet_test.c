@@ -37,6 +37,8 @@ extern uint32_t ss_log_mask;
 #define ELF_AID "a0000000ff0101"
 #define MOD_AID "a0000000ff010101"
 #define APP_AID "a0000000ff01010101"
+/* the ARA-M of the profile (built-in module, GP SEAC) */
+#define ARA_STATUS "e3284f09a00000015141434c009f700107c503000000c408a00000015141434ccc08" ISD_AID
 
 static struct ss_context *ctx;
 
@@ -582,7 +584,7 @@ int main(void)
 	expect("GET DATA after the session", "80ca00c100", "c103000003", 0x9000);
 
 	assert(host_open(&h, 0x80, 0x30, 0x33, false, 4) == 0x9000);
-	host_expect(&h, "GET STATUS applications (SL 33)", 0xf2, 0x40, 0x02, "4f00", NULL, 0x6a88);
+	host_expect(&h, "GET STATUS applications (SL 33)", 0xf2, 0x40, 0x02, "4f00", ARA_STATUS, 0x9000);
 	host_expect(&h, "GET STATUS next without first", 0xf2, 0x40, 0x03, "4f00", NULL, 0x6a88);
 	host_expect(&h, "GET STATUS bad P1", 0xf2, 0xc0, 0x02, "4f00", NULL, 0x6a86);
 
@@ -615,8 +617,8 @@ int main(void)
 		    "00",
 		    NULL, 0x6a80);
 	host_expect(&h, "GET STATUS applications", 0xf2, 0x40, 0x02, "4f00",
-		    "e3274f09" APP_AID "9f700103c5030000"
-		    "00c407" ELF_AID "cc08" ISD_AID,
+		    ARA_STATUS "e3274f09" APP_AID "9f700103c5030000"
+			       "00c407" ELF_AID "cc08" ISD_AID,
 		    0x9000);
 	/* INSTALLED is not selectable yet */
 	expect("SELECT installed application", "00a4040009" APP_AID "00", NULL, 0x6a82);
@@ -702,7 +704,7 @@ int main(void)
 	host_keys(&h2, 32, 0x40, 0x50, 0x60);
 	assert(host_open(&h2, 0x80, 0x31, 0x13, false, 1) == 0x9000);
 	host_expect(&h2, "GET STATUS applications (AES-256, SL 13)", 0xf2, 0x40, 0x02, "4f00",
-		    "e3274f09" APP_AID "9f70010f", 0x9000);
+		    ARA_STATUS "e3274f09" APP_AID "9f70010f", 0x9000);
 	host_keys(&h, 24, 0x80, 0x90, 0xa0);
 	/* replace the AES-192 key set by itself with a new KVN */
 	put_key_data(hex, &h2, 0x33, 24, 0x80, false);
@@ -712,8 +714,9 @@ int main(void)
 	{
 		unsigned int i;
 
-		/* 7 more applications fill the registry (8 records) */
-		for (i = 2; i <= 8; i++) {
+		/* 6 more applications fill the registry (8 records, one of
+		 * them the ARA-M) */
+		for (i = 2; i <= 7; i++) {
 			sprintf(hex,
 				"07" ELF_AID "08" MOD_AID "09a0000000ff010101%02x"
 				"0100"
@@ -722,25 +725,26 @@ int main(void)
 				i);
 			host_expect(&h2, "INSTALL", 0xe6, 0x0c, 0x00, hex, "00", 0x9000);
 		}
-		sprintf(hex, "07" ELF_AID "08" MOD_AID "09a0000000ff01010109"
+		sprintf(hex, "07" ELF_AID "08" MOD_AID "09a0000000ff01010108"
 			     "0100"
 			     "02c900"
 			     "00");
 		host_expect(&h2, "INSTALL, registry full", 0xe6, 0x0c, 0x00, hex, NULL, 0x6a84);
-		/* 8 entries of 41 bytes: 4 per response */
-		host_expect(&h2, "GET STATUS first", 0xf2, 0x40, 0x02, "4f00", "e3274f09" APP_AID, 0x6310);
+		/* the ARA-M (42 bytes) and 7 entries of 41 bytes: 4 per
+		 * response */
+		host_expect(&h2, "GET STATUS first", 0xf2, 0x40, 0x02, "4f00", ARA_STATUS "e3274f09" APP_AID, 0x6310);
 		host_expect(&h2, "GET STATUS next, other P1", 0xf2, 0x80, 0x03, "4f00", NULL, 0x6a88);
-		host_expect(&h2, "GET STATUS next (last)", 0xf2, 0x40, 0x03, "4f00", "e3274f09a0000000ff01010105",
+		host_expect(&h2, "GET STATUS next (last)", 0xf2, 0x40, 0x03, "4f00", "e3274f09a0000000ff01010104",
 			    0x9000);
 		host_expect(&h2, "GET STATUS past the end", 0xf2, 0x40, 0x03, "4f00", NULL, 0x6a88);
 		host_expect(&h2, "GET STATUS first again", 0xf2, 0x40, 0x02, "4f00", NULL, 0x6310);
 		host_expect(&h2, "GET STATUS with AID qualifier", 0xf2, 0x40, 0x02, "4f09a0000000ff01010107",
 			    "e3274f09a0000000ff01010107", 0x9000);
-		for (i = 2; i <= 8; i++) {
+		for (i = 2; i <= 7; i++) {
 			sprintf(hex, "4f09a0000000ff010101%02x", i);
 			host_expect(&h2, "DELETE", 0xe4, 0x00, 0x00, hex, "00", 0x9000);
 		}
-		uninstalls -= 7;
+		uninstalls -= 6;
 	}
 
 	printf("== load file handler\n");

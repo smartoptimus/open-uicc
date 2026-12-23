@@ -67,7 +67,7 @@ RAM compact: last LOAD block 1, GET RESPONSE: 9000, response as expected
 RAM: INSTALL [for install and make selectable]: 9000, response as expected
 RAM: GET STATUS of the application: 9000, response as expected
 RAM: DELETE of the application: 9000, response as expected
-RAM: GET STATUS, no application left: 9000, response as expected
+RAM: GET STATUS, no application left but the ARA-M: 9000, response as expected
 RAM: PUT KEY of OTA key set 6, KIc and KID: 9000, response as expected
 RAM with the new keys of key set 6: 9000, response as expected
 RAM: PUT KEY with a wrong KCV: 9000, response as expected

@@ -55,6 +55,18 @@ CC BY-SA 4.0.
   FILE for an AdminFileView.
 - MILENAGE with constants of the operator (c1..c5, r1..r5 of TS 35.206 §4.1, any
   rotation) from the optional EF `a014`.
+- Access Rule Application (GlobalPlatform Secure Element Access Control v1.1) as a
+  module built into the library: the ARA-M with the AID `A00000015141434C00` and
+  ARA-Cs; GET DATA [All], [Next], [Specific], [Refresh tag] and [Config] for the
+  device's Access Control Enforcer, STORE DATA with all command data objects
+  (store with the overwrite rules, delete, refresh tag, registration of ARA-Cs, get,
+  get-all, get-next, client AIDs, device configurations), chained commands and
+  Block-DO, '6984' when the rules change during a retrieval, '6A89' on conflicts
+  between ARAs, unknown data objects left out with '6382'. The rules are in the new
+  EF `a015`, written in one storage transaction. The ISD has INSTALL [for
+  personalization] and passes STORE DATA to the application's new `process_data()`
+  callback. The test profile installs the ARA-M; card test `gp/aram` (feature
+  `aram`).
 - The test algorithm of TS 34.108 §8.1.2 ("XOR-3G") as algorithm `02` of `a001`/`a012`:
   RES of a configurable length, CK, IK, AK, no SQN check, resynchronisation on AMF
   `FFFF`; the GSM context gives c2/c3 of it. A laboratory option bit in the key file
