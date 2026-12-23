@@ -10,7 +10,8 @@
  * ciphering and the Triple DES CBC MAC (feature ota3des). The expanded
  * format with definite and indefinite length coding (feature expanded),
  * and remote application management on the ISD: GET STATUS in the
- * expanded and the compact format (feature ram).
+ * expanded and the compact format (feature ram). With feature ota_usim the
+ * RFM TAR is bound to ADF.USIM.
  */
 
 #include <stdio.h>
@@ -459,4 +460,36 @@ void t_ota_ram(void)
 	REQUIRE(n > 0 && por[15] == 0x00);
 	d = por + 24;
 	CHECK(d[0] == 2 && d[1] == 0x90 && d[2] == 0x00 && d[3] == 0xE3 && d[5] == 0x4F);
+}
+
+/* The TAR of RFM is bound to ADF.USIM (TS 102 226 7.3): the ADF is selected
+ * at the start of the command session, so EF.IMSI is selected without a
+ * path, and READ BINARY gives the IMSI of the description */
+void t_ota_usim(void)
+{
+	uint8_t por[256];
+	char digits[17];
+	const uint8_t *imsi;
+	size_t n, i, d = 0;
+	uint16_t sw;
+
+	start();
+	n = ota_send("00A4000C026F07 00B0000009", fresh_cntr(), false, por, &sw);
+	REQUIRE(n > 0);
+	note("PoR status %02x", por[15]);
+	REQUIRE(por[15] == 0x00);
+	/* number of commands, SW, data */
+	CHECK(por[24] == 2 && por[25] == 0x90 && por[26] == 0x00);
+	REQUIRE(n >= 24 + 3 + 9);
+	imsi = por + 27;
+	for (i = 1; i <= imsi[0] && i < 9; i++) {
+		if (i > 1 && (imsi[i] & 0x0F) != 0x0F)
+			digits[d++] = (char)('0' + (imsi[i] & 0x0F));
+		if ((imsi[i] >> 4) != 0x0F)
+			digits[d++] = (char)('0' + (imsi[i] >> 4));
+	}
+	digits[d] = 0;
+	note("IMSI by RFM %s", digits);
+	if (conf.imsi[0])
+		CHECK(strcmp(digits, conf.imsi) == 0);
 }

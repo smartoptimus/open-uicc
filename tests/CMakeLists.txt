@@ -89,6 +89,24 @@ if(TARGET uicc-test)
 	endif()
 endif()
 
+# The example card of profile/examples: perso.apdu, private-network.apdu,
+# lock.apdu; the card tests with its description, then its known AKA answers
+if(TARGET uicc-test)
+	set(ex "rm -rf example.out && sh '${PROJECT_SOURCE_DIR}/profile/build.sh' '${PROJECT_BINARY_DIR}' example.out")
+	string(APPEND ex " '${PROJECT_SOURCE_DIR}/profile/perso.apdu'")
+	string(APPEND ex " '${PROJECT_SOURCE_DIR}/profile/examples/private-network.apdu'")
+	string(APPEND ex " '${PROJECT_SOURCE_DIR}/profile/lock.apdu' > example.log")
+	string(APPEND ex " && rm -rf example.run && cp -R example.out example.run")
+	string(APPEND ex " && '$<TARGET_FILE:uicc-test>' --card sim:example.run")
+	string(APPEND ex " --conf '${PROJECT_SOURCE_DIR}/profile/examples/private-network.conf'")
+	string(APPEND ex " --set 'lchans=${SS_CARD_LCHANS}' --set 'features=${SS_CARD_FEATURES}' --modify --destructive")
+	string(APPEND ex " && rm -rf example.run && cp -R example.out example.run")
+	string(APPEND ex " && '$<TARGET_FILE:uicc-test>' --card sim:example.run")
+	string(APPEND ex " --conf '${PROJECT_SOURCE_DIR}/profile/examples/private-network.conf'")
+	string(APPEND ex " '${PROJECT_SOURCE_DIR}/profile/examples/private-network-aka.apdu'")
+	add_test(NAME profile_example COMMAND sh -c "${ex}")
+endif()
+
 # The profile tree: FCPs, sizes, SFI tables, access rule references
 find_package(Python3 COMPONENTS Interpreter)
 

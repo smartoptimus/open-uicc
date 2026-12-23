@@ -135,9 +135,10 @@ anything else the compact one. Both execute the commands on a second context fro
 (`fs_chg_is_borrowed`). File changes recorded there surface later as a REFRESH
 proactive command ([`uicc_refresh.c`](../src/softsim/uicc/uicc_refresh.c) ←
 [`fs_chg.c`](../src/softsim/uicc/fs_chg.c)). The inner context starts with the MF
-selected (the ADF of the USIM for TARs `B00010`–`B0001F`) and ADM1 verified.
+selected, or the ADF the TAR is bound to in EF `a00e` (without the file, the ADF of the
+USIM for TARs `B00010`–`B0001F`), and ADM1 verified.
 
-For TAR `000000` (remote application management) the inner context selects the ISD
+For TAR `000000` or `B20100` (remote application management) the inner context selects the ISD
 and sets `remote_admin`; `ss_gp_isd_process()` then treats the commands as protected,
 as in a secure channel session with C-MAC, since the OTA layer checked the packet
 (a cryptographic checksum is required). PUT KEY takes the static DEK of the key set

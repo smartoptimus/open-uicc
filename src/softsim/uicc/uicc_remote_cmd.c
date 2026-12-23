@@ -608,22 +608,64 @@ static uint8_t check_cntr(const struct packet *p, uint64_t *cntr)
  * one R-APDU as long as the compact format allows */
 #define EXP_RSP_MAX (SCRIPT_RSP_MAX + 16)
 
-/* The commands of a TAR in the range B0 00 10..1F act on the UICC file
- * system with the ADF of the USIM (TS 31.116); TAR 00 00 00 is the Issuer
- * Security Domain, the receiving application of remote application
- * management (TS 101 220 annex D, TS 102 226 8) */
-static bool tar_is_usim(const uint8_t *tar)
+/* The file system of a TAR (TS 102 226 7.2, 7.3): the RFM bindings of
+ * file 3F00/A00E, records of TAR(3), AID length(1), AID(16), where no AID
+ * is the UICC shared file system and an AID the ADF of that application
+ * (TS 101 220 annex D gives the TARs 'B00000', 'B00120'..'B0012F' to the
+ * UICC shared file system and 'B00001', 'B00020'..'B0011F',
+ * 'B00140'..'B001FF' to ADFs, bound to an application by the card issuer).
+ * Without the file, the earlier fixed binding: 'B00010'..'B0001F' to the
+ * ADF of the USIM, other TARs to the UICC shared file system. */
+#define RFM_FILE_FID 0xA00E
+#define RFM_REC_LEN 20
+
+/* 1 with *aid_len (0: UICC shared file system), 0 for a TAR the file does
+ * not name (UICC shared file system), -1 without the file */
+static int rfm_binding(const uint8_t *tar, uint8_t *aid, size_t *aid_len)
+{
+	struct ss_list path;
+	struct ss_file *file;
+	struct ss_buf *buf;
+	size_t no, records;
+	int rc = -1;
+
+	*aid_len = 0;
+	ss_fs_init(&path);
+	if (ss_fs_select(&path, RFM_FILE_FID) == 0 && (file = ss_get_file_from_path(&path)) && file->fcp_file_descr &&
+	    file->fcp_file_descr->record_len == RFM_REC_LEN) {
+		rc = 0;
+		records = file->fcp_file_descr->number_of_records;
+		for (no = 1; no <= records && rc == 0; no++) {
+			buf = ss_fs_read_file_record(&path, no);
+			if (buf && buf->len == RFM_REC_LEN && memcmp(buf->data, tar, TAR_LEN) == 0 &&
+			    (buf->data[3] == 0 || (buf->data[3] >= 5 && buf->data[3] <= 16))) {
+				*aid_len = buf->data[3];
+				memcpy(aid, buf->data + 4, *aid_len);
+				rc = 1;
+			}
+			ss_buf_free(buf);
+		}
+	}
+	ss_path_reset(&path);
+	return rc;
+}
+
+static bool tar_is_usim_legacy(const uint8_t *tar)
 {
 	return tar[0] == 0xB0 && tar[1] == 0x00 && (tar[2] & 0xF0) == 0x10;
 }
 
+/* The Issuer Security Domain, receiving application of remote application
+ * management: TAR '000000' (compact format) and 'B20100' (expanded format
+ * or automatic detection), TS 101 220 annex D, TS 102 226 8 */
 static bool tar_is_ram(const uint8_t *tar)
 {
 #ifdef CONFIG_DISABLE_GP
 	(void)tar;
 	return false;
 #else
-	return tar[0] == 0x00 && tar[1] == 0x00 && tar[2] == 0x00;
+	return (tar[0] == 0x00 && tar[1] == 0x00 && tar[2] == 0x00) ||
+	       (tar[0] == 0xB2 && tar[1] == 0x01 && tar[2] == 0x00);
 #endif
 }
 
@@ -663,9 +705,30 @@ static struct ss_context *script_ctx_new(struct ss_context *main_ctx, const uint
 	 * selected at the beginning of a command session (TS 102 226 7.2,
 	 * 7.3) */
 	ss_fs_select(&ctx->lchan.fs_path, 0x3F00);
-	if (tar_is_usim(tar))
-		ss_fs_select(&ctx->lchan.fs_path, 0x7FF0);
 	ss_uicc_lchan_pin_set(&ctx->lchan, SS_PIN_ADM1);
+	if (!tar_is_ram(tar)) {
+		uint8_t aid[16], cmd[5 + 16], rsp[RAPDU_MAX];
+		size_t aid_len, n;
+		int bound = rfm_binding(tar, aid, &aid_len);
+
+		if (bound < 0 && tar_is_usim_legacy(tar)) {
+			ss_fs_select(&ctx->lchan.fs_path, 0x7FF0);
+		} else if (bound > 0 && aid_len) {
+			/* the ADF, as SELECT by AID selects it */
+			cmd[0] = 0x00;
+			cmd[1] = 0xA4;
+			cmd[2] = 0x04;
+			cmd[3] = 0x0C;
+			cmd[4] = (uint8_t)aid_len;
+			memcpy(cmd + 5, aid, aid_len);
+			n = tpdu(ctx, cmd, 5 + aid_len, rsp);
+			if (rsp[n - 2] != 0x90 || rsp[n - 1] != 0x00) {
+				SS_LOGP(SREMOTECMD, LERROR, "ADF of TAR %s not selectable\n", ss_hexdump(tar, TAR_LEN));
+				ss_free_ctx(ctx);
+				return NULL;
+			}
+		}
+	}
 #ifndef CONFIG_DISABLE_GP
 	if (tar_is_ram(tar)) {
 		static const uint8_t select_isd_hdr[] = { 0x00, 0xA4, 0x04, 0x00, sizeof(ss_gp_isd_aid) };

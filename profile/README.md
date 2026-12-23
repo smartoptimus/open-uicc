@@ -44,6 +44,15 @@ Without `--pcsc` the card is the library in the process. With `--pcsc` it is the
 personalized over pcscd: the path of a physical card in a reader (needs pcscd and
 vsmartcard-vpcd).
 
+[`examples/private-network.apdu`](examples/private-network.apdu) is such a script:
+a test card for a private network in the manner of common programmable test cards
+(IMSI in MCC 999, PIN1 `0000` off, PIN2 `0000`, PUK `12345678`, an 8-digit ADM1,
+three OTA key sets with MSL `06` for the RFM and RAM TARs, SCP02 from key set 1,
+SQN delta 2^33). [`private-network.conf`](examples/private-network.conf) describes
+the card for `uicc-test`, and
+[`private-network-aka.apdu`](examples/private-network-aka.apdu) checks its MILENAGE
+answers against a published example (ctest `profile_example`).
+
 The scripts are APDU scripts of `uicc-test` ([docs/card-tests.md](../docs/card-tests.md),
 "Scripts"): `> APDU` and `< expected response` lines. A step without its expected
 answer is reported, the following steps are still sent, and the run fails.

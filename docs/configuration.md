@@ -99,6 +99,20 @@ none) and its 3 data bytes (TS 102 226 §8.2.1.3.2.5). INSTALL writes it from th
 access (`EA`/`81`) and administrative access (`EA`/`82`) parameters or the access
 domain of the SIM toolkit parameters (`EF`/`CA`). EF.ARR record 6.
 
+#### `3f00/a00e`: RFM bindings (optional)
+
+Linear fixed, records of 20 bytes: TAR (3), length of an AID (1), AID (16, padded
+with `FF`). A remote command session for that TAR starts in the ADF of the AID (TS 102
+226 §7.3), or with length 0 in the MF (§7.2). TS 101 220 annex D gives the TARs
+`B00000` and `B00120`–`B0012F` to the UICC shared file system and `B00001`,
+`B00020`–`B0011F`, `B00140`–`B001FF` to ADFs; which ADF is the card issuer's choice. A
+TAR the file does not name works on the UICC shared file system. Without the file the
+card keeps the earlier fixed binding: `B00010`–`B0001F` to ADF.USIM (in the standard
+the range of the SIM file system), other TARs to the MF. The test profile has no
+`a00e`; [`profile/examples/private-network.apdu`](../profile/examples/private-network.apdu)
+binds the standard's TARs. The ISD takes `000000` and `B20100` (remote application
+management). EF.ARR record 6.
+
 #### `3f00/a00b`: Tuak keys and lengths
 
 Transparent, 68 bytes, a secret file (EF.ARR record 7). Used when `a001` names Tuak.
@@ -320,7 +334,7 @@ unreachable by SELECT. The access rules come from EF.ARR (`3f00/2f06`):
 | EF.ARR record | Files | Test profile | Production profile |
 |---|---|---|---|
 | 7 | Secret files: `a001` (K, OPc), `a003` (PIN, PUK, ADM values), `a004` (OTA keys), `a008` (SCP03 keys), `a00b` (Tuak keys) | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | READ: NEVER, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM |
-| 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a00d`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
+| 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a00d`, `a00e`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
 
 The card reads its own keys without an access check: AUTHENTICATE, VERIFY and the
 other PIN commands, OTA and SCP03 work with READ: NEVER. Remote commands (RFM) run

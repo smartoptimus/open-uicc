@@ -52,6 +52,11 @@ CC BY-SA 4.0.
   SIM toolkit parameters of INSTALL, kept in EF `a00d`; SELECT confined to the view's
   file system, READ/UPDATE BINARY and RECORD, SEARCH RECORD, INCREASE, STATUS,
   ACTIVATE/DEACTIVATE, and CREATE/DELETE/RESIZE FILE for an AdminFileView.
+- RFM bindings in the optional EF `a00e` (TAR to the UICC shared file system or an
+  ADF by AID); `B20100` is the ISD's TAR as well. An example personalization for a
+  private network test card with the TARs of TS 101 220 annex D
+  (`profile/examples/private-network.apdu`), its card description and known AKA
+  answers, run as ctest `profile_example`; card test `ota/ota_usim`.
 - Master image and cards: the master card is packed as an image before it is locked;
   each card is made from it with its own ICCID, IMSI, K, OPc and PINs, then locked and
   tested with its own card description (`utils/image.py`).
