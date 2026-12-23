@@ -23,8 +23,9 @@
 #   system ('B00010'..'B0001F'), as there is no SIM application;
 # - SCP02 runs on OTA key set 1 (KIc1/KID1/KIK1 as ENC, MAC, DEK, KVN '01'),
 #   as on the manual's card; the SCP02 key set of perso.apdu (KVN '20') stays;
-# - one K/OPc for USIM and ISIM (the manual's card keeps one per
-#   application); MILENAGE only (no COMP128, XOR-2G/3G).
+# - one K/OPc for USIM and ISIM, as in the manual's osmo-auc-gen example (3F00/A012
+#   and A013 would give the ISIM keys and an SQN of its own, as the manual's
+#   card keeps one per application); MILENAGE only (no COMP128, XOR-2G/3G).
 # ==========================================================================
 # Identities
 # ==========================================================================

@@ -70,7 +70,8 @@ state in them. Multi-byte numbers are big-endian.
 #### `3f00/a001`: authentication key and algorithm
 
 Transparent, 34 bytes (33 accepted: then MILENAGE). Read by `load_key()` in
-[`uicc_auth.c`](../src/softsim/uicc/uicc_auth.c) for each AUTHENTICATE (USIM and ISIM).
+[`uicc_auth.c`](../src/softsim/uicc/uicc_auth.c) for each AUTHENTICATE (USIM, and ISIM
+without `a012`).
 
 | Offset | Length | Field |
 |---|---|---|
@@ -80,6 +81,15 @@ Transparent, 34 bytes (33 accepted: then MILENAGE). Read by `load_key()` in
 | 33 | 1 | Algorithm: `00` MILENAGE (3GPP TS 35.206), `01` Tuak (TS 35.231, keys in `a00b`) |
 
 Default: K = `000102…0f`, OPc = `101112…1f`, flag `00`, MILENAGE.
+
+#### `3f00/a012`, `3f00/a013`: keys and SQN of the ISIM (optional)
+
+`a012` has the layout of `a001`: with it the ISIM authenticates with K and OPc of its
+own (a card that keeps one key per application); without it the ISIM uses `a001`.
+`a013`, transparent, 264 bytes, is then the SQN of the ISIM: SEQ_MS of IND 0 to 31 (8
+bytes each), then the delta (8 bytes), as `a100`–`a120` for the USIM; without it the
+ISIM shares those. With Tuak in `a012` the Tuak parameters and keys come from `a00b`
+too. EF.ARR record 7 for `a012`, 6 for `a013`. The test profile has neither.
 
 #### `3f00/a00c`: toolkit registry
 
@@ -373,14 +383,14 @@ ISIM → `7FF1`. See [`df_name.c`](../src/softsim/uicc/df_name.c).
 
 ### 1.4 Access to the secret files
 
-The 16-bit proprietary files (`a001`–`a011`, `a100`–`a120`) can be selected with
+The 16-bit proprietary files (`a001`–`a013`, `a100`–`a120`) can be selected with
 SELECT by FID, like other EFs. Only the 32-bit files (`5f100001`, `a1df1d01`) are
 unreachable by SELECT. The access rules come from EF.ARR (`3f00/2f06`):
 
 | EF.ARR record | Files | Test profile | Production profile |
 |---|---|---|---|
-| 7 | Secret files: `a001` (K, OPc), `a003` (PIN, PUK, ADM values), `a004` (OTA keys), `a008` (SCP03 keys), `a00b` (Tuak keys), `a00f` (OTA key sets) | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | READ: NEVER, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM |
-| 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a00d`, `a00e`, `a010`, `a011`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
+| 7 | Secret files: `a001` (K, OPc), `a003` (PIN, PUK, ADM values), `a004` (OTA keys), `a008` (SCP03 keys), `a00b` (Tuak keys), `a00f` (OTA key sets), `a012` (ISIM K, OPc) | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | READ: NEVER, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM |
+| 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a00d`, `a00e`, `a010`, `a011`, `a013`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
 
 The card reads its own keys without an access check: AUTHENTICATE, VERIFY and the
 other PIN commands, OTA and SCP03 work with READ: NEVER. Remote commands (RFM) run
@@ -516,7 +526,8 @@ Functions that the integrator can replace (details in
 
 ## 6. Checklist for a production profile
 
-1. `a001`: own K and OPc for each card (or `CONFIG_EXTERNAL_KEY_LOAD`); with Tuak,
+1. `a001`: own K and OPc for each card (or `CONFIG_EXTERNAL_KEY_LOAD`), `a012` if
+   the ISIM has keys of its own; with Tuak,
    own K and TOPc in `a00b`.
 2. `a003`: own ADM code for each card, own PUKs; PIN1 enabled if the product needs it.
 3. `a004`: own KIc/KID for each TAR (and remove the test keys of other algorithms

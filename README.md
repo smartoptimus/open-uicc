@@ -29,7 +29,8 @@ What the card does
 
 **USIM and ISIM, 3GPP TS 31.102 and TS 31.103 (Release 17)**
 - AUTHENTICATE with MILENAGE or Tuak (all lengths), resynchronisation, the GSM context
-  and the IMS AKA context; SQN handling of TS 33.102 Annex C.
+  and the IMS AKA context; SQN handling of TS 33.102 Annex C; the ISIM with keys and SQN
+  of its own or the USIM's.
 - DF.5GS and SUCI calculation by the USIM: GET IDENTITY with the null scheme and the
   ECIES profiles A (X25519) and B (P-256) of TS 33.501 Annex C.
 

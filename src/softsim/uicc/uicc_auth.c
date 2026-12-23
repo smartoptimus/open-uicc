@@ -11,8 +11,10 @@
  * Keys: 3F00/A001 (K, OPc or OP, a flag, then optionally the algorithm:
  * 00 MILENAGE, 01 Tuak with its parameters and keys in 3F00/A00B); SQN:
  * 3F00/A100 + IND for each
- * IND, 3F00/A120 the delta (layouts in docs/configuration.md). Secrets are
- * wiped after use.
+ * IND, 3F00/A120 the delta (layouts in docs/configuration.md). The ISIM
+ * has keys of its own when 3F00/A012 is there (the layout of A001), and
+ * its own SQN when 3F00/A013 is there too (SEQ_MS of each IND, then the
+ * delta). Secrets are wiped after use.
  */
 
 #include <errno.h>
@@ -35,6 +37,8 @@
 #include "utils.h"
 
 #define KEY_FILE_FID 0xA001
+#define ISIM_KEY_FILE_FID 0xA012
+#define ISIM_SEQ_FILE_FID 0xA013
 #define SEQ_FILE_FID_BASE 0xA100
 #define UST_FID 0x6F38
 #define SEQ_LEN 8
@@ -138,15 +142,39 @@ static int read_mf_file(uint16_t fid, uint8_t *out, size_t len)
  * TOP or TOPc (32), K (32, the first K length bytes used) */
 #define TUAK_FILE_LEN 68
 
-/* The algorithm byte of A001, 0 when the file has none */
-static uint8_t key_algorithm(void)
+/* Whether the MF has the internal file fid */
+static bool mf_file(uint16_t fid)
+{
+	struct ss_list path;
+	bool there;
+
+	ss_fs_init(&path);
+	there = ss_fs_select(&path, fid) == 0;
+	ss_path_reset(&path);
+	return there;
+}
+
+/* The key file of the application: A012 for the ISIM if there, else A001 */
+static uint16_t key_fid(enum app app)
+{
+	return app == APP_ISIM && mf_file(ISIM_KEY_FILE_FID) ? ISIM_KEY_FILE_FID : KEY_FILE_FID;
+}
+
+/* The SQN of the ISIM in A013, with its keys in A012 */
+static bool isim_seq(enum app app)
+{
+	return key_fid(app) == ISIM_KEY_FILE_FID && mf_file(ISIM_SEQ_FILE_FID);
+}
+
+/* The algorithm byte of the key file, MILENAGE when the file has none */
+static uint8_t key_algorithm(uint16_t fid)
 {
 	struct ss_list path;
 	struct ss_buf *b = NULL;
 	uint8_t alg = SS_AKA_MILENAGE;
 
 	ss_fs_init(&path);
-	if (ss_fs_select(&path, KEY_FILE_FID) == 0 && ss_storage_get_file_len(&path) > KEY_FILE_ALG_OFFSET)
+	if (ss_fs_select(&path, fid) == 0 && ss_storage_get_file_len(&path) > KEY_FILE_ALG_OFFSET)
 		b = ss_storage_read_file(&path, KEY_FILE_ALG_OFFSET, 1);
 	if (b && b->len == 1)
 		alg = b->data[0];
@@ -180,20 +208,21 @@ static int load_tuak_key(struct ss_milenage_key *key)
 	return rc;
 }
 
-static int load_key(struct ss_milenage_key *key)
+static int load_key(struct ss_milenage_key *key, enum app app)
 {
 	uint8_t raw[16 + 16 + 1];
-	uint8_t alg = key_algorithm();
+	uint16_t fid = key_fid(app);
+	uint8_t alg = key_algorithm(fid);
 	int rc;
 
 	memset(key, 0, sizeof(*key));
 	if (alg == SS_AKA_TUAK)
 		return load_tuak_key(key);
 	if (alg != SS_AKA_MILENAGE) {
-		SS_LOGP(SAUTH, LERROR, "unknown algorithm %02x in A001\n", alg);
+		SS_LOGP(SAUTH, LERROR, "unknown algorithm %02x in %04x\n", alg, fid);
 		return -EINVAL;
 	}
-	rc = read_mf_file(KEY_FILE_FID, raw, sizeof(raw));
+	rc = read_mf_file(fid, raw, sizeof(raw));
 	if (rc == 0) {
 		memcpy(key->k, raw, 16);
 		memcpy(key->opc, raw + 16, 16);
@@ -203,12 +232,28 @@ static int load_key(struct ss_milenage_key *key)
 	return rc;
 }
 
-static int load_seq(struct ss_milenage_seq *seq)
+/* SEQ_MS of each IND, then delta, of the ISIM (A013) */
+static int load_isim_seq(struct ss_milenage_seq *seq)
+{
+	size_t n = SS_ARRAY_SIZE(seq->seq), ind;
+	uint8_t raw[(SS_ARRAY_SIZE(seq->seq) + 1) * SEQ_LEN];
+
+	if (read_mf_file(ISIM_SEQ_FILE_FID, raw, sizeof(raw)) < 0)
+		return -EINVAL;
+	for (ind = 0; ind < n; ind++)
+		seq->seq[ind] = ss_uint64_load_from_be(raw + ind * SEQ_LEN);
+	seq->delta = ss_uint64_load_from_be(raw + n * SEQ_LEN);
+	return 0;
+}
+
+static int load_seq(struct ss_milenage_seq *seq, enum app app)
 {
 	uint8_t raw[SEQ_LEN];
 	size_t ind;
 
 	seq->dirty_ind = -1;
+	if (isim_seq(app))
+		return load_isim_seq(seq);
 	for (ind = 0; ind < SS_ARRAY_SIZE(seq->seq); ind++) {
 		if (read_mf_file(SEQ_FILE_FID_BASE + ind, raw, sizeof(raw)) < 0)
 			return -EINVAL;
@@ -222,7 +267,7 @@ static int load_seq(struct ss_milenage_seq *seq)
 }
 
 /* Store the SEQ_MS that the check changed */
-static int store_seq(const struct ss_milenage_seq *seq)
+static int store_seq(const struct ss_milenage_seq *seq, enum app app)
 {
 	struct ss_list path;
 	uint8_t raw[SEQ_LEN];
@@ -232,8 +277,12 @@ static int store_seq(const struct ss_milenage_seq *seq)
 		return -EINVAL;
 	ss_uint64_store_to_be(raw, seq->seq[seq->dirty_ind]);
 	ss_fs_init(&path);
-	if (ss_fs_select(&path, SEQ_FILE_FID_BASE + (uint32_t)seq->dirty_ind) == 0)
+	if (isim_seq(app)) {
+		if (ss_fs_select(&path, ISIM_SEQ_FILE_FID) == 0)
+			rc = ss_storage_write_file(&path, raw, (size_t)seq->dirty_ind * SEQ_LEN, sizeof(raw));
+	} else if (ss_fs_select(&path, SEQ_FILE_FID_BASE + (uint32_t)seq->dirty_ind) == 0) {
 		rc = ss_storage_write_file(&path, raw, 0, sizeof(raw));
+	}
 	ss_path_reset(&path);
 	if (rc < 0)
 		SS_LOGP(SAUTH, LERROR, "SEQ_MS of IND %d not stored\n", seq->dirty_ind);
@@ -266,14 +315,14 @@ static int auth_gsm(struct ss_apdu *apdu, const struct ss_milenage_key *key, con
 /* 3G context: RES, CK, IK (and Kc), or AUTS after a synchronisation
  * failure, or '9862' for a wrong MAC */
 static int auth_3g(struct ss_apdu *apdu, const struct ss_milenage_key *key, const uint8_t *rand, const uint8_t *autn,
-		   bool with_kc)
+		   bool with_kc, enum app app)
 {
 	struct ss_milenage_seq seq;
 	struct ss_milenage_result res;
 	uint8_t kc[8];
 	int rc;
 
-	if (load_seq(&seq) < 0)
+	if (load_seq(&seq, app) < 0)
 		return -EINVAL;
 	memset(&res, 0, sizeof(res));
 	rc = ss_milenage_usim_check(key, &seq, &res, rand, autn);
@@ -284,7 +333,7 @@ static int auth_3g(struct ss_apdu *apdu, const struct ss_milenage_key *key, cons
 			break;
 		}
 		/* the SQN must be stored before the keys leave the card */
-		if (store_seq(&seq) < 0) {
+		if (store_seq(&seq, app) < 0) {
 			rc = -EINVAL;
 			break;
 		}
@@ -368,14 +417,14 @@ int ss_uicc_auth_cmd_authenticate_even_fn(struct ss_apdu *apdu)
 		return -1;
 	}
 
-	if (load_key(&key) < 0) {
+	if (load_key(&key, app) < 0) {
 		ss_memzero(&key, sizeof(key));
 		return -EINVAL;
 	}
 	if (context == CTX_GSM)
 		rc = auth_gsm(apdu, &key, rand);
 	else
-		rc = auth_3g(apdu, &key, rand, autn, gsm_access);
+		rc = auth_3g(apdu, &key, rand, autn, gsm_access, app);
 	ss_memzero(&key, sizeof(key));
 	return rc;
 }

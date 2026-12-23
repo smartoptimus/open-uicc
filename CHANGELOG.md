@@ -53,6 +53,9 @@ CC BY-SA 4.0.
   file system, READ/UPDATE BINARY and RECORD, SEARCH RECORD, INCREASE, RETRIEVE DATA
   and SET DATA of BER-TLV EFs, STATUS, ACTIVATE/DEACTIVATE, and CREATE/DELETE/RESIZE
   FILE for an AdminFileView.
+- K and OPc of the ISIM apart from the USIM's in the optional EF `a012` (the layout of
+  `a001`), and its SQN in the optional EF `a013`; without them the ISIM shares the
+  USIM's.
 - SCP02 on OTA key sets: INITIALIZE UPDATE with the KVN of an `a00f` key set of three
   two-key Triple DES keys opens SCP02 with KIc, KID and KIK as ENC, MAC and DEK and a
   sequence counter of the key set (now 105-byte records), as on cards that share the
