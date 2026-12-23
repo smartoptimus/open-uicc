@@ -48,11 +48,7 @@ static void rot(uint8_t out[16], const uint8_t in[16], unsigned int bits)
 
 /* The constants of TS 35.206 4.1 */
 static const struct ss_milenage_consts std_consts = {
-	.c = { { 0 },
-	       { [15] = 0x01 },
-	       { [15] = 0x02 },
-	       { [15] = 0x04 },
-	       { [15] = 0x08 } },
+	.c = { { 0 }, { [15] = 0x01 }, { [15] = 0x02 }, { [15] = 0x04 }, { [15] = 0x08 } },
 	.r = { 64, 0, 32, 64, 96 },
 };
 

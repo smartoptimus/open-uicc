@@ -101,6 +101,13 @@ CC BY-SA 4.0.
   record and the A-key and SSD of the S.S0053 test vectors. Test `csim` against an
   independent model, CAVE vectors in `crypto`; card tests `csim/*` (feature `csim`,
   description keys `cave_a_key`, `cave_ssd`).
+- The AKA of 3GPP2 on the CSIM: the SHA-1 based functions f1–f5*, f11 of S.S0055 and
+  UMAC_Generation of S.S0078 (`ss_aka3gpp2.c`, also the algorithm `SS_AKA_3GPP2` of the
+  USIM check); AUTHENTICATE (3G ACCESS AKA with the root key, EAP AKA with the WLAN root
+  key) with the SQN check of TS 33.102 Annex C (new EF `a019`), CONFIRM_KEYS into
+  EF.3GCIK with UAK, UMAC GENERATION. EF `a018` grows to 128 bytes with the root keys,
+  UAK and the RES length. Card test `csim/csim_aka` (description keys `csim_aka_k`,
+  `csim_res_len`).
 - The test algorithm of TS 34.108 §8.1.2 ("XOR-3G") as algorithm `02` of `a001`/`a012`:
   RES of a configurable length, CK, IK, AK, no SQN check, resynchronisation on AMF
   `FFFF`; the GSM context gives c2/c3 of it. A laboratory option bit in the key file

@@ -42,6 +42,8 @@ int ss_milenage_f2345_c(const struct ss_milenage_consts *mc, const uint8_t opc[1
 #define SS_AKA_TUAK 1
 /* the test algorithm of 3GPP TS 34.108 8.1.2 ("XOR"), for test equipment */
 #define SS_AKA_XOR 2
+/* the SHA-1 based functions of 3GPP2 S.S0055 (ss_aka3gpp2.c): K only */
+#define SS_AKA_3GPP2 3
 
 /*! Subscriber key material (EF A001, for Tuak also A00B). A zeroed key is
  *  a MILENAGE key. */
@@ -54,7 +56,8 @@ struct ss_milenage_key {
 	uint8_t alg;
 	/* Tuak lengths; for AKA the MAC is 8 bytes, CK and IK 16 */
 	struct ss_tuak_params tuak;
-	/* the test algorithm: RES length in bytes (4 to 16) */
+	/* the test algorithm and the 3GPP2 functions: RES length in bytes (4
+	 * to 16; 1 to 16 for 3GPP2) */
 	uint8_t xor_res_len;
 	/* laboratory option: every SQN is accepted (no freshness check) */
 	int sqn_unchecked;

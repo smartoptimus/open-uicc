@@ -59,11 +59,12 @@ values change the behaviour of the card.
 | `3f00/7ff1/6f02`, `6f04`, `6f03` | EF.IMPI, EF.IMPU, EF.DOMAIN | IMS identities | TS 31.103 §4.2 |
 | `3f00/2f00` (template `73`) | EF.DIR | The EAP clients of an application: EAP types `80`, their DF_EAPs `81` (2 bytes each, in the same order), a label `82`. AUTHENTICATE takes EAP packets only with one of these DFs current. The test profile: the ISIM with EAP-SIM (18) in `5F30`, EAP-AKA (23) in `5F40`, EAP-AKA' (50) in `5F41`; records of 50 bytes | TS 102 310 §5.2 |
 | `3f00/7ff1/5f30`, `5f40`, `5f41` | DF_EAP | EF.EAPKEYS `4F01` (MSK `80`, EMSK `81` of the last authentication, written by the card), EF.EAPSTATUS `4F02`, EF.PUId `4F03` (permanent user name: `1`, `0` or `6` and the IMSI, TS 23.003 §14.2, §19.3.2), EF.Ps `4F04`, EF.CurID `4F20`, EF.ReID `4F21`, EF.Realm `4F22` (`wlan.mnc001.mcc001.3gppnetwork.org`; for EAP-AKA' `nai.epc.…`). The identity is user name, `@` and realm. The keys of the ISIM (`a001` or `a012`); EAP-SIM uses its GSM context (TS 33.102 §6.8.1.2) | TS 102 310 §7 |
-| `3f00/7ff2` | ADF.CSIM | The cdma2000 application (AID `A0000003431002FFFFFFFF8907090000`): its commands work with the current file in it and PIN1. The test profile has the mandatory EFs of C.S0065 §5.2 and EF.SPN, EF.ARR | 3GPP2 C.S0065-C |
+| `3f00/7ff2` | ADF.CSIM | The cdma2000 application (AID `A0000003431002FFFFFFFF8907090000`): its commands work with the current file in it and PIN1. A wrong MAC-A of the AKA answers `9862` as in the USIM (C.S0023 has `9804` of GSM 11.11 for the R-UIM). The test profile has the mandatory EFs of C.S0065 §5.2 and EF.SPN, EF.3GCIK, EF.ARR | 3GPP2 C.S0065-C |
 | `3f00/7ff2/6f22`, `6f23` | EF.IMSI_M, EF.IMSI_T | The IMSI of the CDMA side, coded as in C.S0005 §2.3.1 (IMSI_S2, IMSI_S1 lowest-order byte first). CAVE uses IMSI_S1 and IMSI_S2 of IMSI_M if it is programmed (byte 8 bit 8), else of IMSI_T. Test profile: 001010000000001 | C.S0065 §5.2.2, 5.2.3 |
 | `3f00/7ff2/6f42`, `6f31` | EF.USGIND, EF.RUIMID | Bit 1 of EF.USGIND: `0` the ESN of CAVE is the ESN_ME of each command, `1` the UIMID of EF.RUIMID (lowest-order byte first). Test profile: `0`; the UIMID is a pUIMID, `80` and the last 24 bits of the SHA-1 of the ICCID digits | C.S0065 §5.2.17, 5.2.33 |
 | `3f00/7ff2/6f38` | EF.ESN_MEID_ME | Written by STORE ESN_MEID_ME | C.S0065 §5.2.24 |
 | `3f00/7ff2/6f30`, `6f45` | EF.PRL, EF.MAXPRL | Preferred roaming list (SSPR_P_REV 1) with its CRC; the test profile: SID 1 on PCS channel 25 | C.S0016 §3.5.5 |
+| `3f00/7ff2/6f6b` | EF.3GCIK | CK and IK of the last 3G ACCESS AKA, written by CONFIRM_KEYS. The AKA needs service n16 of EF.CSIM_ST | C.S0065 §5.2.70 |
 
 The access rule of the proprietary files below is EF.ARR record 6 of the MF, and
 record 7 for the secret files (section 1.4). In the test profile, both records give
@@ -192,13 +193,37 @@ test profile: 3 records, all free. A secret file (EF.ARR record 7).
 
 #### `3f00/a018`: CDMA secrets of the CSIM (optional)
 
-Transparent, 64 bytes, a secret file (EF.ARR record 7): A-key (8 bytes), SSD_A (8),
-SSD_B (8), then 40 bytes reserved (`00`). Numbers with the most significant byte
-first. The CSIM ([`uicc_csim.c`](../src/softsim/uicc/uicc_csim.c)) runs CAVE (3GPP2
-S.S0053, [`ss_cave.c`](../src/softsim/milenage/ss_cave.c)) on them: SSD_A for RUN CAVE,
-SSD_B for GENERATE KEY/VPM, the A-key for UPDATE SSD; CONFIRM SSD writes the new SSD.
-Without the file the CAVE commands answer `6985`. The test profile has the A-key
-and SSD of the test vectors of S.S0053 §3.1 (`C442F56BE9E17158`).
+Transparent, 128 bytes, a secret file (EF.ARR record 7). Numbers with the most
+significant byte first:
+
+| Offset | Length | Field |
+|---|---|---|
+| 0 | 8 | A-key of CAVE |
+| 8 | 8 | SSD_A |
+| 16 | 8 | SSD_B |
+| 24 | 16 | Root key of the AKA of 3GPP2 (3G ACCESS AKA) |
+| 40 | 16 | WLAN root key (EAP AKA) |
+| 56 | 16 | UAK of the last confirmed AKA |
+| 72 | 1 | RES length of the AKA, 1 to 16 bytes |
+| 73 | 1 | Flags: `01` root key present, `02` WLAN root key present, `04` UAK present, `08` the card supports UAK |
+| 74 | 54 | Reserved (`00`) |
+
+The CSIM ([`uicc_csim.c`](../src/softsim/uicc/uicc_csim.c)) runs CAVE (3GPP2 S.S0053,
+[`ss_cave.c`](../src/softsim/milenage/ss_cave.c)) on the first three: SSD_A for RUN
+CAVE, SSD_B for GENERATE KEY/VPM, the A-key for UPDATE SSD; CONFIRM SSD writes the new
+SSD. AUTHENTICATE (3G ACCESS AKA, EAP AKA) runs the SHA-1 based functions of S.S0055
+([`ss_aka3gpp2.c`](../src/softsim/milenage/ss_aka3gpp2.c)) with the root keys;
+CONFIRM_KEYS writes UAK (f11) when the card supports it, which UMAC GENERATION uses.
+Without the file the commands answer `6985`. The test profile: the A-key and SSD of the
+test vectors of S.S0053 §3.1, the root key of those of S.S0055 §4.2, WLAN root key
+`0F0E…00`, RES of 8 bytes, UAK supported.
+
+#### `3f00/a019`: SQN of the CSIM's AKA (optional)
+
+Transparent, 528 bytes: for the root key, SEQ_MS of the 32 values of IND (8 bytes each)
+and the largest accepted jump delta (8 bytes), as for the USIM (`a100`–`a120`, TS 33.102
+Annex C); then the same 264 bytes for the WLAN root key. EF.ARR record 6. The test
+profile: all SEQ_MS zero, delta 2^28.
 
 #### `3f00/a00e`: RFM bindings (optional)
 

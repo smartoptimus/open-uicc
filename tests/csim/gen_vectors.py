@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: CC-BY-SA-4.0
 """Vectors of tests/csim: the CSIM of the test profile (3GPP2 C.S0065-C)
-with the CAVE commands, as a handset and a network see them.
+with the CAVE and the AKA commands, as a handset and a network see them.
 
-CAVE (3GPP2 S.S0053-0 section 2) is written here a second time from the
-specification's description and checked first with its test vectors (3.1);
-the inputs of the commands follow C.S0023 4.4, C.S0004 2.1.1.1.2.1 and
-C.S0005 2.3.12.1.
+CAVE (3GPP2 S.S0053-0 section 2), the SHA-1 based AKA functions (S.S0055-A
+2.2.2) and UMAC_Generation (S.S0078-B 2.1.2.3) are written here a second
+time from the specifications and checked first with their test vectors;
+the inputs of the commands follow C.S0023 4.4, 4.12, C.S0004 2.1.1.1.2.1
+and C.S0005 2.3.12.1, 2.3.12.5.2; the SQN check TS 33.102 Annex C.
 
     python3 tests/csim/gen_vectors.py > tests/csim/vectors.h
     clang-format -i tests/csim/vectors.h
@@ -125,6 +126,90 @@ for r, s, k, v in (("34A2B05F", 0x366F6, "A07B1CD102756914", "189394824A1A2F99")
     got, saved = auth_sig(bytes.fromhex(r), ESN, bytes.fromhex("792971"), SSD_A)
     key, vpm = key_vpm(saved, SSD_B, ESN)
     assert got == s and key.hex().upper() == k and vpm[:8].hex().upper() == v and len(vpm) == 65
+
+# ------------------------------------------------------------- AKA of 3GPP2
+SHA_IV = (0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0)
+POLY_A = int("9DE9C9C8EFD5781148231401901F2D493F4C6365", 16)
+POLY_B = int("75EFD15C4B8F8F514EF3BCC3794A765E7EEC45E0", 16)
+FMK = bytes.fromhex("41484147")
+
+
+def sha1_compress(state, block):
+    w = list(int.from_bytes(block[i:i + 4], "big") for i in range(0, 64, 4))
+    for t in range(16, 80):
+        x = w[t - 3] ^ w[t - 8] ^ w[t - 14] ^ w[t - 16]
+        w.append(((x << 1) | (x >> 31)) & 0xFFFFFFFF)
+    a, b, c, d, e = state
+    for t in range(80):
+        if t < 20:
+            f, k = (b & c) | (~b & d), 0x5A827999
+        elif t < 40:
+            f, k = b ^ c ^ d, 0x6ED9EBA1
+        elif t < 60:
+            f, k = (b & c) | (b & d) | (c & d), 0x8F1BBCDC
+        else:
+            f, k = b ^ c ^ d, 0xCA62C1D6
+        tmp = (((a << 5) | (a >> 27)) + (f & 0xFFFFFFFF) + e + k + w[t]) & 0xFFFFFFFF
+        a, b, c, d, e = tmp, a, ((b << 30) | (b >> 2)) & 0xFFFFFFFF, c, d
+    return b"".join(((x + y) & 0xFFFFFFFF).to_bytes(4, "big") for x, y in zip(state, (a, b, c, d, e)))
+
+
+def keyed_iv(k):
+    iv = b"".join(v.to_bytes(4, "big") for v in SHA_IV)
+    iv = xor(iv, k + bytes(4))
+    return [int.from_bytes(iv[i:i + 4], "big") for i in range(0, 20, 4)]
+
+
+def whiten(x):
+    """(A X + B) mod T^160 + T^5 + T^3 + T^2 + 1 over GF(2)"""
+    p, xv, a = 0, int.from_bytes(x, "big"), POLY_A
+    while xv:
+        if xv & 1:
+            p ^= a
+        a <<= 1
+        xv >>= 1
+    for i in range(p.bit_length() - 1, 159, -1):
+        if p >> i & 1:
+            p ^= ((1 << 160) | 0x2D) << (i - 160)
+    return (p ^ POLY_B).to_bytes(20, "big")
+
+
+def aka_fn(k, fi, places):
+    blk = bytearray([0x5C] * 64)
+    for off, val in places + [(12, FMK), (11, bytes([fi]))]:
+        for i, v in enumerate(val):
+            blk[off + i] ^= v
+    return whiten(sha1_compress(keyed_iv(k), bytes(blk)))
+
+
+def f1(k, r, sqn, amf, star=False):
+    return aka_fn(k, 0x43 if star else 0x42, [(16, r), (34, sqn), (42, amf)])[:8]
+
+
+def f_twice(k, fi, r):
+    return b"".join(aka_fn(k, fi, [(24, r)] + [(o, bytes([j])) for o in (3, 19, 35, 51)])[:8] for j in range(2))
+
+
+def f5(k, r, star=False):
+    return aka_fn(k, 0x48 if star else 0x47, [(16, r)])[:6]
+
+
+def umac(uak, mac):
+    return sha1_compress(keyed_iv(uak), mac + b"\x80" + bytes(63 - len(mac)))[:len(mac)]
+
+
+AK_K = bytes.fromhex("ad1b5a159be86b2ca66c7ae40bba9b9d")
+AK_R = bytes.fromhex("4b052b20e2a06c8ff700da512b4e111e")
+assert f1(AK_K, AK_R, bytes.fromhex("000000000001"), b"\x00\x01").hex() == "6abdc4da73c61b8d"
+assert f1(AK_K, AK_R, bytes.fromhex("000000000001"), b"\x00\x01", True).hex() == "b017359d5da881a0"
+assert f_twice(AK_K, 0x44, AK_R).hex() == "d82e282adc13c0f1686566339bf27eb6"
+assert f_twice(AK_K, 0x45, AK_R).hex() == "6efdd832f6ffd4dca84a5496fa6e2993"
+assert f_twice(AK_K, 0x46, AK_R).hex() == "c1436525fa607f1792fca89fb2a7bc4a"
+assert f5(AK_K, AK_R).hex() == "594cc7c17c06" and f5(AK_K, AK_R, True).hex() == "b2d637365cea"
+assert f_twice(AK_K, 0x50, AK_R).hex() == "5501c020869b8fef7a33bb12a0d02e63"
+assert umac(bytes.fromhex("5501c020869b8fef7a33bb12a0d02e63"),
+            bytes.fromhex("703bded1343d73e980e76a229bc374cd43bbc2e6")).hex() == \
+    "c10454af0b8f6b6b00b43254c28a5a363790ee16"
 
 # ------------------------------------------------------------- the profile
 AID = bytes.fromhex("A0000003431002FFFFFFFF8907090000")
@@ -264,6 +349,71 @@ step("RUN CAVE with the UIMID (the ESN_ME of the command ignored)",
      run_cave(0, bytes.fromhex("34A2B05F"), 0, 0, 0, ESN), b3(s).hex() + "9000")
 step("STORE ESN_MEID_ME: the usage indicator says UIMID", "80de000008" + "84" + esn_me(ESN)[:4].hex() + "00000001",
      "119000")
+
+# AKA of 3GPP2 with the root key and the WLAN root key (a018), the SQN of
+# TS 33.102 Annex C (a019: SEQ_MS per IND, delta 2^28)
+K3G = AK_K
+KWLAN = bytes.fromhex("0f0e0d0c0b0a09080706050403020100")
+RES_LEN = 8
+
+
+class Seq:
+    def __init__(self):
+        self.seq = [0] * 32
+
+    def fresh(self):
+        return ((max(self.seq) + 1) << 5).to_bytes(6, "big")
+
+    def accept(self, sqn):
+        v = int.from_bytes(sqn, "big")
+        self.seq[v & 31] = v >> 5
+
+    def ms(self, sqn):
+        return ((max(self.seq) << 5) | (int.from_bytes(sqn, "big") & 31)).to_bytes(6, "big")
+
+
+def autn(k, r, sqn, amf=b"\x80\x00", bad=False):
+    mac = f1(k, r, sqn, amf)
+    return xor(sqn, f5(k, r)) + amf + (xor(mac, b"\x01" + bytes(7)) if bad else mac)
+
+
+def aka_cmd(p2, r, a):
+    return bytes([0x00, 0x88, 0x00, p2, 33]) + r + b"\x10" + a + b"\x00"
+
+
+seq3g, seqwlan = Seq(), Seq()
+R1 = bytes(range(0x60, 0x70))
+sqn = seq3g.fresh()
+ok = b"\x00" + f_twice(K3G, 0x45, R1) + f_twice(K3G, 0x46, R1) + bytes([RES_LEN]) + f_twice(K3G, 0x44, R1)[:RES_LEN]
+step("UMAC GENERATION before any AKA: no UAK", "805e00000401020304" + "05", "009000")
+step("CONFIRM_KEYS without AKA", "805c0000", "9834")
+step("3G ACCESS AKA: CK, IK, RES of 8 bytes", aka_cmd(0x81, R1, autn(K3G, R1, sqn)), ok.hex() + "9000")
+seq3g.accept(sqn)
+step("3G ACCESS AKA, the same AUTN: AUTS",
+     aka_cmd(0x81, R1, autn(K3G, R1, sqn)),
+     "01" + (xor(seq3g.ms(sqn), f5(K3G, R1, True)) + f1(K3G, R1, seq3g.ms(sqn), b"\x00\x00", True)).hex() + "9000")
+step("3G ACCESS AKA, a wrong MAC-A", aka_cmd(0x81, R1, autn(K3G, R1, seq3g.fresh(), bad=True)), "9862")
+step("3G ACCESS AKA, AUTN of 15 bytes", "0088008120" + R1.hex() + "0f" + bytes(15).hex() + "00", "6a80")
+step("3G ACCESS AKA, Lc not that of the AUTN length", "0088008121" + R1.hex() + "0f" + bytes(16).hex() + "00", "6700")
+step("CONFIRM_KEYS: CK and IK into EF.3GCIK, UAK kept", "805c0000")
+step("SELECT EF.3GCIK", "00a4000c026f6b")
+step("READ BINARY EF.3GCIK", "00b0000020", (f_twice(K3G, 0x45, R1) + f_twice(K3G, 0x46, R1)).hex() + "9000")
+step("CONFIRM_KEYS again", "805c0000", "9834")
+uak = f_twice(K3G, 0x50, R1)
+mac_i = bytes.fromhex("a1b2c3d4")
+step("UMAC GENERATION with the UAK of the AKA", "805e000004" + mac_i.hex() + "05", "01" + umac(uak, mac_i).hex() + "9000")
+R2 = bytes(range(0x70, 0x80))
+sqn = seqwlan.fresh()
+okw = b"\x00" + f_twice(KWLAN, 0x45, R2) + f_twice(KWLAN, 0x46, R2) + bytes([RES_LEN]) + f_twice(KWLAN, 0x44, R2)[:RES_LEN]
+step("EAP AKA with the WLAN root key and its own SQN", aka_cmd(0x82, R2, autn(KWLAN, R2, sqn)), okw.hex() + "9000")
+seqwlan.accept(sqn)
+step("CONFIRM_KEYS after EAP AKA only", "805c0000", "9834")
+step("EAP AKA, an AUTN of the root key", aka_cmd(0x82, R1, autn(K3G, R1, seq3g.fresh())), "9862")
+step("UMAC GENERATION, Lc 3", "805e00000301020305", "6700")
+step("SELECT EF.CSIM_ST", "00a4000c026f32")
+step("UPDATE BINARY EF.CSIM_ST: no AKA", "00d600000260" + "02")
+step("3G ACCESS AKA without service 16", aka_cmd(0x81, R1, autn(K3G, R1, seq3g.fresh())), "6985")
+step("UPDATE BINARY EF.CSIM_ST: AKA again", "00d600000260" + "82")
 
 # a reset: the saved registers are gone; PIN1 enabled
 step("card reset", "reset", "")

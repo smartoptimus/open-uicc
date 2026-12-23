@@ -15,6 +15,9 @@
  *   back; parts of a CBC message chain like the whole;
  * - CAVE: the vectors of 3GPP2 S.S0053-0 3.1 (A-key entry with check digits,
  *   SSD, AUTH_SIGNATURE, CMEA key and VPM for three RAND_CHALLENGEs);
+ * - the SHA-1 based AKA functions of 3GPP2 S.S0055-A 4.2 (f1, f1*, f2, f3,
+ *   f4, f5, f5*, f11) and the UMAC of S.S0078-B 4.2, also through the USIM
+ *   check with the algorithm SS_AKA_3GPP2;
  * - SHA-1: NIST FIPS 180-4 examples "abc" and the 448-bit message, one
  *   million 'a'; HMAC-SHA-1: RFC 2202 test cases 1, 2 and 6;
  * - the FIPS 186-2 generator of EAP-SIM/AKA: RFC 4186 Appendix A (MK to
@@ -31,6 +34,7 @@
 #include "crypto/ss_aes.h"
 #include "crypto/ss_des.h"
 #include "crypto/ss_sha1.h"
+#include "milenage/ss_aka3gpp2.h"
 #include "milenage/ss_cave.h"
 #include "milenage/ss_milenage.h"
 
@@ -407,6 +411,62 @@ static void test_cave(void)
 	printf("S.S0053 CAVE vectors 1, 2, 3: ok\n");
 }
 
+static void test_aka3gpp2(void)
+{
+	struct ss_milenage_key key = { 0 };
+	struct ss_milenage_seq seq = { 0 };
+	struct ss_milenage_result r;
+	uint8_t k[16], rnd[16], sqn[6], amf[2], out[20], want[20], autn[16], ak[6];
+	unsigned int i;
+
+	h2b(k, "ad1b5a159be86b2ca66c7ae40bba9b9d");
+	h2b(rnd, "4b052b20e2a06c8ff700da512b4e111e");
+	h2b(sqn, "000000000001");
+	h2b(amf, "0001");
+	ss_aka3gpp2_f1(k, rnd, sqn, amf, out, out + 8);
+	h2b(want, "6abdc4da73c61b8db017359d5da881a0");
+	assert(!memcmp(out, want, 16));
+	ss_aka3gpp2_f2345(k, rnd, out, 16, NULL, NULL, NULL, NULL);
+	h2b(want, "d82e282adc13c0f1686566339bf27eb6");
+	assert(!memcmp(out, want, 16));
+	ss_aka3gpp2_f2345(k, rnd, NULL, 0, out, NULL, NULL, NULL);
+	h2b(want, "6efdd832f6ffd4dca84a5496fa6e2993");
+	assert(!memcmp(out, want, 16));
+	ss_aka3gpp2_f2345(k, rnd, NULL, 0, NULL, out, NULL, NULL);
+	h2b(want, "c1436525fa607f1792fca89fb2a7bc4a");
+	assert(!memcmp(out, want, 16));
+	ss_aka3gpp2_f2345(k, rnd, NULL, 0, NULL, NULL, out, out + 6);
+	h2b(want, "594cc7c17c06b2d637365cea");
+	assert(!memcmp(out, want, 12));
+	ss_aka3gpp2_f11(k, rnd, out);
+	h2b(want, "5501c020869b8fef7a33bb12a0d02e63");
+	assert(!memcmp(out, want, 16));
+	printf("S.S0055 f1, f1*, f2, f3, f4, f5, f5*, f11: ok\n");
+
+	h2b(want, "703bded1343d73e980e76a229bc374cd43bbc2e6");
+	ss_aka3gpp2_umac(out, want, 20, out);
+	h2b(want, "c10454af0b8f6b6b00b43254c28a5a363790ee16");
+	assert(!memcmp(out, want, 20));
+	printf("S.S0078 UMAC_Generation: ok\n");
+
+	/* the USIM check with these functions: AUTN of SQN 32 (SEQ 1) */
+	key.alg = SS_AKA_3GPP2;
+	key.xor_res_len = 12;
+	memcpy(key.k, k, 16);
+	seq.delta = 1ull << 28;
+	h2b(sqn, "000000000020");
+	ss_aka3gpp2_f2345(k, rnd, NULL, 0, NULL, NULL, ak, NULL);
+	for (i = 0; i < 6; i++)
+		autn[i] = sqn[i] ^ ak[i];
+	memcpy(autn + 6, amf, 2);
+	ss_aka3gpp2_f1(k, rnd, sqn, amf, autn + 8, NULL);
+	assert(ss_milenage_usim_check(&key, &seq, &r, rnd, autn) == SS_MILENAGE_OK);
+	h2b(want, "d82e282adc13c0f168656633");
+	assert(r.res_len == 12 && !memcmp(r.res, want, 12));
+	assert(ss_milenage_usim_check(&key, &seq, &r, rnd, autn) == SS_MILENAGE_SYNC_FAILURE);
+	printf("USIM check with the 3GPP2 functions (RES of 12 bytes, resynchronisation): ok\n");
+}
+
 int main(void)
 {
 	uint8_t a[4] = { 1, 2, 3, 4 }, b[4] = { 1, 2, 3, 4 };
@@ -419,6 +479,7 @@ int main(void)
 	test_usim_check();
 	test_sha1();
 	test_cave();
+	test_aka3gpp2();
 	assert(ss_ct_memcmp(a, b, 4) == 0);
 	b[3] = 5;
 	assert(ss_ct_memcmp(a, b, 4) == 1);

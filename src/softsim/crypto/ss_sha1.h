@@ -22,6 +22,11 @@ struct ss_sha1_ctx {
 	uint64_t total;
 };
 
+/* The compression function: h (initially the IV, ss_sha1_iv) updated with
+ * one block, without the message padding */
+void ss_sha1_compress(uint32_t h[5], const uint8_t block[SS_SHA1_BLOCK]);
+extern const uint32_t ss_sha1_iv[5];
+
 void ss_sha1_init(struct ss_sha1_ctx *ctx);
 void ss_sha1_update(struct ss_sha1_ctx *ctx, const uint8_t *data, size_t len);
 /* Also wipes the context */

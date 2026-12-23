@@ -12,7 +12,16 @@
  *   2.1.1.1.2.1 and C.S0005 2.3.12.1.4, the registers saved for
  *   GENERATE KEY/VPM on request;
  * - GENERATE KEY/VPM: the CMEA key and a part of the VPM;
- * - STORE ESN_MEID_ME: EF.ESN_MEID_ME and the usage indicator.
+ * - STORE ESN_MEID_ME: EF.ESN_MEID_ME and the usage indicator;
+ *
+ * and on the SHA-1 based AKA functions of S.S0055 (ss_aka3gpp2.c):
+ *
+ * - AUTHENTICATE (3G ACCESS AKA, EAP AKA): RES, CK, IK or AUTS with the SQN
+ *   check of TS 33.102 Annex C (C.S0005 2.3.12.5.2), with the root key or
+ *   the WLAN root key;
+ * - CONFIRM_KEYS: CK and IK of the last 3G ACCESS AKA into EF.3GCIK, its
+ *   UAK (f11) kept for
+ * - UMAC GENERATION: the UMAC of a MAC-I (S.S0078 2.1.2.3).
  *
  * The commands need the CSIM as the application of the channel, the
  * current file in it and PIN1 (C.S0023 2.6.2). The ESN of the algorithm is
@@ -29,7 +38,9 @@
 #include <open-uicc/softsim/mem.h>
 #include <open-uicc/softsim/storage.h>
 #include <open-uicc/softsim/utils.h>
+#include "milenage/ss_aka3gpp2.h"
 #include "milenage/ss_cave.h"
+#include "milenage/ss_milenage.h"
 #include "apdu.h"
 #include "command.h"
 #include "context.h"
@@ -51,13 +62,31 @@ static const uint8_t aid_csim[7] = { 0xA0, 0x00, 0x00, 0x03, 0x43, 0x10, 0x02 };
 #define EF_RUIMID 0x6F31
 #define EF_ESN_MEID_ME 0x6F38
 #define EF_USGIND 0x6F42
+#define EF_3GCIK 0x6F6B
+#define EF_CSIM_ST 0x6F32
+#define SERVICE_AKA 16
 
-/* 3F00/A018: A-key, SSD_A, SSD_B */
+/* 3F00/A018: A-key, SSD_A, SSD_B, the AKA root key, the WLAN root key,
+ * UAK, the RES length, flags */
 #define KEYS_FID 0xA018
 #define KEYS_A_KEY 0
 #define KEYS_SSD_A 8
 #define KEYS_SSD_B 16
-#define KEYS_LEN 24
+#define KEYS_K 24
+#define KEYS_K_WLAN 40
+#define KEYS_UAK 56
+#define KEYS_RES_LEN 72
+#define KEYS_FLAGS 73
+#define KEYS_LEN 74
+#define FLAG_K 0x01
+#define FLAG_K_WLAN 0x02
+#define FLAG_UAK 0x04
+#define FLAG_UAK_SUPPORTED 0x08
+
+/* 3F00/A019: SEQ_MS of the 32 IND and the delta (8 bytes each) for the AKA
+ * root key, then for the WLAN root key */
+#define SEQ_FID 0xA019
+#define SEQ_BLOCK ((32 + 1) * 8)
 
 /* Process_Control (C.S0023 4.4.1, 4.4.4) */
 #define PC_COMMIT 0x04
@@ -75,6 +104,9 @@ struct ss_csim {
 	/* RUN CAVE with "save registers" */
 	struct ss_cave_saved saved;
 	uint8_t saved_esn[4];
+	/* 3G ACCESS AKA until CONFIRM_KEYS */
+	bool pending;
+	uint8_t ck[16], ik[16], uak[16];
 };
 
 /* ------------------------------------------------------------------------
@@ -396,7 +428,172 @@ out:
 	return rc;
 }
 
-/* AUTHENTICATE: P1 '00', P2 '80' RUN CAVE */
+/* SEQ_MS of the key (wlan: the WLAN root key) */
+static int seq_load(const struct ss_lchan *lchan, bool wlan, struct ss_milenage_seq *seq)
+{
+	uint8_t raw[SEQ_BLOCK * 2];
+	unsigned int i, j;
+
+	if (ef_read(lchan, true, SEQ_FID, raw, sizeof(raw)) != (int)sizeof(raw))
+		return -1;
+	memset(seq, 0, sizeof(*seq));
+	for (i = 0; i <= 32; i++) {
+		uint64_t v = 0;
+
+		for (j = 0; j < 8; j++)
+			v = v << 8 | raw[(wlan ? SEQ_BLOCK : 0) + 8 * i + j];
+		if (i < 32)
+			seq->seq[i] = v;
+		else
+			seq->delta = v;
+	}
+	seq->dirty_ind = -1;
+	ss_memzero(raw, sizeof(raw));
+	return 0;
+}
+
+static int seq_store(const struct ss_lchan *lchan, bool wlan, const struct ss_milenage_seq *seq)
+{
+	uint8_t raw[8];
+	uint64_t v;
+	int j;
+
+	if (seq->dirty_ind < 0)
+		return 0;
+	v = seq->seq[seq->dirty_ind];
+	for (j = 7; j >= 0; j--) {
+		raw[j] = (uint8_t)v;
+		v >>= 8;
+	}
+	return ef_write(lchan, true, SEQ_FID, (wlan ? SEQ_BLOCK : 0) + 8 * (size_t)seq->dirty_ind, raw, 8);
+}
+
+/* Whether a service is available in EF.CSIM_ST */
+static bool service(const struct ss_lchan *lchan, unsigned int n)
+{
+	uint8_t st[16];
+	int len = ef_read(lchan, false, EF_CSIM_ST, st, sizeof(st));
+
+	return len > 0 && (n - 1) / 8 < (unsigned int)len && ((st[(n - 1) / 8] >> ((n - 1) % 8)) & 1);
+}
+
+/* AUTHENTICATE, 3G ACCESS AKA and EAP AKA (C.S0023 4.4.4): the
+ * synchronisation failure tag, then CK, IK, the RES length and RES, or
+ * AUTS */
+static int aka(struct ss_apdu *apdu, struct ss_csim *c, bool wlan)
+{
+	struct ss_milenage_key key = { 0 };
+	struct ss_milenage_seq seq;
+	struct ss_milenage_result r;
+	uint8_t keys[KEYS_LEN];
+	int rc = 0, v;
+
+	/* RANDA, the length of AUTN, AUTN of 16 bytes */
+	if (apdu->lc < 17 || apdu->lc != 17 + apdu->cmd[16])
+		return SS_SW_ERR_LENGTH;
+	if (apdu->cmd[16] != 16)
+		return SS_SW_ERR_DATA;
+	if (!service(apdu->lchan, SERVICE_AKA))
+		return SS_SW_ERR_CONDITIONS;
+	if (keys_read(apdu->lchan, keys) < 0 || !(keys[KEYS_FLAGS] & (wlan ? FLAG_K_WLAN : FLAG_K)) ||
+	    seq_load(apdu->lchan, wlan, &seq) < 0) {
+		rc = SS_SW_ERR_CONDITIONS;
+		goto out;
+	}
+	key.alg = SS_AKA_3GPP2;
+	memcpy(key.k, keys + (wlan ? KEYS_K_WLAN : KEYS_K), 16);
+	key.xor_res_len = keys[KEYS_RES_LEN];
+	v = ss_milenage_usim_check(&key, &seq, &r, apdu->cmd, apdu->cmd + 17);
+	if (v == SS_MILENAGE_SYNC_FAILURE) {
+		apdu->rsp[0] = 0x01;
+		memcpy(apdu->rsp + 1, r.auts, 14);
+		apdu->rsp_len = 15;
+		goto out;
+	}
+	if (v == SS_MILENAGE_MAC_FAILURE) {
+		rc = SS_SW_ERR_AUTH_FAILED;
+		goto out;
+	}
+	if (v != SS_MILENAGE_OK || seq_store(apdu->lchan, wlan, &seq) < 0) {
+		rc = SS_SW_ERR_CONDITIONS;
+		goto out;
+	}
+	apdu->rsp[0] = 0x00;
+	memcpy(apdu->rsp + 1, r.ck, 16);
+	memcpy(apdu->rsp + 17, r.ik, 16);
+	apdu->rsp[33] = r.res_len;
+	memcpy(apdu->rsp + 34, r.res, r.res_len);
+	apdu->rsp_len = 34 + (size_t)r.res_len;
+	/* the keys of the root key wait for CONFIRM_KEYS */
+	if (!wlan) {
+		memcpy(c->ck, r.ck, 16);
+		memcpy(c->ik, r.ik, 16);
+		if (keys[KEYS_FLAGS] & FLAG_UAK_SUPPORTED)
+			ss_aka3gpp2_f11(key.k, apdu->cmd, c->uak);
+		c->pending = true;
+	}
+out:
+	ss_memzero(&key, sizeof(key));
+	ss_memzero(&r, sizeof(r));
+	ss_memzero(keys, sizeof(keys));
+	return rc;
+}
+
+/* CONFIRM_KEYS (C.S0023 4.12.2): CK and IK into EF.3GCIK, UAK kept */
+static int cmd_confirm_keys(struct ss_apdu *apdu)
+{
+	struct ss_csim *c = start(apdu);
+	uint8_t cik[32], keys[KEYS_LEN] = { 0 }, flags;
+	int rc = 0;
+
+	if (!c || !check(apdu, 0x00, 0x00, 0))
+		return 0;
+	if (!c->pending)
+		return SS_SW_ERR_OUT_OF_SEQUENCE;
+	memcpy(cik, c->ck, 16);
+	memcpy(cik + 16, c->ik, 16);
+	if (ef_write(apdu->lchan, false, EF_3GCIK, 0, cik, sizeof(cik)) < 0) {
+		rc = SS_SW_ERR_MEMORY;
+		goto out;
+	}
+	if (keys_read(apdu->lchan, keys) == 0 && (keys[KEYS_FLAGS] & FLAG_UAK_SUPPORTED)) {
+		flags = keys[KEYS_FLAGS] | FLAG_UAK;
+		if (ef_write(apdu->lchan, true, KEYS_FID, KEYS_UAK, c->uak, 16) < 0 ||
+		    ef_write(apdu->lchan, true, KEYS_FID, KEYS_FLAGS, &flags, 1) < 0)
+			rc = SS_SW_ERR_MEMORY;
+	}
+out:
+	ss_memzero(keys, sizeof(keys));
+	c->pending = false;
+	ss_memzero(c->ck, sizeof(c->ck));
+	ss_memzero(c->ik, sizeof(c->ik));
+	ss_memzero(c->uak, sizeof(c->uak));
+	ss_memzero(cik, sizeof(cik));
+	return rc;
+}
+
+/* UMAC GENERATION (C.S0023 4.12.1): the success tag and the UMAC of MAC-I */
+static int cmd_umac(struct ss_apdu *apdu)
+{
+	struct ss_csim *c = start(apdu);
+	uint8_t keys[KEYS_LEN];
+
+	if (!c || !check(apdu, 0x00, 0x00, 4))
+		return 0;
+	apdu->rsp[0] = 0x00;
+	apdu->rsp_len = 1;
+	if (keys_read(apdu->lchan, keys) == 0 && (keys[KEYS_FLAGS] & FLAG_UAK_SUPPORTED) &&
+	    (keys[KEYS_FLAGS] & FLAG_UAK)) {
+		ss_aka3gpp2_umac(keys + KEYS_UAK, apdu->cmd, 4, apdu->rsp + 1);
+		apdu->rsp[0] = 0x01;
+		apdu->rsp_len = 5;
+	}
+	ss_memzero(keys, sizeof(keys));
+	return 0;
+}
+
+/* AUTHENTICATE: P1 '00', P2 '80' RUN CAVE, '81' 3G ACCESS AKA, '82' EAP
+ * AKA */
 static int cmd_authenticate(struct ss_apdu *apdu)
 {
 	struct ss_csim *c = start(apdu);
@@ -408,6 +605,10 @@ static int cmd_authenticate(struct ss_apdu *apdu)
 	switch (apdu->hdr.p2) {
 	case 0x80:
 		return run_cave(apdu, c);
+	case 0x81:
+		return aka(apdu, c, false);
+	case 0x82:
+		return aka(apdu, c, true);
 	default:
 		return SS_SW_ERR_P1P2;
 	}
@@ -495,6 +696,10 @@ static const struct ss_command commands[] = {
 	  .case_ = SS_COMMAND_CASE_4 },
 	{ .name = "STORE ESN_MEID_ME", .cla = 0x80, .cla_mask = 0xF0, .ins = 0xDE, .handler = cmd_store_esn,
 	  .case_ = SS_COMMAND_CASE_4 },
+	{ .name = "UMAC GENERATION", .cla = 0x80, .cla_mask = 0xF0, .ins = 0x5E, .handler = cmd_umac,
+	  .case_ = SS_COMMAND_CASE_4 },
+	{ .name = "CONFIRM_KEYS", .cla = 0x80, .cla_mask = 0xF0, .ins = 0x5C, .handler = cmd_confirm_keys,
+	  .case_ = SS_COMMAND_CASE_1 },
 };
 /* clang-format on */
 

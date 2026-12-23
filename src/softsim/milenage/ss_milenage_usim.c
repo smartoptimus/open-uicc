@@ -19,6 +19,7 @@
 
 #include <string.h>
 #include "crypto/ss_aes.h"
+#include "ss_aka3gpp2.h"
 #include "ss_milenage.h"
 
 #define IND_MASK ((1u << SS_MILENAGE_IND_LEN) - 1)
@@ -29,6 +30,8 @@ int ss_aka_key_valid(const struct ss_milenage_key *key)
 		return 1;
 	if (key->alg == SS_AKA_XOR)
 		return key->xor_res_len >= 4 && key->xor_res_len <= 16;
+	if (key->alg == SS_AKA_3GPP2)
+		return key->xor_res_len >= 1 && key->xor_res_len <= 16;
 	return key->alg == SS_AKA_TUAK && ss_tuak_params_valid(&key->tuak) && key->tuak.mac_len == 8 &&
 	       key->tuak.res_len <= 16 && key->tuak.ck_len == 16 && key->tuak.ik_len == 16;
 }
@@ -38,8 +41,8 @@ static int derive_opc(const struct ss_milenage_key *key, uint8_t opc[32])
 {
 	if (!ss_aka_key_valid(key))
 		return -1;
-	/* the test algorithm has no OPc */
-	if (key->alg == SS_AKA_XOR) {
+	/* the test algorithm and the 3GPP2 functions have no OPc */
+	if (key->alg == SS_AKA_XOR || key->alg == SS_AKA_3GPP2) {
 		memset(opc, 0, 32);
 		return 0;
 	}
@@ -107,6 +110,10 @@ static int f1(const struct ss_milenage_key *key, const uint8_t *opc, const uint8
 			xor_f1(key->k, rand, sqn, amf, mac_s);
 		return 0;
 	}
+	if (key->alg == SS_AKA_3GPP2) {
+		ss_aka3gpp2_f1(key->k, rand, sqn, amf, mac_a, mac_s);
+		return 0;
+	}
 	if (key->alg == SS_AKA_TUAK)
 		return ss_tuak_f1(opc, key->k, &key->tuak, rand, sqn, amf, mac_a, mac_s);
 	return ss_milenage_f1_c(key->has_consts ? &key->consts : NULL, opc, key->k, rand, sqn, amf, mac_a, mac_s);
@@ -117,7 +124,13 @@ static int f2345(const struct ss_milenage_key *key, const uint8_t *opc, const ui
 		 uint8_t *res_len, uint8_t ck[16], uint8_t ik[16], uint8_t ak[6], uint8_t ak_s[6])
 {
 	if (res_len)
-		*res_len = key->alg == SS_AKA_TUAK ? key->tuak.res_len : key->alg == SS_AKA_XOR ? key->xor_res_len : 8;
+		*res_len = key->alg == SS_AKA_TUAK			      ? key->tuak.res_len :
+			   key->alg == SS_AKA_XOR || key->alg == SS_AKA_3GPP2 ? key->xor_res_len :
+										8;
+	if (key->alg == SS_AKA_3GPP2) {
+		ss_aka3gpp2_f2345(key->k, rand, res, res ? key->xor_res_len : 0, ck, ik, ak, ak_s);
+		return 0;
+	}
 	if (key->alg == SS_AKA_XOR) {
 		xor_f2345(key, rand, res, ck, ik, ak, ak_s);
 		return 0;

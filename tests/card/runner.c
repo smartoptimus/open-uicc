@@ -316,6 +316,10 @@ static bool conf_line(char *line, const char *where)
 		conf.have_create_arr = hex2bin(conf.create_arr, 3, v) == 3;
 	} else if (!strcmp(k, "cave_a_key")) {
 		conf.have_cave_a_key = hex2bin(conf.cave_a_key, 8, v) == 8;
+	} else if (!strcmp(k, "csim_aka_k")) {
+		conf.have_csim_aka_k = hex2bin(conf.csim_aka_k, 16, v) == 16;
+	} else if (!strcmp(k, "csim_res_len")) {
+		conf.csim_res_len = (uint8_t)atoi(v);
 	} else if (!strcmp(k, "cave_ssd")) {
 		conf.have_cave_ssd = hex2bin(conf.cave_ssd, 16, v) == 16;
 	} else if (!strcmp(k, "ta1")) {

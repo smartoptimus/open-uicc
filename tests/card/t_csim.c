@@ -13,12 +13,17 @@
  *   order ('9834') and with a wrong AUTHBS ('6982'): the SSD stays;
  * - csim_ssd_update (destructive): an SSD update with the A-key of the
  *   description; the card keeps the new SSD, which the description no longer
- *   names.
+ *   names;
+ * - csim_aka: 3G ACCESS AKA with the root key of the description (S.S0055):
+ *   SQN_MS from AUTS, RES, CK and IK of a fresh challenge, CONFIRM_KEYS and
+ *   EF.3GCIK, UMAC GENERATION when the card has UAK; skipped without
+ *   csim_aka_k.
  */
 
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include "milenage/ss_aka3gpp2.h"
 #include "milenage/ss_cave.h"
 #include "test.h"
 
@@ -198,4 +203,74 @@ void t_csim_ssd_update(void)
 	memcpy(conf.cave_ssd + 8, ssd_b, 8);
 	conf.have_cave_ssd = true;
 	t_csim_cave();
+}
+
+/* 3G ACCESS AKA with RANDA and SQN (AMF '8000') */
+static uint16_t aka3g(const uint8_t r[16], const uint8_t sqn[6], bool bad_mac)
+{
+	static const uint8_t amf[2] = { 0x80, 0x00 };
+	uint8_t cmd[5 + 33 + 1] = { 0x00, 0x88, 0x00, 0x81, 33 }, ak[6];
+	int i;
+
+	memcpy(cmd + 5, r, 16);
+	cmd[21] = 16;
+	ss_aka3gpp2_f2345(conf.csim_aka_k, r, NULL, 0, NULL, NULL, ak, NULL);
+	for (i = 0; i < 6; i++)
+		cmd[22 + i] = sqn[i] ^ ak[i];
+	memcpy(cmd + 28, amf, 2);
+	ss_aka3gpp2_f1(conf.csim_aka_k, r, sqn, amf, cmd + 30, NULL);
+	if (bad_mac)
+		cmd[30] ^= 1;
+	return tx_bin(cmd, sizeof(cmd));
+}
+
+void t_csim_aka(void)
+{
+	static const uint8_t amf0[2];
+	uint8_t r[16], sqn[6], ak_s[6], mac_s[8], res[16], ck[16], ik[16], uak[16], umac[4], mac_i[4] = { 1, 2, 3, 4 };
+	unsigned int seed = (unsigned int)time(NULL);
+	size_t res_len = conf.csim_res_len ? conf.csim_res_len : 8;
+	uint64_t sqn_ms = 0;
+	int i;
+
+	if (!conf.have_csim_aka_k)
+		skip("no csim_aka_k in the description");
+	select_csim();
+	for (i = 0; i < 16; i++)
+		r[i] = (uint8_t)rand_r(&seed);
+	/* SQN 0 is never fresh */
+	memset(sqn, 0, sizeof(sqn));
+	REQUIRE(aka3g(r, sqn, false) == 0x9000);
+	REQUIRE(rsp_len == 15 && rsp[0] == 0x01);
+	ss_aka3gpp2_f2345(conf.csim_aka_k, r, NULL, 0, NULL, NULL, NULL, ak_s);
+	for (i = 0; i < 6; i++)
+		sqn[i] = rsp[1 + i] ^ ak_s[i];
+	ss_aka3gpp2_f1(conf.csim_aka_k, r, sqn, amf0, NULL, mac_s);
+	CHECK(memcmp(mac_s, rsp + 7, 8) == 0);
+	for (i = 0; i < 6; i++)
+		sqn_ms = sqn_ms << 8 | sqn[i];
+	note("SQN_MS %012llx", (unsigned long long)sqn_ms);
+	sqn_ms = ((sqn_ms >> 5) + 1) << 5;
+	for (i = 5; i >= 0; i--) {
+		sqn[i] = (uint8_t)sqn_ms;
+		sqn_ms >>= 8;
+	}
+	CHECK_SW(aka3g(r, sqn, true), 0x9862);
+	REQUIRE(aka3g(r, sqn, false) == 0x9000);
+	ss_aka3gpp2_f2345(conf.csim_aka_k, r, res, res_len, ck, ik, NULL, NULL);
+	CHECK(rsp_len == 34 + res_len && rsp[0] == 0x00 && !memcmp(rsp + 1, ck, 16) && !memcmp(rsp + 17, ik, 16) &&
+	      rsp[33] == res_len && !memcmp(rsp + 34, res, res_len));
+	CHECK_SW(tx("805C 0000"), 0x9000);
+	CHECK_SW(tx("00A4 000C 02 6F6B"), 0x9000);
+	CHECK_SW(tx("00B0 0000 20"), 0x9000);
+	CHECK(rsp_len == 32 && !memcmp(rsp, ck, 16) && !memcmp(rsp + 16, ik, 16));
+	CHECK_SW(tx("805E 0000 04 01020304 05"), 0x9000);
+	if (rsp_len == 5 && rsp[0] == 0x01) {
+		ss_aka3gpp2_f11(conf.csim_aka_k, r, uak);
+		ss_aka3gpp2_umac(uak, mac_i, 4, umac);
+		CHECK(!memcmp(rsp + 1, umac, 4));
+	} else {
+		CHECK(rsp_len == 1 && rsp[0] == 0x00);
+		note("no UAK");
+	}
 }

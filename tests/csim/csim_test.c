@@ -6,7 +6,10 @@
  * IMSI_S1 and dialled digits, the unique challenge with RANDU and IMSI_S2,
  * GENERATE KEY/VPM from the saved registers, the SSD update (BASE STATION
  * CHALLENGE, UPDATE SSD, CONFIRM SSD) with its order and a wrong AUTHBS,
- * STORE ESN_MEID_ME, the UIMID of EF.RUIMID for EF.USGIND bit 1, PIN1,
+ * STORE ESN_MEID_ME, the UIMID of EF.RUIMID for EF.USGIND bit 1; the AKA
+ * of S.S0055: 3G ACCESS AKA (RES, CK, IK; AUTS; a wrong MAC-A '9862'),
+ * CONFIRM_KEYS into EF.3GCIK, UMAC GENERATION with the UAK of f11, EAP AKA
+ * with the WLAN root key and its own SQN, service 16 of EF.CSIM_ST; PIN1,
  * the state after a reset, the commands outside the CSIM.
  *
  * The commands and the answers come from gen_vectors.py; the card's random

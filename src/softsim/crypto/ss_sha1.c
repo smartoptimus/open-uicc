@@ -9,7 +9,7 @@
 #include "ss_sha1.h"
 
 /* Initial hash value (FIPS 180-4 5.3.1), also t of FIPS 186-2 */
-static const uint32_t iv[5] = { 0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0 };
+const uint32_t ss_sha1_iv[5] = { 0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0 };
 
 static uint32_t rol(uint32_t x, unsigned int n)
 {
@@ -17,7 +17,7 @@ static uint32_t rol(uint32_t x, unsigned int n)
 }
 
 /* The compression function (FIPS 180-4 6.1.2) */
-static void compress(uint32_t h[5], const uint8_t block[SS_SHA1_BLOCK])
+void ss_sha1_compress(uint32_t h[5], const uint8_t block[SS_SHA1_BLOCK])
 {
 	uint32_t w[80], a, b, c, d, e, f, k, t;
 	unsigned int i;
@@ -64,7 +64,7 @@ static void compress(uint32_t h[5], const uint8_t block[SS_SHA1_BLOCK])
 
 void ss_sha1_init(struct ss_sha1_ctx *ctx)
 {
-	memcpy(ctx->h, iv, sizeof(iv));
+	memcpy(ctx->h, ss_sha1_iv, sizeof(ss_sha1_iv));
 	ctx->buf_len = 0;
 	ctx->total = 0;
 }
@@ -83,7 +83,7 @@ void ss_sha1_update(struct ss_sha1_ctx *ctx, const uint8_t *data, size_t len)
 		data += n;
 		len -= n;
 		if (ctx->buf_len == SS_SHA1_BLOCK) {
-			compress(ctx->h, ctx->buf);
+			ss_sha1_compress(ctx->h, ctx->buf);
 			ctx->buf_len = 0;
 		}
 	}
@@ -110,13 +110,13 @@ void ss_sha1_final(struct ss_sha1_ctx *ctx, uint8_t out[SS_SHA1_LEN])
 	ctx->buf[ctx->buf_len++] = 0x80;
 	if (ctx->buf_len > SS_SHA1_BLOCK - 8) {
 		memset(ctx->buf + ctx->buf_len, 0, SS_SHA1_BLOCK - ctx->buf_len);
-		compress(ctx->h, ctx->buf);
+		ss_sha1_compress(ctx->h, ctx->buf);
 		ctx->buf_len = 0;
 	}
 	memset(ctx->buf + ctx->buf_len, 0, SS_SHA1_BLOCK - 8 - ctx->buf_len);
 	for (i = 0; i < 8; i++)
 		ctx->buf[SS_SHA1_BLOCK - 1 - i] = (uint8_t)(bits >> (8 * i));
-	compress(ctx->h, ctx->buf);
+	ss_sha1_compress(ctx->h, ctx->buf);
 	put_words(out, ctx->h, 5);
 	ss_ct_memzero(ctx, sizeof(*ctx));
 }
@@ -168,10 +168,10 @@ static void g(uint8_t out[SS_SHA1_LEN], const uint8_t c[SS_SHA1_LEN])
 	uint8_t block[SS_SHA1_BLOCK];
 	uint32_t h[5];
 
-	memcpy(h, iv, sizeof(h));
+	memcpy(h, ss_sha1_iv, sizeof(h));
 	memset(block, 0, sizeof(block));
 	memcpy(block, c, SS_SHA1_LEN);
-	compress(h, block);
+	ss_sha1_compress(h, block);
 	put_words(out, h, 5);
 	ss_ct_memzero(h, sizeof(h));
 	ss_ct_memzero(block, sizeof(block));

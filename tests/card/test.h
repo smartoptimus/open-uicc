@@ -97,6 +97,10 @@ struct card_conf {
 	bool have_cave_a_key;
 	uint8_t cave_ssd[16];
 	bool have_cave_ssd;
+	/* CSIM: the root key of the AKA of 3GPP2 and the RES length */
+	uint8_t csim_aka_k[16];
+	bool have_csim_aka_k;
+	uint8_t csim_res_len;
 };
 
 struct test {
