@@ -155,7 +155,14 @@ Eleven weak symbols in [`fs.h`](../include/open-uicc/softsim/fs.h) — `ss_fopen
 - `storage_path`, `ss_storage_set_path()` and `ss_storage_get_path()` are weak
   definitions in `storage.c`; a port may define its own.
 - `ss_truncate()` lets RESIZE FILE shrink a file in place. Without it, a shrink
-  rewrites the whole file, which a power loss in the middle can damage.
+  rewrites the whole file, which a power loss in the middle can damage. Inside a
+  transaction it also undoes a file that grew.
+- Transactions and atomic writes (the undo journal, [architecture.md](architecture.md#transactions))
+  rely on one order: what was written before `ss_fclose()` returned is in storage
+  before anything written after it. A port with a write cache must flush it in
+  `ss_fclose()`. `ss_access(path, F_OK)` tells whether the journal exists, and
+  `ss_delete_file()` of the journal is the commit, so it must be atomic (the file is
+  there or it is not).
 - Write timing: the MILENAGE SEQ files (`a100`–`a11f`) are updated on every
   AUTHENTICATE. A flash-backed port must sustain frequent small writes and must not
   defer them — a lost SEQ update can replay an authentication vector.

@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -88,3 +89,38 @@ int ss_storage_create_file(const struct ss_list *path, size_t file_len);
 /*! Create a directory with the FCP from its .fci; an existing directory is
  *  reused. \returns 0, -EINVAL on failure (nothing is left behind). */
 int ss_storage_create_dir(const struct ss_list *path);
+
+/*
+ * Transactions: changes made between ss_storage_begin() and
+ * ss_storage_commit() take effect all or none, also over a power loss
+ * (storage.c: the undo journal). Inside a transaction the changes are
+ * visible at once; ss_storage_abort() takes them back. Writes, length
+ * changes and new files can be part of a transaction; deleting a file,
+ * a new directory and a new FCP cannot (-EBUSY). One transaction at a time.
+ * Unless built with CONFIG_DISABLE_ATOMIC_WRITES, every write outside a
+ * transaction is a transaction of its own, so it is done whole or not at
+ * all.
+ */
+
+/*! Size of the undo journal in stored bytes (hex text: two per byte) */
+#ifndef SS_STORAGE_JOURNAL_MAX
+#define SS_STORAGE_JOURNAL_MAX 8192
+#endif
+
+/*! Begin a transaction (an interrupted one is undone first).
+ *  \returns 0, -EBUSY if one is open, -EIO. */
+int ss_storage_begin(void);
+/*! Make the changes of the open transaction final.
+ *  \returns 0, -EINVAL if none is open, -EIO (the transaction stays open). */
+int ss_storage_commit(void);
+/*! Undo the changes of the open transaction and end it.
+ *  \returns 0, -EIO if the journal could not be undone (it is kept and undone
+ *           at the next recovery). */
+int ss_storage_abort(void);
+/*! At power-up: undo a transaction that a power loss interrupted. */
+int ss_storage_recover(void);
+/*! A transaction is open. */
+bool ss_storage_in_transaction(void);
+/*! Stored bytes left in the journal of the open transaction (a change whose
+ *  undo record does not fit fails with -ENOSPC). */
+size_t ss_storage_journal_room(void);

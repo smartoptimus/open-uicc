@@ -1,0 +1,14 @@
+== abort and commit
+abort: two files and a second write to the same bytes taken back
+commit: kept, also by a later abort
+abort: a longer and a shorter file back to their length and content, a new file gone
+open: a second begin, delete, a new FCP refused; a new EF allowed
+full journal: the change refused, the transaction still open, abort takes back the rest
+== power loss
+a transaction over two files: before or after at every power loss
+a transaction over two files: before or after at every power loss, also with a second one during recovery
+one write: before or after at every power loss
+a cyclic record: before or after at every power loss
+a cyclic record: before or after at every power loss, also with a second one during recovery
+lengths and a new file: before or after at every power loss
+lengths and a new file: before or after at every power loss, also with a second one during recovery

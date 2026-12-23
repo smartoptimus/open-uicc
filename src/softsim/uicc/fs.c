@@ -6,6 +6,7 @@
  */
 
 #include <errno.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 #include <open-uicc/softsim/file.h>
@@ -184,6 +185,8 @@ int ss_fs_write_file_record(const struct ss_list *path, size_t record_no, const 
 int ss_fs_cyclic_push_record(const struct ss_list *path, const uint8_t *data, size_t len)
 {
 	struct ss_file *file = ss_get_file_from_path(path);
+	bool own = !ss_storage_in_transaction();
+	int rc = 0;
 	size_t n;
 
 	if (!file || !file->fcp_file_descr || file->fcp_file_descr->structure != SS_FCP_CYCLIC ||
@@ -191,19 +194,29 @@ int ss_fs_cyclic_push_record(const struct ss_list *path, const uint8_t *data, si
 		SS_LOGP(SFS, LINFO, "cannot push a record of %zu bytes\n", len);
 		return -EINVAL;
 	}
+	/* all records move: a power loss must not leave half of them moved */
+	if (own && ss_storage_begin() < 0)
+		return -EINVAL;
 	/* shift from the oldest end: record n-1 becomes record n */
-	for (n = file->fcp_file_descr->number_of_records; n > 1; n--) {
+	for (n = file->fcp_file_descr->number_of_records; n > 1 && rc == 0; n--) {
 		struct ss_buf *rec = ss_fs_read_file_record(path, n - 1);
-		int rc;
 
-		if (!rec)
-			return -EINVAL;
+		if (!rec) {
+			rc = -EINVAL;
+			break;
+		}
 		rc = ss_fs_write_file_record(path, n, rec->data, rec->len);
 		ss_buf_free(rec);
-		if (rc < 0)
-			return -EINVAL;
 	}
-	return ss_fs_write_file_record(path, 1, data, len);
+	if (rc == 0)
+		rc = ss_fs_write_file_record(path, 1, data, len);
+	if (own) {
+		if (rc == 0 && ss_storage_commit() < 0)
+			rc = -EINVAL;
+		if (rc != 0)
+			ss_storage_abort();
+	}
+	return rc < 0 ? -EINVAL : 0;
 }
 
 int ss_fs_create(struct ss_list *path, const uint8_t *fcp_data, size_t fcp_len)

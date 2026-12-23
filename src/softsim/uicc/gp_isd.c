@@ -22,6 +22,7 @@
  */
 
 #include <string.h>
+#include <open-uicc/softsim/storage.h>
 #include <open-uicc/softsim/log.h>
 #include <open-uicc/softsim/mem.h>
 #include <open-uicc/softsim/utils.h>
@@ -1190,7 +1191,7 @@ uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cm
 	struct isd_session *isd = s->priv;
 	uint8_t cla = ss_apdu_cla_strip(cmd->cla);
 	bool sm = ss_apdu_cla_sm(cmd->cla) != 0;
-	bool protected_cmd = false;
+	bool protected_cmd = false, tx = false;
 	uint8_t data[256];
 	size_t lc = cmd->lc;
 	uint16_t sw;
@@ -1261,6 +1262,8 @@ uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cm
 			isd->status_pending = false;
 		if (cmd->ins != INS_LOAD && cmd->ins != INS_INSTALL)
 			isd->load_pending = false;
+		/* a command that changes several records does all or nothing */
+		tx = cmd->ins != INS_GET_STATUS && cmd->ins != INS_LOAD && ss_storage_begin() == 0;
 		switch (cmd->ins) {
 		case INS_GET_STATUS:
 			sw = get_status(isd, cmd, data, lc);
@@ -1280,6 +1283,12 @@ uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cm
 		default:
 			sw = set_status(cmd, data, lc);
 			break;
+		}
+		if (tx) {
+			if (ss_sw_is_successful(sw) && ss_storage_commit() != 0)
+				sw = SS_SW_ERR_MEMORY;
+			if (!ss_sw_is_successful(sw))
+				ss_storage_abort();
 		}
 		break;
 	default:

@@ -7,7 +7,7 @@ sends to a SIM card, with the USIM and ISIM applications, a GlobalPlatform secur
 domain and card applications. It runs on a host as a card for PC/SC tools and test
 rigs, and in the firmware of a modem or microcontroller as an integrated SIM. Every
 part is written in this repository from the ETSI, 3GPP and GlobalPlatform
-specifications ([origin](#origin-of-the-code)); it has no dependencies.
+specifications ([code](#code)); it has no dependencies.
 
 What the card does
 ------------------
@@ -23,6 +23,9 @@ What the card does
   NOT templates; PINs: VERIFY, CHANGE, DISABLE, ENABLE, UNBLOCK; ADM keys.
 - Logical channels (MANAGE CHANNEL, up to 19 besides the basic one), GET RESPONSE on
   T=0, TERMINAL CAPABILITY, SUSPEND/RESUME UICC (the state kept over a power loss).
+- Storage that survives a power loss: every write is done whole or not at all, and
+  transactions make a group of changes all or nothing (an undo journal, recovered at
+  reset).
 
 **USIM and ISIM, 3GPP TS 31.102 and TS 31.103 (Release 17)**
 - AUTHENTICATE with MILENAGE or Tuak (all lengths), resynchronisation, the GSM context

@@ -100,7 +100,31 @@ record 6, or record 7 for the secret files `a001`/`a003`/`a004`/`a008`; only `5f
 | `5f100001` | per-DF SFI→FID registry, 31 × 2-byte records, record index = SFI | [`sfi.c`](../src/softsim/uicc/sfi.c) |
 
 Quirk: every `0xa1xx` file resolves to the single `a100.def`
-(`gen_abs_host_path()` in [`storage.c`](../src/softsim/storage.c)).
+(`borrows_def()` in [`storage.c`](../src/softsim/storage.c)).
+
+### Transactions
+
+`ss_storage_begin()`, `ss_storage_commit()` and `ss_storage_abort()`
+([`storage.h`](../include/open-uicc/softsim/storage.h)) make a group of changes all or
+nothing, also over a power loss. `storage.c` keeps an undo journal, `<storage>/journal`:
+before a write, a length change or a new file, the old bytes (or the old length, or
+the name of the new file) are appended to the journal as a record with a CRC-32, and
+the journal is closed before the change starts. Commit deletes the journal. Abort, and
+recovery at each reset (`ss_reset()` calls `ss_storage_recover()`), undo the whole
+records from the last to the first and then delete the journal; a torn record at the
+end belongs to a change that never started, and undoing twice gives the same result, so
+a power loss during recovery is harmless. Deleting a file, a new directory and a new
+FCP are refused inside a transaction (`-EBUSY`); a change whose record does not fit in
+`SS_STORAGE_JOURNAL_MAX` stored bytes is refused (`-ENOSPC`) and the transaction stays
+open.
+
+Unless built with `CONFIG_DISABLE_ATOMIC_WRITES`, a write outside a transaction is a
+transaction of its own: UPDATE BINARY, UPDATE RECORD, a PIN counter, an SQN bucket are
+written whole or not at all. Pushing a record of a cyclic EF moves all records in one
+transaction, and the content management commands of the ISD (PUT KEY, INSTALL, DELETE,
+SET STATUS) change their records in one transaction that is taken back when the command
+fails. A PIN counter is stored, and the store finished, before the PIN is compared, so
+undoing never gives back a try.
 
 ## The RFM inner context
 
@@ -129,6 +153,7 @@ Tests never build when the repo is consumed via `add_subdirectory` (project-name
 | `base` | Lists, hex and integer helpers, status words, BER-TLV, TLV8 |
 | `fs_unit` | Access rule evaluation, loading rules from EF.ARR, a path not rooted at the MF, CREATE FILE cleanup, the REFRESH file list |
 | `storage_rw`, `storage_faults` | Storage layer in both encodings; the storage root and write failures through the weak port functions |
+| `storage_tx` | Transactions: abort and commit of writes, lengths and new files, what is refused while one is open, a full journal; a power loss at every change of an operation (a transaction over two files, one write, a cyclic record, lengths and a new file) gives the state before or after it, also with a second power loss at every point of the recovery |
 | `cat_core`, `refresh_soak` | COMPREHENSION-TLV, the proactive channel; REFRESH with long file lists and a random soak |
 | `sms_codec`, `sms_tpdu` | TPDUs (all types), the send queue, concatenation |
 | `ota_crypto`, `ota_security`, `ota_spi` | OTA padding and checksum helpers; security levels, counters, SPI combinations |

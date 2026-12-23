@@ -381,6 +381,8 @@ Set with `cmake -D<option>=ON`. Full list in [`CMakeLists.txt`](../CMakeLists.tx
 | `CONFIG_EXTERNAL_KEY_LOAD` | Keys come from `ss_load_key_external()` (for example, a secure element); the files hold key identifiers |
 | `CONFIG_COMPACT_STORAGE` | Binary storage instead of hex text |
 | `CONFIG_ALT_FILE_SEPARATOR` | `_` instead of `/` in paths |
+| `CONFIG_DISABLE_ATOMIC_WRITES` | A write outside a transaction goes straight to the file, without the undo journal: fewer writes to flash, but a power loss can leave a file half written. Transactions (`ss_storage_begin()`) still work |
+| `SS_STORAGE_JOURNAL_MAX` | Size of the undo journal in stored bytes (8192; hex text needs two per byte): the most that one transaction can change |
 | `CONFIG_NO_DEFAULT_IMPL` | No default port functions: the integrator supplies storage, heap, random numbers |
 | `CONFIG_USE_SYSTEM_HEAP` | `malloc`/`free` instead of `port_malloc`/`port_free` |
 | `CONFIG_USE_LOGS` | Logs are compiled in |

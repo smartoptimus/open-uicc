@@ -16,6 +16,24 @@
  *
  * Encoding: hex text by default (two characters per byte, readable and
  * editable), raw bytes with CONFIG_COMPACT_STORAGE.
+ *
+ * Transactions (storage.h): an undo journal, <storage>/journal. Before a
+ * change, what it changes is appended to the journal as a record:
+ *
+ *   'W' plen path off(4) len(4) old(len)   old stored bytes of a write
+ *   'L' plen path old_len(4)               stored length before a resize
+ *   'C' plen path def(1)                   a file created (def: its FCP too)
+ *
+ * each with a CRC-32 (ISO 3309) of the record. path is the host path
+ * relative to the storage path, offsets and lengths count stored bytes,
+ * numbers are big-endian. The journal is closed before the change is made,
+ * so a record is complete before its change starts; a torn record at the
+ * end (bad CRC) belongs to a change that never started. Commit deletes the
+ * journal. Abort, and recovery at power-up, undo the records from the last
+ * to the first and then delete the journal; undoing twice gives the same
+ * result, so a power loss during recovery is harmless. Without
+ * CONFIG_DISABLE_ATOMIC_WRITES a write outside a transaction is a
+ * transaction of its own.
  */
 
 #include <errno.h>
@@ -29,6 +47,7 @@
 #else
 /* <unistd.h> is missing in some embedded toolchains (ARM DS-5 on Windows) */
 #define W_OK 2
+#define F_OK 0
 #endif
 #include <open-uicc/softsim/file.h>
 #include <open-uicc/softsim/fs.h>
@@ -354,21 +373,379 @@ struct ss_buf *ss_storage_read_file(const struct ss_list *path, size_t read_offs
 	return result;
 }
 
+/* ----------------------------------------------------------- transactions */
+
+static int fill_erased(ss_FILE f, size_t len);
+
+#ifndef SS_STORAGE_JOURNAL_MAX
+#define SS_STORAGE_JOURNAL_MAX 8192
+#endif
+
+#define REC_WRITE 'W'
+#define REC_LEN 'L'
+#define REC_CREATE 'C'
+
+static struct {
+	bool open;
+	size_t used; /* bytes in the journal */
+} tx;
+
+static int journal_path(char *out, size_t out_len)
+{
+	int n = snprintf(out, out_len, "%s%sjournal", storage_path, PATH_SEPARATOR);
+
+	return n < 0 || (size_t)n >= out_len ? -EINVAL : 0;
+}
+
+static uint32_t crc32_update(uint32_t crc, const uint8_t *p, size_t len)
+{
+	while (len--) {
+		crc ^= *p++;
+		for (int i = 0; i < 8; i++)
+			crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1)));
+	}
+	return crc;
+}
+
+static void put32(uint8_t *p, uint32_t v)
+{
+	p[0] = (uint8_t)(v >> 24);
+	p[1] = (uint8_t)(v >> 16);
+	p[2] = (uint8_t)(v >> 8);
+	p[3] = (uint8_t)v;
+}
+
+static uint32_t get32(const uint8_t *p)
+{
+	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+/* write and add to the CRC */
+static int jwrite(ss_FILE j, uint32_t *crc, const void *p, size_t len)
+{
+	*crc = crc32_update(*crc, p, len);
+	return len == 0 || ss_fwrite(p, 1, len, j) == len ? 0 : -EIO;
+}
+
+/* Append a record: type, the path relative to the storage path, fields,
+ * then src_len bytes of the host file src from src_off. */
+static int journal_append(uint8_t type, const char *hpath, const uint8_t *fields, size_t fields_len, const char *src,
+			  size_t src_off, size_t src_len)
+{
+	char jpath[SS_STORAGE_PATH_MAX];
+	size_t root = strlen(storage_path), plen = strlen(hpath), total;
+	uint8_t head[2], buf[CHUNK], crc_be[4];
+	uint32_t crc = 0xffffffffu;
+	ss_FILE j, f = NULL;
+	int rc;
+
+	if (plen <= root || plen - root > 0xff || journal_path(jpath, sizeof(jpath)) < 0)
+		return -EINVAL;
+	plen -= root;
+	total = 2 + plen + fields_len + src_len + 4;
+	if (total > SS_STORAGE_JOURNAL_MAX - tx.used) {
+		SS_LOGP(SSTORAGE, LERROR, "journal full (%zu of %u bytes)\n", tx.used,
+			(unsigned int)SS_STORAGE_JOURNAL_MAX);
+		return -ENOSPC;
+	}
+	j = ss_fopen(jpath, "r+");
+	if (!j)
+		return -EIO;
+	head[0] = type;
+	head[1] = (uint8_t)plen;
+	rc = ss_fseek(j, (long)tx.used, SEEK_SET) == 0 ? 0 : -EIO;
+	if (rc == 0)
+		rc = jwrite(j, &crc, head, 2);
+	if (rc == 0)
+		rc = jwrite(j, &crc, hpath + root, plen);
+	if (rc == 0)
+		rc = jwrite(j, &crc, fields, fields_len);
+	if (rc == 0 && src_len) {
+		f = ss_fopen((char *)src, "r");
+		if (!f || ss_fseek(f, (long)src_off, SEEK_SET) != 0)
+			rc = -EIO;
+		while (rc == 0 && src_len) {
+			size_t n = src_len < sizeof(buf) ? src_len : sizeof(buf);
+
+			if (ss_fread(buf, 1, n, f) != n)
+				rc = -EIO;
+			else
+				rc = jwrite(j, &crc, buf, n);
+			src_len -= n;
+		}
+		if (f)
+			ss_fclose(f);
+	}
+	if (rc == 0) {
+		put32(crc_be, ~crc);
+		rc = ss_fwrite(crc_be, 1, 4, j) == 4 ? 0 : -EIO;
+	}
+	/* closed before the change it protects is made */
+	ss_fclose(j);
+	wipe(buf, sizeof(buf));
+	if (rc == 0)
+		tx.used += total;
+	return rc;
+}
+
+/* A record read back: where it ends and, for 'W', where its old bytes are */
+struct jrec {
+	uint8_t type;
+	char path[SS_STORAGE_PATH_MAX];
+	uint32_t a, b; /* W: off, len; L: old length; C: def */
+	long data;
+	long next;
+};
+
+/* Read the record at pos; 0 if it is whole and its CRC is right */
+static int journal_read(ss_FILE j, long pos, struct jrec *r)
+{
+	uint8_t head[2], f[8], buf[CHUNK], crc_be[4];
+	uint32_t crc = 0xffffffffu;
+	size_t root = strlen(storage_path), flen, left;
+
+	if (ss_fseek(j, pos, SEEK_SET) != 0 || ss_fread(head, 1, 2, j) != 2)
+		return -EIO;
+	crc = crc32_update(crc, head, 2);
+	r->type = head[0];
+	flen = r->type == REC_WRITE ? 8 : r->type == REC_LEN ? 4 : r->type == REC_CREATE ? 1 : 0;
+	if (!flen || root + head[1] >= sizeof(r->path))
+		return -EIO;
+	memcpy(r->path, storage_path, root);
+	if (ss_fread(r->path + root, 1, head[1], j) != head[1] || ss_fread(f, 1, flen, j) != flen)
+		return -EIO;
+	r->path[root + head[1]] = '\0';
+	crc = crc32_update(crc, (uint8_t *)r->path + root, head[1]);
+	crc = crc32_update(crc, f, flen);
+	r->a = flen >= 4 ? get32(f) : f[0];
+	r->b = flen == 8 ? get32(f + 4) : 0;
+	r->data = pos + 2 + head[1] + (long)flen;
+	for (left = r->type == REC_WRITE ? r->b : 0; left;) {
+		size_t n = left < sizeof(buf) ? left : sizeof(buf);
+
+		if (ss_fread(buf, 1, n, j) != n)
+			return -EIO;
+		crc = crc32_update(crc, buf, n);
+		left -= n;
+	}
+	if (ss_fread(crc_be, 1, 4, j) != 4 || get32(crc_be) != ~crc)
+		return -EIO;
+	r->next = r->data + (r->type == REC_WRITE ? (long)r->b : 0) + 4;
+	return 0;
+}
+
+/* Undo one record */
+static int journal_undo(ss_FILE j, const struct jrec *r)
+{
+	uint8_t buf[CHUNK];
+	ss_FILE f;
+	int size, rc = 0;
+
+	switch (r->type) {
+	case REC_WRITE:
+		f = ss_fopen((char *)r->path, "r+");
+		if (!f)
+			return -EIO;
+		if (ss_fseek(f, (long)r->a, SEEK_SET) != 0 || ss_fseek(j, r->data, SEEK_SET) != 0)
+			rc = -EIO;
+		for (size_t left = r->b; rc == 0 && left;) {
+			size_t n = left < sizeof(buf) ? left : sizeof(buf);
+
+			if (ss_fread(buf, 1, n, j) != n || ss_fwrite(buf, 1, n, f) != n)
+				rc = -EIO;
+			left -= n;
+		}
+		ss_fclose(f);
+		wipe(buf, sizeof(buf));
+		return rc;
+	case REC_LEN:
+		size = ss_file_size(r->path);
+		if (size < 0)
+			return -EIO;
+		if ((uint32_t)size > r->a)
+			return ss_truncate && ss_truncate(r->path, r->a) == 0 ? 0 : -EIO;
+		if ((uint32_t)size < r->a) {
+			f = ss_fopen((char *)r->path, "r+");
+			if (!f)
+				return -EIO;
+			if (ss_fseek(f, size, SEEK_SET) != 0 ||
+			    fill_erased(f, (r->a - (uint32_t)size) / STORED_PER_BYTE))
+				rc = -EIO;
+			ss_fclose(f);
+		}
+		return rc;
+	case REC_CREATE: {
+		char def[SS_STORAGE_PATH_MAX];
+
+		if (r->a && snprintf(def, sizeof(def), "%s.def", r->path) < (int)sizeof(def) &&
+		    ss_access(def, F_OK) == 0)
+			ss_delete_file(def);
+		if (ss_access(r->path, F_OK) == 0)
+			ss_delete_file(r->path);
+		return 0;
+	}
+	}
+	return -EIO;
+}
+
+/* Undo all whole records of the journal, last first, then delete it */
+static int rollback(void)
+{
+	char jpath[SS_STORAGE_PATH_MAX];
+	struct jrec r;
+	ss_FILE j;
+	size_t n = 0;
+	long pos = 0;
+	int rc = 0;
+
+	if (journal_path(jpath, sizeof(jpath)) < 0)
+		return -EINVAL;
+	if (ss_access(jpath, F_OK) != 0)
+		return 0;
+	j = ss_fopen(jpath, "r");
+	if (!j)
+		return -EIO;
+	while (journal_read(j, pos, &r) == 0) {
+		pos = r.next;
+		n++;
+	}
+	if (n)
+		SS_LOGP(SSTORAGE, LINFO, "undoing %zu changes of the journal\n", n);
+	/* last to first: a second write to the same bytes is undone before the first */
+	while (n--) {
+		pos = 0;
+		for (size_t i = 0; i <= n; i++) {
+			if (journal_read(j, pos, &r) != 0) {
+				rc = -EIO;
+				break;
+			}
+			if (i < n)
+				pos = r.next;
+		}
+		if (rc == 0)
+			rc = journal_undo(j, &r);
+		if (rc != 0)
+			break;
+	}
+	ss_fclose(j);
+	if (rc != 0) {
+		SS_LOGP(SSTORAGE, LERROR, "cannot undo the journal, it is kept\n");
+		return rc;
+	}
+	return ss_delete_file(jpath) == 0 ? 0 : -EIO;
+}
+
+int ss_storage_begin(void)
+{
+	char jpath[SS_STORAGE_PATH_MAX];
+	ss_FILE j;
+
+	if (tx.open)
+		return -EBUSY;
+	if (rollback() < 0 || journal_path(jpath, sizeof(jpath)) < 0)
+		return -EIO;
+	j = ss_fopen(jpath, "w");
+	if (!j)
+		return -EIO;
+	ss_fclose(j);
+	tx.open = true;
+	tx.used = 0;
+	return 0;
+}
+
+int ss_storage_commit(void)
+{
+	char jpath[SS_STORAGE_PATH_MAX];
+
+	if (!tx.open)
+		return -EINVAL;
+	if (journal_path(jpath, sizeof(jpath)) < 0 || ss_delete_file(jpath) != 0)
+		return -EIO;
+	tx.open = false;
+	return 0;
+}
+
+int ss_storage_abort(void)
+{
+	int rc = rollback();
+
+	tx.open = false;
+	return rc;
+}
+
+int ss_storage_recover(void)
+{
+	return ss_storage_abort();
+}
+
+bool ss_storage_in_transaction(void)
+{
+	return tx.open;
+}
+
+size_t ss_storage_journal_room(void)
+{
+	return tx.open ? SS_STORAGE_JOURNAL_MAX - tx.used : SS_STORAGE_JOURNAL_MAX;
+}
+
+/* Run a change as a transaction of its own unless one is open */
+#ifdef CONFIG_DISABLE_ATOMIC_WRITES
+#define OWN_TX() false
+#else
+#define OWN_TX() (!tx.open)
+#endif
+
+static int end_own_tx(bool own, int rc)
+{
+	if (!own)
+		return rc;
+	if (rc == 0)
+		return ss_storage_commit() == 0 ? 0 : -EINVAL;
+	ss_storage_abort();
+	return rc;
+}
+
 int ss_storage_write_file(const struct ss_list *path, const uint8_t *data, size_t write_offset, size_t write_len)
 {
 	char hpath[SS_STORAGE_PATH_MAX];
+	bool own;
 	ss_FILE f;
 	int rc;
 
 	if (host_path(hpath, sizeof(hpath), path, false) < 0)
 		return -EINVAL;
-	if (write_offset > (size_t)LONG_MAX / STORED_PER_BYTE)
+	if (write_offset > (size_t)LONG_MAX / STORED_PER_BYTE || write_len > (size_t)LONG_MAX / STORED_PER_BYTE)
 		return -EINVAL;
+
+	own = OWN_TX();
+	if (own && ss_storage_begin() < 0)
+		return -EINVAL;
+	if (tx.open) {
+		int size = ss_file_size(hpath);
+		size_t off = write_offset * STORED_PER_BYTE, end = off + write_len * STORED_PER_BYTE;
+		uint8_t fields[8];
+
+		rc = size < 0 ? -EINVAL : 0;
+		if (rc == 0 && end > (size_t)size) {
+			/* the write makes the file longer: undo cuts it back */
+			put32(fields, (uint32_t)size);
+			rc = journal_append(REC_LEN, hpath, fields, 4, NULL, 0, 0);
+		}
+		if (rc == 0 && off < (size_t)size) {
+			size_t old = (end < (size_t)size ? end : (size_t)size) - off;
+
+			put32(fields, (uint32_t)off);
+			put32(fields + 4, (uint32_t)old);
+			rc = journal_append(REC_WRITE, hpath, fields, 8, hpath, off, old);
+		}
+		if (rc != 0)
+			return end_own_tx(own, rc == -ENOSPC ? -ENOSPC : -EINVAL);
+	}
 
 	f = ss_fopen(hpath, "r+");
 	if (!f) {
 		SS_LOGP(SSTORAGE, LERROR, "cannot open %s for writing\n", hpath);
-		return -EINVAL;
+		return end_own_tx(own, -EINVAL);
 	}
 	rc = ss_fseek(f, (long)(write_offset * STORED_PER_BYTE), SEEK_SET);
 	if (rc == 0)
@@ -377,9 +754,9 @@ int ss_storage_write_file(const struct ss_list *path, const uint8_t *data, size_
 	if (rc != 0) {
 		SS_LOGP(SSTORAGE, LERROR, "cannot write %zu bytes at offset %zu of %s\n", write_len, write_offset,
 			hpath);
-		return -EINVAL;
+		return end_own_tx(own, -EINVAL);
 	}
-	return 0;
+	return end_own_tx(own, 0);
 }
 
 size_t ss_storage_get_file_len(const struct ss_list *path)
@@ -397,7 +774,16 @@ size_t ss_storage_get_file_len(const struct ss_list *path)
 	return (size_t)size / STORED_PER_BYTE;
 }
 
+static int remove_file(const struct ss_list *path);
+
 int ss_storage_delete(const struct ss_list *path)
+{
+	if (tx.open)
+		return -EBUSY;
+	return remove_file(path);
+}
+
+static int remove_file(const struct ss_list *path)
 {
 	char def_path[SS_STORAGE_PATH_MAX];
 	char content_path[SS_STORAGE_PATH_MAX];
@@ -420,7 +806,16 @@ int ss_storage_delete(const struct ss_list *path)
 	return 0;
 }
 
+static int store_def(const struct ss_list *path);
+
 int ss_storage_update_def(const struct ss_list *path)
+{
+	if (tx.open)
+		return -EBUSY;
+	return store_def(path);
+}
+
+static int store_def(const struct ss_list *path)
 {
 	char hpath[SS_STORAGE_PATH_MAX];
 	struct ss_file *file = tip(path);
@@ -446,7 +841,7 @@ int ss_storage_update_def(const struct ss_list *path)
 	ss_fclose(f);
 	if (rc != 0) {
 		SS_LOGP(SSTORAGE, LERROR, "cannot write %s\n", hpath);
-		ss_storage_delete(path);
+		remove_file(path);
 		return -EINVAL;
 	}
 	return 0;
@@ -480,18 +875,35 @@ int ss_storage_set_file_len(const struct ss_list *path, size_t new_len)
 	if (ss_file_size(hpath) < 0)
 		return -EINVAL;
 	old_len = ss_storage_get_file_len(path);
+	if (new_len == old_len)
+		return 0;
+	if (new_len < old_len && !ss_truncate)
+		return -ENOTSUP;
+	if (new_len > SIZE_MAX / STORED_PER_BYTE || old_len > UINT32_MAX / STORED_PER_BYTE)
+		return -EINVAL;
+	if (tx.open) {
+		uint8_t fields[8];
+
+		/* undo: the old length back, then the bytes that were cut */
+		put32(fields, (uint32_t)(old_len * STORED_PER_BYTE));
+		rc = journal_append(REC_LEN, hpath, fields, 4, NULL, 0, 0);
+		if (rc == 0 && new_len < old_len) {
+			put32(fields, (uint32_t)(new_len * STORED_PER_BYTE));
+			put32(fields + 4, (uint32_t)((old_len - new_len) * STORED_PER_BYTE));
+			rc = journal_append(REC_WRITE, hpath, fields, 8, hpath, new_len * STORED_PER_BYTE,
+					    (old_len - new_len) * STORED_PER_BYTE);
+		}
+		if (rc != 0)
+			return rc == -ENOSPC ? -ENOSPC : -EINVAL;
+	}
 
 	if (new_len < old_len) {
-		if (!ss_truncate)
-			return -ENOTSUP;
 		if (new_len > SIZE_MAX / STORED_PER_BYTE || ss_truncate(hpath, new_len * STORED_PER_BYTE) != 0) {
 			SS_LOGP(SSTORAGE, LERROR, "cannot cut %s to %zu bytes\n", hpath, new_len);
 			return -EINVAL;
 		}
 		return 0;
 	}
-	if (new_len == old_len)
-		return 0;
 	if (old_len > (size_t)LONG_MAX / STORED_PER_BYTE)
 		return -EINVAL;
 
@@ -513,31 +925,35 @@ int ss_storage_set_file_len(const struct ss_list *path, size_t new_len)
 int ss_storage_create_file(const struct ss_list *path, size_t file_len)
 {
 	char hpath[SS_STORAGE_PATH_MAX];
+	bool def;
 	ss_FILE f;
 	int rc;
 
 	/* the SQN files a101.. use the FCP of a100 once it is there */
-	if (borrows_def(path) && host_path(hpath, sizeof(hpath), path, true) == 0 && ss_access(hpath, R_OK) == 0) {
-		/* nothing to store */
-	} else if (ss_storage_update_def(path) < 0) {
+	def = !(borrows_def(path) && host_path(hpath, sizeof(hpath), path, true) == 0 && ss_access(hpath, R_OK) == 0);
+	if (host_path(hpath, sizeof(hpath), path, false) < 0)
 		return -EINVAL;
+	if (tx.open) {
+		uint8_t flag = def;
+
+		rc = journal_append(REC_CREATE, hpath, &flag, 1, NULL, 0, 0);
+		if (rc != 0)
+			return rc == -ENOSPC ? -ENOSPC : -EINVAL;
 	}
-	if (host_path(hpath, sizeof(hpath), path, false) < 0) {
-		ss_storage_delete(path);
+	if (def && store_def(path) < 0)
 		return -EINVAL;
-	}
 
 	f = ss_fopen(hpath, "w");
 	if (!f) {
 		SS_LOGP(SSTORAGE, LERROR, "cannot create %s\n", hpath);
-		ss_storage_delete(path);
+		remove_file(path);
 		return -EINVAL;
 	}
 	rc = fill_erased(f, file_len);
 	ss_fclose(f);
 	if (rc < 0) {
 		SS_LOGP(SSTORAGE, LERROR, "cannot fill %s\n", hpath);
-		ss_storage_delete(path);
+		remove_file(path);
 		return -EINVAL;
 	}
 	return 0;
@@ -547,10 +963,12 @@ int ss_storage_create_dir(const struct ss_list *path)
 {
 	char hpath[SS_STORAGE_PATH_MAX];
 
-	if (ss_storage_update_def(path) < 0)
+	if (tx.open)
+		return -EBUSY;
+	if (store_def(path) < 0)
 		return -EINVAL;
 	if (host_path(hpath, sizeof(hpath), path, false) < 0) {
-		ss_storage_delete(path);
+		remove_file(path);
 		return -EINVAL;
 	}
 	/* a directory left from an earlier file is reused */
@@ -558,7 +976,7 @@ int ss_storage_create_dir(const struct ss_list *path)
 		return 0;
 	if (ss_create_dir(hpath, 0700) < 0) {
 		SS_LOGP(SSTORAGE, LERROR, "cannot create directory %s\n", hpath);
-		ss_storage_delete(path);
+		remove_file(path);
 		return -EINVAL;
 	}
 	return 0;

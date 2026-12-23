@@ -37,6 +37,7 @@
 #include "proactive.h"
 #include "sw.h"
 #include "uicc_admin.h"
+#include <open-uicc/softsim/storage.h>
 #include "uicc_ins.h"
 #include "uicc_lchan.h"
 #include "uicc_suspend.h"
@@ -105,6 +106,8 @@ void ss_free_ctx(struct ss_context *ctx)
 void ss_reset(struct ss_context *ctx)
 {
 	SS_LOGP(SLCHAN, LDEBUG, "reset\n");
+	/* a reset is a new power-up: undo what a power loss interrupted */
+	ss_storage_recover();
 	ss_uicc_lchan_reset(ctx);
 	/* a state stored by SUSPEND UICC is kept for RESUME */
 	ss_uicc_suspend_reset(ctx);

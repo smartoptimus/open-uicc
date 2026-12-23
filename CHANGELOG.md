@@ -23,6 +23,9 @@ CC BY-SA 4.0.
   targets on command sessions.
 - The test profile is made from a personalization script on a blank card
   (`profile/`).
+- Storage transactions: an undo journal makes each write, and a group of changes
+  (`ss_storage_begin()`/`commit()`/`abort()`), all or nothing over a power loss; a
+  cyclic record and the ISD's content management commands use them.
 - Master image and cards: the master card is packed as an image before it is locked;
   each card is made from it with its own ICCID, IMSI, K, OPc and PINs, then locked and
   tested with its own card description (`utils/image.py`).
