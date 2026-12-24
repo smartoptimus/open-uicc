@@ -67,6 +67,7 @@ while [ $i -lt 20 ]; do
 done
 kill $sim 2>/dev/null || true
 wait $sim 2>/dev/null || true
-[ -z "$started" ] || kill "$started" 2>/dev/null || true
+# the next one may start its own pcscd: this one has to be gone
+[ -z "$started" ] || { kill "$started" 2>/dev/null && wait "$started" 2>/dev/null; } || true
 rm -rf "$W"
 exit $rc

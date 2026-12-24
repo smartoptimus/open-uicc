@@ -47,6 +47,7 @@ done
 
 kill $sim 2>/dev/null
 wait $sim 2>/dev/null
-[ -n "$started" ] && kill "$started" 2>/dev/null
+# the next test may start its own pcscd: this one has to be gone
+[ -n "$started" ] && kill "$started" 2>/dev/null && wait "$started" 2>/dev/null
 rm -rf "$W"
 exit $rc
