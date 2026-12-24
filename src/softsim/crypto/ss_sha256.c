@@ -26,7 +26,7 @@ static uint32_t ror(uint32_t x, unsigned int n)
 	return x >> n | x << (32 - n);
 }
 
-static void compress(uint32_t h[8], const uint8_t block[SS_SHA256_BLOCK])
+void ss_sha256_compress(uint32_t h[8], const uint8_t block[SS_SHA256_BLOCK])
 {
 	uint32_t w[64], s[8], t1, t2;
 	unsigned int i;
@@ -77,7 +77,7 @@ void ss_sha256_update(struct ss_sha256_ctx *ctx, const uint8_t *data, size_t len
 		data += n;
 		len -= n;
 		if (ctx->buf_len == SS_SHA256_BLOCK) {
-			compress(ctx->h, ctx->buf);
+			ss_sha256_compress(ctx->h, ctx->buf);
 			ctx->buf_len = 0;
 		}
 	}
@@ -92,13 +92,13 @@ void ss_sha256_final(struct ss_sha256_ctx *ctx, uint8_t out[SS_SHA256_LEN])
 	ctx->buf[ctx->buf_len++] = 0x80;
 	if (ctx->buf_len > SS_SHA256_BLOCK - 8) {
 		memset(ctx->buf + ctx->buf_len, 0, SS_SHA256_BLOCK - ctx->buf_len);
-		compress(ctx->h, ctx->buf);
+		ss_sha256_compress(ctx->h, ctx->buf);
 		ctx->buf_len = 0;
 	}
 	memset(ctx->buf + ctx->buf_len, 0, SS_SHA256_BLOCK - 8 - ctx->buf_len);
 	for (i = 0; i < 8; i++)
 		ctx->buf[SS_SHA256_BLOCK - 1 - i] = (uint8_t)(bits >> (8 * i));
-	compress(ctx->h, ctx->buf);
+	ss_sha256_compress(ctx->h, ctx->buf);
 	for (i = 0; i < 8; i++) {
 		out[4 * i] = (uint8_t)(ctx->h[i] >> 24);
 		out[4 * i + 1] = (uint8_t)(ctx->h[i] >> 16);

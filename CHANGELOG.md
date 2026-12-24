@@ -172,6 +172,16 @@ CC BY-SA 4.0.
   MMD CONFIGURATION and DOWNLOAD REQUEST answer "BLOCK_ID not supported". `A0` is no
   longer an unknown class. Test `ruim`, card tests `ruim/ruim_files` and
   `ruim/ruim_cave` (feature `ruim`).
+- Crypto library for the Java Card API: integers up to 4160 bits (`ss_mpi`:
+  Montgomery multiplication, inverses for odd and even moduli, gcd, Miller-Rabin,
+  prime generation), message digests behind one interface with the chaining value
+  readable and settable (`ss_hash`: MD5, SHA-1, RIPEMD-160, SHA-224 to SHA-512,
+  SHA-3, SHAKE256, HMAC), SEED (`ss_seed`), elliptic curves over prime fields with
+  any domain parameters and point compression (`ss_ecp`) and over binary fields
+  (`ss_ec2m`, ladder of Lopez and Dahab), Ed25519, Ed448 and X448 (`ss_ed`), RSA
+  with CRT keys, key generation, PKCS #1 v1.5, PSS and OAEP (`ss_rsa`). The test
+  `pkcrypto` checks them against vectors from other implementations
+  (`tests/pkcrypto/gen_vectors.py`).
 - A Java Card virtual machine and runtime environment (library `jcvm`, Java Card
   Platform 3.1 VM and RES, API 3.2 Classic): CAP files of compact format 2.1 to 2.3
   through the ISD (INSTALL [for load], LOAD with DAP blocks, DELETE of load files and

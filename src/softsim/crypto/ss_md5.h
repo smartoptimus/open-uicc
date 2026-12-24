@@ -20,6 +20,8 @@ struct ss_md5_ctx {
 	uint64_t total;
 };
 
+/* One block into the chaining value (the RFC 1321 3.4 step) */
+void ss_md5_compress(uint32_t h[4], const uint8_t *p);
 void ss_md5_init(struct ss_md5_ctx *ctx);
 void ss_md5_update(struct ss_md5_ctx *ctx, const uint8_t *data, size_t len);
 /* Also wipes the context */

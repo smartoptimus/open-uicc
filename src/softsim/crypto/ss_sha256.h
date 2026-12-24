@@ -20,6 +20,8 @@ struct ss_sha256_ctx {
 	uint64_t total;
 };
 
+/* One block into the chaining value (FIPS 180-4 6.2.2) */
+void ss_sha256_compress(uint32_t h[8], const uint8_t block[SS_SHA256_BLOCK]);
 void ss_sha256_init(struct ss_sha256_ctx *ctx);
 void ss_sha256_update(struct ss_sha256_ctx *ctx, const uint8_t *data, size_t len);
 /* Also wipes the context */

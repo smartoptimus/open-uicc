@@ -48,7 +48,7 @@ function(ss_test_program target source)
 endfunction()
 
 # Codecs and layers below the commands
-foreach(dir base core crypto ct ecies tuak fs_unit storage_rw storage_faults storage_tx cat_core refresh_soak)
+foreach(dir base core crypto pkcrypto ct ecies tuak fs_unit storage_rw storage_faults storage_tx cat_core refresh_soak)
 	add_subdirectory(${dir})
 endforeach()
 

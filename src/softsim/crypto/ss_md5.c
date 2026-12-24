@@ -72,6 +72,11 @@ static void block(uint32_t h[4], const uint8_t *p)
 	ss_ct_memzero(x, sizeof(x));
 }
 
+void ss_md5_compress(uint32_t h[4], const uint8_t *p)
+{
+	block(h, p);
+}
+
 void ss_md5_init(struct ss_md5_ctx *ctx)
 {
 	memset(ctx, 0, sizeof(*ctx));

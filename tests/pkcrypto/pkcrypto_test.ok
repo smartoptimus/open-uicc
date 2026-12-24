@@ -1,0 +1,20 @@
+mul: 116
+div: 120
+exp: 120
+inv: 120
+gcd: 120
+hash: 240
+hmac: 198
+seed: 22
+ecp: 30
+ec2m: 18
+ed: 8
+x448: 8
+rsakey: 3
+rsa_pkcs1: 19
+rsa_pss: 17
+rsa_oaep: 17
+rsa_p1: 3
+primes: ok
+rsa generate: ok
+hash state: ok
