@@ -15,6 +15,10 @@ rsa_pkcs1: 19
 rsa_pss: 17
 rsa_oaep: 17
 rsa_p1: 3
+sm3: 7
+sm4: 4
+sm2sig: 3
+sm2enc: 3
 primes: ok
 rsa generate: ok
 hash state: ok

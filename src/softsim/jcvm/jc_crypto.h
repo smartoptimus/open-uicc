@@ -29,6 +29,9 @@
 #include <stdint.h>
 #include "jcvm_i.h"
 
+/* NamedParameterSpec.SM2 */
+#define JC_NP_SM2 768
+
 /* CryptoException reasons */
 #define JC_CE_ILLEGAL_VALUE 1
 #define JC_CE_UNINITIALIZED_KEY 2
@@ -104,6 +107,7 @@ enum jc_key_kind {
 	JC_KK_EC_PARAMS,
 	JC_KK_XEC_PUBLIC,
 	JC_KK_XEC_PRIVATE,
+	JC_KK_SM4,
 };
 
 /* components (bits of the set mask) */
@@ -187,19 +191,21 @@ extern const uint8_t jc_dh1024_p[128], jc_dh1024_q[], jc_dh1024_g[128];
 extern const uint8_t jc_dh2048_p[256], jc_dh2048_q[], jc_dh2048_g[256];
 extern const size_t jc_dh1024_q_len, jc_dh2048_q_len;
 
-/* block ciphers of the secret keys (jc_cipher.c): Triple DES, AES, SEED;
+/* block ciphers of the secret keys (jc_cipher.c): Triple DES, AES, SEED, SM4;
  * key_len 0 for the whole key, or the first key_len bytes */
 #include "crypto/ss_aes.h"
 #include "crypto/ss_des.h"
 #include "crypto/ss_hash.h"
 #include "crypto/ss_seed.h"
+#include "crypto/ss_sm4.h"
 struct jc_blk {
 	uint8_t bs;
-	enum { JC_BLK_DES, JC_BLK_AES, JC_BLK_SEED } kind;
+	enum { JC_BLK_DES, JC_BLK_AES, JC_BLK_SEED, JC_BLK_SM4 } kind;
 	union {
 		struct ss_tdes_key des;
 		struct ss_aes_ctx aes;
 		struct ss_seed_ctx seed;
+		struct ss_sm4_ctx sm4;
 	} u;
 };
 int jc_blk_setup(struct jc_blk *b, const struct jc_key *k, size_t key_len);

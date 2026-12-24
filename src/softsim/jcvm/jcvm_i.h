@@ -497,7 +497,7 @@ extern const struct jc_hidden_def jc_hidden_keydes, jc_hidden_keyaes, jc_hidden_
 	jc_hidden_keygeneric, jc_hidden_keyrsapublic, jc_hidden_keyrsaprivate, jc_hidden_keyrsacrt,
 	jc_hidden_keydsapublic, jc_hidden_keydsaprivate, jc_hidden_keydhpublic, jc_hidden_keydhprivate,
 	jc_hidden_keyecpublic, jc_hidden_keyecprivate, jc_hidden_keyecparams, jc_hidden_keyxecpublic,
-	jc_hidden_keyxecprivate;
+	jc_hidden_keyxecprivate, jc_hidden_keysm4;
 extern const struct jc_hidden_def jc_hidden_md, jc_hidden_imd, jc_hidden_rd, jc_hidden_ck, jc_hidden_cipher,
 	jc_hidden_aead, jc_hidden_ka, jc_hidden_sig;
 int jc_no_new(struct jc_vm *vm, jc_word *args, jc_word *ret);

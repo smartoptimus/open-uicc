@@ -37,9 +37,12 @@ import javacard.security.RSAPrivateCrtKey;
 import javacard.security.RSAPrivateKey;
 import javacard.security.RSAPublicKey;
 import javacard.security.RandomData;
+import javacard.security.SM2KeyAgreementParameterSpec;
+import javacard.security.SM4Key;
 import javacard.security.Signature;
 import javacard.security.SignatureMessageRecovery;
 import javacard.security.XECKey;
+import javacard.security.XECPrivateKey;
 import javacardx.crypto.AEADCipher;
 import javacardx.crypto.Cipher;
 
@@ -56,6 +59,37 @@ public class Crypto extends Applet {
 	private final KeyPair[] pairs = new KeyPair[4];
 	private final byte[] tmp = new byte[600];
 	private final short[] recLen = JCSystem.makeTransientShortArray((short) 1, JCSystem.CLEAR_ON_DESELECT);
+
+	/* the parameters of an SM2 key exchange, set by a command */
+	private static final class Sm2Spec implements SM2KeyAgreementParameterSpec {
+		byte[] idA, idB, ephPub, conf;
+		boolean initiator;
+		short len;
+		XECPrivateKey eph;
+
+		public byte[] getInitiatorID() { return idA; }
+		public byte[] getResponderID() { return idB; }
+		public boolean isInitiator() { return initiator; }
+		public short getLength() { return len; }
+		public XECPrivateKey getEphemeralPrivateKey() { return eph; }
+		public byte[] getEphemeralPublicKey() { return ephPub; }
+		public byte[] getConfirmationValue() { return conf; }
+	}
+
+	private final Sm2Spec spec = new Sm2Spec();
+
+	/* a length-prefixed array of the command (null for length 0xFF) */
+	private static byte[] part(byte[] b, short o) {
+		if (b[o] == (byte) 0xFF)
+			return null;
+		byte[] a = new byte[b[o] & 0xFF];
+		Util.arrayCopyNonAtomic(b, (short) (o + 1), a, (short) 0, (short) a.length);
+		return a;
+	}
+
+	private static short skip(byte[] b, short o) {
+		return b[o] == (byte) 0xFF ? (short) (o + 1) : (short) (o + 1 + (b[o] & 0xFF));
+	}
 
 	public static void install(byte[] b, short o, byte l) {
 		new Crypto().register();
@@ -116,6 +150,8 @@ public class Crypto extends Applet {
 			return ((KoreanSEEDKey) k).getKey(b, o);
 		if (k instanceof HMACKey)
 			return ((HMACKey) k).getKey(b, o);
+		if (k instanceof SM4Key)
+			return ((SM4Key) k).getKey(b, o);
 		return ((GenericSecretKey) k).getKey(b, o);
 	}
 
@@ -184,6 +220,7 @@ public class Crypto extends Applet {
 		else if (k instanceof AESKey) ((AESKey) k).setKey(b, o);
 		else if (k instanceof KoreanSEEDKey) ((KoreanSEEDKey) k).setKey(b, o);
 		else if (k instanceof HMACKey) ((HMACKey) k).setKey(b, o, l);
+		else if (k instanceof SM4Key) ((SM4Key) k).setKey(b, o);
 		else ((GenericSecretKey) k).setKey(b, o, l);
 	}
 
@@ -304,13 +341,28 @@ public class Crypto extends Applet {
 			}
 			break;
 		}
-		case 0x35: { /* key agreement p1: 0 new(alg), 1 init(key), 2 generateSecret(public), 3 algorithm */
+		case 0x35: { /* key agreement p1: 0 new(alg), 1 init(key), 2 generateSecret(public), 3 algorithm, 4 init(key, SM2 parameters), 5 set the SM2 parameters */
 			KeyAgreement k = (KeyAgreement) eng[p1];
 			switch (p2) {
 			case 0: eng[p1] = KeyAgreement.getInstance(buf[d], false); return 0;
 			case 1: k.init((PrivateKey) keys[buf[d]]); return 0;
 			case 2: Util.arrayCopyNonAtomic(buf, d, tmp, (short) 0, lc); return k.generateSecret(tmp, (short) 0, lc, buf, (short) 0);
 			case 3: buf[0] = k.getAlgorithm(); return 1;
+			case 4: k.init((PrivateKey) keys[buf[d]], spec); return 0;
+			case 5: { /* SM2 parameters: initiator, length (2), ephemeral private key slot (FF: none), IDs A and B, ephemeral public key, confirmation (each length-prefixed, FF: null) */
+				spec.initiator = buf[d] != 0;
+				spec.len = Util.getShort(buf, (short) (d + 1));
+				spec.eph = buf[(short) (d + 3)] == (byte) 0xFF ? null : (XECPrivateKey) keys[buf[(short) (d + 3)]];
+				short o = (short) (d + 4);
+				spec.idA = part(buf, o);
+				o = skip(buf, o);
+				spec.idB = part(buf, o);
+				o = skip(buf, o);
+				spec.ephPub = part(buf, o);
+				o = skip(buf, o);
+				spec.conf = part(buf, o);
+				return 0;
+			}
 			}
 			break;
 		}

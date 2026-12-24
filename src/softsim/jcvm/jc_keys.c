@@ -93,6 +93,8 @@ static enum jc_key_kind kind_of(uint8_t type, uint16_t named)
 		return JC_KK_HMAC;
 	case JC_KT_GENERIC_SECRET:
 		return JC_KK_GENERIC;
+	case JC_KT_SM4:
+		return JC_KK_SM4;
 	case JC_KT_RSA_PUBLIC:
 		return JC_KK_RSA_PUBLIC;
 	case JC_KT_RSA_PRIVATE:
@@ -229,6 +231,7 @@ static void caps(enum jc_key_kind kind, uint16_t bits, uint16_t named, uint16_t 
 	case JC_KK_DES:
 	case JC_KK_AES:
 	case JC_KK_SEED:
+	case JC_KK_SM4:
 	case JC_KK_HMAC:
 	case JC_KK_GENERIC:
 		cap[JC_KC_KEY] = n;
@@ -337,6 +340,14 @@ static const struct jc_api_method m_keyseed[] = {
 };
 const struct jc_hidden_def jc_hidden_keyseed = {
 	"jcre/KeySEED", "java/lang/Object", { SEC "Key", SEC "SecretKey", SEC "KoreanSEEDKey" }, 7, 6, m_keyseed
+};
+
+static const struct jc_api_method m_keysm4[] = {
+	{ 1, 0, "clearKey()V" },      { 2, 0, "getSize()S" },	{ 3, 0, "getType()B" },
+	{ 4, 0, "isInitialized()Z" }, { 5, 0, "setKey([BS)V" }, { 6, 0, "getKey([BS)B" },
+};
+const struct jc_hidden_def jc_hidden_keysm4 = {
+	"jcre/KeySM4", "java/lang/Object", { SEC "Key", SEC "SecretKey", SEC "SM4Key" }, 7, 6, m_keysm4
 };
 
 static const struct jc_api_method m_keyhmac[] = {
@@ -559,6 +570,7 @@ static const struct {
 	{ JC_KK_DES, "jcre/KeyDES" },
 	{ JC_KK_AES, "jcre/KeyAES" },
 	{ JC_KK_SEED, "jcre/KeySEED" },
+	{ JC_KK_SM4, "jcre/KeySM4" },
 	{ JC_KK_HMAC, "jcre/KeyHMAC" },
 	{ JC_KK_GENERIC, "jcre/KeyGeneric" },
 	{ JC_KK_RSA_PUBLIC, "jcre/KeyRSAPublic" },
@@ -743,6 +755,7 @@ static bool size_ok(enum jc_key_kind kind, bool f2m, uint16_t bits)
 	case JC_KK_AES:
 		return bits == 128 || bits == 192 || bits == 256 || bits == 512;
 	case JC_KK_SEED:
+	case JC_KK_SM4:
 		return bits == 128;
 	case JC_KK_HMAC:
 	case JC_KK_GENERIC:
@@ -769,8 +782,8 @@ jc_ref jc_key_build(struct jc_vm *vm, uint8_t type, uint16_t bits, uint8_t ctx)
 {
 	enum jc_key_kind kind = kind_of(type, 0);
 
-	/* DH public keys in transient memory, the DSA and DH parameters and
-	 * SM4 are not there */
+	/* DH public keys in transient memory and the DSA and DH parameters
+	 * are not there */
 	if (kind == JC_KK_NONE || type == JC_KT_XEC || type == JC_KT_DH_PUBLIC_TRANSIENT_DESELECT ||
 	    type == JC_KT_DH_PUBLIC_TRANSIENT_RESET || !size_ok(kind, is_f2m(type), bits)) {
 		jc_crypto_throw(vm, JC_CE_NO_SUCH_ALGORITHM);
@@ -842,6 +855,8 @@ static int alg_type(uint8_t alg, uint8_t mem, uint8_t *type, enum jc_key_kind *k
 		{ 16, JC_KK_EC_PARAMS, true, { JC_KT_EC_F2M_PARAMETERS, 0, 0 } },
 		{ 17, JC_KK_EC_PARAMS, false, { JC_KT_EC_FP_PARAMETERS, 0, 0 } },
 		{ 20, JC_KK_GENERIC, false, { JC_KT_GENERIC_SECRET, 0, 0 } },
+		/* SM4 has one type, also for the transient keys */
+		{ 21, JC_KK_SM4, false, { JC_KT_SM4, JC_KT_SM4, JC_KT_SM4 } },
 	};
 	unsigned int i;
 
@@ -1076,7 +1091,7 @@ static int set_comp(struct jc_vm *vm, jc_word *a, int comp)
 	return jc_key_put(vm, &k, comp, tmp, (size_t)len);
 }
 
-/* setKey(byte[], short) of DES, AES, SEED: the whole key */
+/* setKey(byte[], short) of DES, AES, SEED, SM4: the whole key */
 static int secret_set(ARGS)
 {
 	struct jc_key k;

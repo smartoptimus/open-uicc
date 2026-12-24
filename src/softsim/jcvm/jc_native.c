@@ -53,6 +53,7 @@ static const struct jc_hidden_def *const hidden[] = {
 	&jc_hidden_aead,
 	&jc_hidden_ka,
 	&jc_hidden_sig,
+	&jc_hidden_keysm4,
 };
 
 #define N_HIDDEN (sizeof(hidden) / sizeof(hidden[0]))

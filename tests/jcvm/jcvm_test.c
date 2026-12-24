@@ -78,7 +78,8 @@ static const char *const scripts[] = { "basic",
 				       "crypto_dh",
 				       "crypto_xec",
 				       "crypto_keypair",
-				       "crypto_misc" };
+				       "crypto_misc",
+				       "crypto_sm" };
 
 static size_t unhex(uint8_t *out, size_t max, const char *s)
 {

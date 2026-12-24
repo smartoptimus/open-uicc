@@ -28,6 +28,7 @@ enum ss_hash_alg {
 	SS_HASH_SHA3_384,
 	SS_HASH_SHA3_512,
 	SS_HASH_SHAKE256,
+	SS_HASH_SM3,
 };
 
 #define SS_HASH_MAX_LEN 64

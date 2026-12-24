@@ -4,15 +4,21 @@
  * javacardx.crypto (Cipher, AEADCipher, Cipher.OneShot) and
  * javacard.security.KeyAgreement.
  *
- * Block ciphers: Triple DES (two or three keys), AES, SEED in CBC and ECB
+ * Block ciphers: Triple DES (two or three keys), AES, SEED, SM4 in CBC and ECB
  * with no padding, ISO/IEC 9797-1 methods 1 and 2 and PKCS #5; AES in CTR
  * (the IV is the initial counter block, NIST SP 800-38A), CFB with 128-bit
  * segments (SP 800-38A 6.3, a final partial segment allowed) and XTS (IEEE
  * 1619, the IV is the tweak, ciphertext stealing; the key holds both AES
  * keys); AES-GCM (SP 800-38D) and AES-CCM (SP 800-38C) as AEADCipher. RSA
- * without padding, with PKCS #1 v1.5 and OAEP (RFC 8017). What is refused
- * and how follows the reference implementation, the Oracle Java Card
- * simulator.
+ * without padding, with PKCS #1 v1.5 and OAEP (RFC 8017). SM2 encryption
+ * (GM/T 0003.4-2012: C1 || C2 || C3). What is refused and how follows the
+ * reference implementation, the Oracle Java Card simulator.
+ *
+ * KeyAgreement: ECDH (IEEE 1363 SVDP-DH and DHC, plain and x || y), the
+ * generic mapping of PACE, DH, X25519 and X448, and the SM2 key exchange
+ * (GM/T 0003.3-2012) with the parameters of an
+ * SM2KeyAgreementParameterSpec, which the applet implements: its methods
+ * are called at init().
  */
 
 #include <string.h>
@@ -25,6 +31,8 @@
 #include "crypto/ss_hash.h"
 #include "crypto/ss_rsa.h"
 #include "crypto/ss_seed.h"
+#include "crypto/ss_sm2.h"
+#include "crypto/ss_sm4.h"
 #include "jc_crypto.h"
 
 #define ARGS struct jc_vm *vm, jc_word *a, jc_word *r
@@ -42,6 +50,9 @@
 #define C_AES_CTR 8
 #define C_AES_CFB 9
 #define C_AES_XTS 10
+#define C_SM4_ECB 11
+#define C_SM4_CBC 12
+#define C_SM2 13
 #define C_AES_GCM 0xF1
 #define C_AES_CCM 0xF2
 
@@ -72,6 +83,7 @@ enum { CE_ALG, CE_EXT, CE_CIPHER, CE_PAD, CE_CELLS };
 #define B_DES JC_BLK_DES
 #define B_AES JC_BLK_AES
 #define B_SEED JC_BLK_SEED
+#define B_SM4 JC_BLK_SM4
 
 int jc_blk_setup(struct jc_blk *b, const struct jc_key *k, size_t key_len)
 {
@@ -89,6 +101,11 @@ int jc_blk_setup(struct jc_blk *b, const struct jc_key *k, size_t key_len)
 		b->kind = B_SEED;
 		b->bs = 16;
 		ss_seed_setkey(&b->u.seed, k->c[JC_KC_KEY]);
+		return 0;
+	case JC_KK_SM4:
+		b->kind = B_SM4;
+		b->bs = 16;
+		ss_sm4_setkey(&b->u.sm4, k->c[JC_KC_KEY]);
 		return 0;
 	default:
 		return -1;
@@ -112,6 +129,12 @@ void jc_blk_crypt(const struct jc_blk *b, bool dec, const uint8_t *in, uint8_t *
 			ss_seed_decrypt(&b->u.seed, in, out);
 		else
 			ss_seed_encrypt(&b->u.seed, in, out);
+		break;
+	case B_SM4:
+		if (dec)
+			ss_sm4_decrypt(&b->u.sm4, in, out);
+		else
+			ss_sm4_encrypt(&b->u.sm4, in, out);
 		break;
 	}
 }
@@ -161,6 +184,15 @@ static const struct {
 	{ 0, C_RSA, 15 },
 	{ 0, C_RSA, P_OAEP_SHA512 },
 	{ 0, C_RSA, P_OAEP_EXT },
+	{ 0, C_SM4_ECB, P_NOPAD },
+	{ 0, C_SM4_ECB, P_M1 },
+	{ 0, C_SM4_ECB, P_M2 },
+	{ 0, C_SM4_ECB, P_PKCS5 },
+	{ 0, C_SM4_CBC, P_NOPAD },
+	{ 0, C_SM4_CBC, P_M1 },
+	{ 0, C_SM4_CBC, P_M2 },
+	{ 0, C_SM4_CBC, P_PKCS5 },
+	{ 0, C_SM2, P_NULL },
 };
 
 #define N_CIPHER_ALGS (sizeof(cipher_algs) / sizeof(cipher_algs[0]))
@@ -192,7 +224,6 @@ static jc_ref new_cipher(struct jc_vm *vm, int8_t alg, uint8_t cipher, uint8_t p
 {
 	const char *cls = oneshot ? CRY "Cipher$OneShot" : aead(cipher) ? "jcre/AEADCipherImpl" : "jcre/CipherImpl";
 	struct jc_class *c = rt_class(vm, cls);
-	struct jc_engine *e;
 	uint8_t *s;
 	jc_ref o;
 
@@ -358,6 +389,12 @@ static bool key_fits(uint8_t cipher, const struct jc_key *k)
 	case C_SEED_CBC:
 	case C_SEED_ECB:
 		return k->kind == JC_KK_SEED;
+	case C_SM4_CBC:
+	case C_SM4_ECB:
+		return k->kind == JC_KK_SM4;
+	case C_SM2:
+		return (k->kind == JC_KK_XEC_PUBLIC || k->kind == JC_KK_XEC_PRIVATE) &&
+		       (k->named & 0x7FFF) == JC_NP_SM2;
 	case C_AES_XTS:
 		return k->kind == JC_KK_AES && (k->bits == 256 || k->bits == 512);
 	case C_AES_CBC:
@@ -419,10 +456,13 @@ static int cipher_init_common(struct jc_vm *vm, jc_ref obj, jc_ref key, int8_t m
 	if (iv) {
 		/* no IV for ECB and RSA; one block for the others */
 		if (cs->cipher == C_AES_ECB || cs->cipher == C_DES_ECB || cs->cipher == C_SEED_ECB ||
-		    cs->cipher == C_RSA || (size_t)ivlen != bs)
+		    cs->cipher == C_SM4_ECB || cs->cipher == C_RSA || cs->cipher == C_SM2 || (size_t)ivlen != bs)
 			return jc_crypto_throw(vm, JC_CE_ILLEGAL_VALUE);
 	}
 	if (cs->cipher == C_RSA && cs->pad == P_OAEP_EXT)
+		return jc_crypto_throw(vm, JC_CE_ILLEGAL_VALUE);
+	/* SM2: encryption with the public key, decryption with the private */
+	if (cs->cipher == C_SM2 && (mode == MODE_ENCRYPT) != (k.kind == JC_KK_XEC_PUBLIC))
 		return jc_crypto_throw(vm, JC_CE_ILLEGAL_VALUE);
 	e->init = true;
 	e->mode = (uint8_t)mode;
@@ -738,7 +778,7 @@ static int sym_run(struct jc_vm *vm, struct jc_engine *e, struct cstate *cs, con
 	}
 	if (cs->cipher == C_AES_XTS)
 		return xts_run(vm, cs, k, dec, in, n, out, outmax, final, outlen);
-	cbc = cs->cipher == C_AES_CBC || cs->cipher == C_DES_CBC || cs->cipher == C_SEED_CBC;
+	cbc = cs->cipher == C_AES_CBC || cs->cipher == C_DES_CBC || cs->cipher == C_SEED_CBC || cs->cipher == C_SM4_CBC;
 	if (jc_blk_setup(&b, k, 0) < 0)
 		return jc_crypto_throw(vm, JC_CE_ILLEGAL_VALUE);
 	/* decryption with a padding to remove keeps a whole last block back
@@ -949,6 +989,41 @@ static int rsa_final(struct jc_vm *vm, struct jc_engine *e, struct cstate *cs, c
 }
 
 /* ------------------------------------------------------------------------
+ * SM2
+ * ---------------------------------------------------------------------- */
+
+/* the whole message or ciphertext in doFinal (no update): out holds up to
+ * 97 bytes more than in */
+static int sm2_final(struct jc_vm *vm, struct jc_engine *e, const struct jc_key *k, const uint8_t *in, size_t n,
+		     uint8_t *out, size_t *outlen)
+{
+	struct ss_ecp_curve c;
+	int len;
+
+	if (jc_key_ecp(vm, k, &c) < 0)
+		return -1;
+	if (e->mode == MODE_ENCRYPT) {
+		struct ss_ecp_point p;
+
+		if (ss_ecp_decode(&c, &p, k->c[JC_KC_ENCODED], k->len[JC_KC_ENCODED]) < 0)
+			return jc_crypto_throw(vm, JC_CE_ILLEGAL_VALUE);
+		len = ss_sm2_encrypt(&c, &p, in, n, out, jc_random, NULL);
+		if (len < 0)
+			return jc_crypto_throw(vm, JC_CE_ILLEGAL_VALUE);
+	} else {
+		struct ss_mpi d;
+
+		ss_mpi_from_bytes(&d, k->c[JC_KC_ENCODED], k->len[JC_KC_ENCODED]);
+		len = ss_sm2_decrypt(&c, &d, in, n, out);
+		ss_ct_memzero(&d, sizeof(d));
+		if (len < 0)
+			return jc_crypto_throw(vm, JC_CE_ILLEGAL_USE);
+	}
+	*outlen = (size_t)len;
+	return 0;
+}
+
+/* ------------------------------------------------------------------------
  * update and doFinal
  * ---------------------------------------------------------------------- */
 
@@ -980,7 +1055,25 @@ static int cipher_op(struct jc_vm *vm, jc_word *a, jc_word *r, bool final)
 		return jc_throw(vm, JC_EXC_SYSTEM, JC_SE_NO_RESOURCE);
 	memcpy(ibuf, in + ioff, (size_t)ilen);
 	outmax = (size_t)(ol - ooff);
-	if (cs->cipher == C_RSA) {
+	if (cs->cipher == C_SM2) {
+		/* the Java Card API, Cipher.CIPHER_SM2: no update */
+		uint8_t *obuf = final ? SS_ALLOC_N((size_t)ilen + 2 * SS_ECP_MAX_BYTES + 1 + SS_SM2_HASH) : NULL;
+
+		if (!final) {
+			rc = jc_crypto_throw(vm, JC_CE_ILLEGAL_USE);
+		} else if (!obuf) {
+			rc = jc_throw(vm, JC_EXC_SYSTEM, JC_SE_NO_RESOURCE);
+		} else {
+			rc = sm2_final(vm, e, &k, ibuf, (size_t)ilen, obuf, &outlen);
+			if (rc == 0 && outlen > outmax)
+				rc = jc_throw(vm, JC_EXC_ARRAY_INDEX, 0);
+			if (rc == 0)
+				rc = jc_heap_write(vm, oo, out + ooff, obuf, outlen, false);
+			ss_ct_memzero(obuf, (size_t)ilen + 2 * SS_ECP_MAX_BYTES + 1 + SS_SM2_HASH);
+		}
+		if (obuf)
+			SS_FREE(obuf);
+	} else if (cs->cipher == C_RSA) {
 		if (!final) {
 			if (cs->rlen + ilen > (int)sizeof(cs->rbuf)) {
 				rc = jc_crypto_throw(vm, JC_CE_ILLEGAL_USE);
@@ -1449,15 +1542,32 @@ static int aead_verify_tag(ARGS)
 #define KA_EC_SVDP_DH_PLAIN_XY 6
 #define KA_DH_PLAIN 7
 #define KA_XDH 8
+#define KA_SM2 9
+#define KA_SM2_CONF 10
+
+/* the parameters of an SM2 key exchange, copied at init() */
+struct sm2ka {
+	bool initiator, conf_set;
+	uint16_t len; /* of the shared key */
+	uint8_t r[SS_ECP_MAX_BYTES]; /* the own ephemeral private key */
+	uint8_t peer_r[2 * SS_ECP_MAX_BYTES + 1]; /* the other's ephemeral public key */
+	uint8_t peer_r_len;
+	uint8_t z_own[SS_SM2_HASH]; /* Z of this party */
+	uint8_t peer_id[255];
+	uint8_t peer_id_len;
+	uint8_t conf[SS_SM2_HASH]; /* the other party's confirmation */
+};
+
+/* the longest shared key: it and two hashes in one answer */
+#define SM2_KEY_MAX (SS_RSA_MAX_BYTES - 2 * SS_SM2_HASH)
 
 static int ka_get_instance(ARGS)
 {
 	int8_t alg = (int8_t)a[0];
 	struct jc_class *c = rt_class(vm, "jcre/KeyAgreementImpl");
-	struct jc_engine *e;
 	jc_ref o;
 
-	if (alg < KA_EC_SVDP_DH || alg > KA_XDH || !c)
+	if (alg < KA_EC_SVDP_DH || alg > KA_SM2_CONF || !c)
 		return jc_crypto_throw(vm, JC_CE_NO_SUCH_ALGORITHM);
 	o = jc_new_instance(vm, c, vm->caller_ctx);
 	if (!o)
@@ -1484,7 +1594,11 @@ static int ka_init(ARGS)
 	alg = (int8_t)jc_get_short(s + 2 * CE_ALG);
 	if (jc_init_key(vm, jc_arg_ref(a, 1), &k) < 0)
 		return -1;
-	if (alg == KA_DH_PLAIN)
+	if (alg == KA_SM2 || alg == KA_SM2_CONF)
+		/* these need their parameters (init with an
+		 * SM2KeyAgreementParameterSpec) */
+		ok = false;
+	else if (alg == KA_DH_PLAIN)
 		ok = k.kind == JC_KK_DH_PRIVATE;
 	else if (alg == KA_XDH)
 		ok = k.kind == JC_KK_XEC_PRIVATE && ((k.named & 0x7FFF) == 259 || (k.named & 0x7FFF) == 516);
@@ -1502,8 +1616,219 @@ static int ka_init(ARGS)
 	return 0;
 }
 
+/* a method of the applet's SM2KeyAgreementParameterSpec without arguments */
+static int spec_call(struct jc_vm *vm, jc_ref spec, struct jc_class *iface, uint8_t token, jc_word *ret)
+{
+	struct jc_obj *o = jc_obj(vm, spec);
+	struct jc_class *c = o ? jc_obj_class(vm, o) : NULL;
+	jc_word arg = (jc_word)spec;
+	uint8_t caller = vm->caller_ctx;
+	struct jc_target t;
+	int rc;
+
+	if (!c || jc_resolve_interface(vm, c, iface, token, &t) < 0)
+		return jc_throw(vm, JC_EXC_SECURITY, 0);
+	ret[0] = ret[1] = 0;
+	rc = jc_invoke(vm, &t, &arg, 1, ret, o->ctx);
+	vm->caller_ctx = caller;
+	return rc;
+}
+
+/* a byte array of the spec (getInitiatorID(), ...): its bytes, -1 with an
+ * exception, 0 with *data NULL for null */
+static int spec_bytes(struct jc_vm *vm, jc_ref spec, struct jc_class *iface, uint8_t token, uint8_t **data,
+		      uint16_t *len)
+{
+	jc_word ret[2];
+
+	*data = NULL;
+	*len = 0;
+	if (spec_call(vm, spec, iface, token, ret) < 0)
+		return -1;
+	if (!ret[0])
+		return 0;
+	return jc_byte_array(vm, (jc_ref)ret[0], JC_ACC_READ, data, len, NULL);
+}
+
+/* tokens of SM2KeyAgreementParameterSpec */
+enum {
+	SPEC_INITIATOR_ID,
+	SPEC_RESPONDER_ID,
+	SPEC_IS_INITIATOR,
+	SPEC_LENGTH,
+	SPEC_EPH_PRIVATE,
+	SPEC_EPH_PUBLIC,
+	SPEC_CONFIRMATION
+};
+
+/* an initialized SM2 private key of a key exchange */
+static int sm2_private(struct jc_vm *vm, jc_ref ref, struct jc_key *k)
+{
+	if (jc_init_key(vm, ref, k) < 0)
+		return -1;
+	if (k->kind != JC_KK_XEC_PRIVATE || (k->named & 0x7FFF) != JC_NP_SM2)
+		return jc_crypto_throw(vm, JC_CE_ILLEGAL_VALUE);
+	if (!jc_key_initialized(k))
+		return jc_crypto_throw(vm, JC_CE_UNINITIALIZED_KEY);
+	return 0;
+}
+
+/* the public point of an SM2 private key */
+static void sm2_public(const struct ss_ecp_curve *c, const uint8_t *d, size_t dl, struct ss_ecp_point *p)
+{
+	struct ss_mpi s;
+
+	ss_mpi_from_bytes(&s, d, dl);
+	ss_ecp_mul(c, p, &s, NULL);
+	ss_ct_memzero(&s, sizeof(s));
+}
+
+static int ka_init_sm2(struct jc_vm *vm, jc_ref obj, jc_ref key, jc_ref spec)
+{
+	struct jc_class *iface = jc_api_class(vm, SEC "SM2KeyAgreementParameterSpec");
+	struct jc_obj *so = jc_obj(vm, spec);
+	struct jc_class *sc = so ? jc_obj_class(vm, so) : NULL;
+	struct jc_key k, eph;
+	struct jc_engine *e;
+	struct sm2ka st;
+	struct ss_ecp_curve c;
+	struct ss_ecp_point p;
+	uint8_t *id, *pub, *conf, id_a[255], id_b[255];
+	uint16_t la, lb, lp, lc;
+	jc_word ret[2];
+	int rc = -1;
+
+	if (sm2_private(vm, key, &k) < 0)
+		return -1;
+	if (!spec)
+		return jc_crypto_throw(vm, JC_CE_ILLEGAL_VALUE);
+	if (!iface || !sc || !jc_class_implements(sc, iface))
+		return jc_crypto_throw(vm, JC_CE_NO_SUCH_ALGORITHM);
+	memset(&st, 0, sizeof(st));
+	if (spec_call(vm, spec, iface, SPEC_IS_INITIATOR, ret) < 0)
+		return -1;
+	st.initiator = ret[0] != 0;
+	if (spec_call(vm, spec, iface, SPEC_LENGTH, ret) < 0)
+		return -1;
+	if ((int16_t)ret[0] <= 0 || (int16_t)ret[0] > SM2_KEY_MAX)
+		return jc_crypto_throw(vm, JC_CE_ILLEGAL_VALUE);
+	st.len = (uint16_t)ret[0];
+	if (spec_call(vm, spec, iface, SPEC_EPH_PRIVATE, ret) < 0 || sm2_private(vm, (jc_ref)ret[0], &eph) < 0)
+		return -1;
+	if (jc_key_ecp(vm, &k, &c) < 0)
+		return -1;
+	memcpy(st.r, eph.c[JC_KC_ENCODED], eph.len[JC_KC_ENCODED]);
+	/* the identities, the other's ephemeral key, the confirmation; each
+	 * copied before the next call, which may move the heap */
+	if (spec_bytes(vm, spec, iface, SPEC_INITIATOR_ID, &id, &la) < 0)
+		goto out;
+	if (!id || la > sizeof(id_a)) {
+		rc = jc_crypto_throw(vm, JC_CE_ILLEGAL_VALUE);
+		goto out;
+	}
+	memcpy(id_a, id, la);
+	if (spec_bytes(vm, spec, iface, SPEC_RESPONDER_ID, &id, &lb) < 0)
+		goto out;
+	if (!id || lb > sizeof(id_b)) {
+		rc = jc_crypto_throw(vm, JC_CE_ILLEGAL_VALUE);
+		goto out;
+	}
+	memcpy(id_b, id, lb);
+	sm2_public(&c, k.c[JC_KC_ENCODED], k.len[JC_KC_ENCODED], &p);
+	ss_sm2_z(&c, st.initiator ? id_a : id_b, st.initiator ? la : lb, &p, st.z_own);
+	st.peer_id_len = (uint8_t)(st.initiator ? lb : la);
+	memcpy(st.peer_id, st.initiator ? id_b : id_a, st.peer_id_len);
+	if (spec_bytes(vm, spec, iface, SPEC_EPH_PUBLIC, &pub, &lp) < 0)
+		goto out;
+	if (!pub || lp > sizeof(st.peer_r) || ss_ecp_decode(&c, &p, pub, lp) < 0) {
+		rc = jc_crypto_throw(vm, JC_CE_ILLEGAL_VALUE);
+		goto out;
+	}
+	memcpy(st.peer_r, pub, lp);
+	st.peer_r_len = (uint8_t)lp;
+	if (spec_bytes(vm, spec, iface, SPEC_CONFIRMATION, &conf, &lc) < 0)
+		goto out;
+	if (conf) {
+		if (lc != SS_SM2_HASH) {
+			rc = jc_crypto_throw(vm, JC_CE_ILLEGAL_VALUE);
+			goto out;
+		}
+		memcpy(st.conf, conf, SS_SM2_HASH);
+		st.conf_set = true;
+	}
+	e = jc_engine_of(vm, obj, sizeof(struct sm2ka));
+	if (!e) {
+		rc = jc_throw(vm, JC_EXC_SYSTEM, JC_SE_NO_RESOURCE);
+		goto out;
+	}
+	memcpy(e->data, &st, sizeof(st));
+	e->init = true;
+	e->key = k.ref;
+	rc = 0;
+out:
+	ss_ct_memzero(&st, sizeof(st));
+	return rc;
+}
+
+/* the SM2 key exchange: the key, with the confirmations the own one (SA
+ * or SB) and for the responder the one it expects from the initiator */
+static int ka_sm2(struct jc_vm *vm, struct jc_engine *e, int8_t alg, const struct jc_key *k, const uint8_t *in,
+		  size_t n, uint8_t *res, size_t *olen)
+{
+	struct sm2ka *st = (struct sm2ka *)e->data;
+	struct ss_ecp_curve c;
+	struct ss_ecp_point own_p, own_r, peer_p, peer_r;
+	struct ss_mpi d, rr;
+	struct ss_sm2_party party = { &d, &rr, &own_p, &own_r };
+	uint8_t z_peer[SS_SM2_HASH], s_own[SS_SM2_HASH], s_peer[SS_SM2_HASH];
+	int rc = 0;
+
+	if (e->size < sizeof(struct sm2ka) || jc_key_ecp(vm, k, &c) < 0)
+		return -1;
+	if (ss_ecp_decode(&c, &peer_p, in, n) < 0 || ss_ecp_decode(&c, &peer_r, st->peer_r, st->peer_r_len) < 0)
+		return jc_crypto_throw(vm, JC_CE_ILLEGAL_VALUE);
+	ss_sm2_z(&c, st->peer_id, st->peer_id_len, &peer_p, z_peer);
+	ss_mpi_from_bytes(&d, k->c[JC_KC_ENCODED], k->len[JC_KC_ENCODED]);
+	ss_mpi_from_bytes(&rr, st->r, c.len);
+	ss_ecp_mul(&c, &own_p, &d, NULL);
+	ss_ecp_mul(&c, &own_r, &rr, NULL);
+	if (ss_sm2_exchange(&c, st->initiator, &party, &peer_p, &peer_r, st->initiator ? st->z_own : z_peer,
+			    st->initiator ? z_peer : st->z_own, res, st->len, s_own, s_peer) < 0) {
+		rc = jc_crypto_throw(vm, JC_CE_ILLEGAL_VALUE);
+	} else if (alg == KA_SM2_CONF && st->conf_set && ss_ct_memcmp(s_peer, st->conf, SS_SM2_HASH) != 0) {
+		/* the other party's confirmation does not hold */
+		rc = jc_crypto_throw(vm, JC_CE_ILLEGAL_VALUE);
+	} else {
+		*olen = st->len;
+		if (alg == KA_SM2_CONF) {
+			memcpy(res + *olen, s_own, SS_SM2_HASH);
+			*olen += SS_SM2_HASH;
+			if (!st->initiator) {
+				memcpy(res + *olen, s_peer, SS_SM2_HASH);
+				*olen += SS_SM2_HASH;
+			}
+		}
+	}
+	ss_ct_memzero(&d, sizeof(d));
+	ss_ct_memzero(&rr, sizeof(rr));
+	/* the next exchange needs init() again */
+	e->init = false;
+	memset(e->data, 0, e->size);
+	return rc;
+}
+
 static int ka_init_spec(ARGS)
 {
+	uint8_t *s = ce_state(vm, jc_arg_ref(a, 0));
+	int8_t alg;
+
+	if (!s)
+		return jc_throw(vm, JC_EXC_NULL, 0);
+	alg = (int8_t)jc_get_short(s + 2 * CE_ALG);
+	if (alg == KA_SM2 || alg == KA_SM2_CONF) {
+		(void)r;
+		return ka_init_sm2(vm, jc_arg_ref(a, 0), jc_arg_ref(a, 1), jc_arg_ref(a, 2));
+	}
 	if (jc_arg_ref(a, 2))
 		return jc_crypto_throw(vm, JC_CE_ILLEGAL_VALUE);
 	return ka_init(vm, a, r);
@@ -1670,6 +1995,9 @@ static int ka_generate(ARGS)
 		olen = n;
 	} else if (alg == KA_EC_PACE_GM) {
 		if (ka_pace_gm(vm, &k, in, (size_t)a[3], res, &olen) < 0)
+			return -1;
+	} else if (alg == KA_SM2 || alg == KA_SM2_CONF) {
+		if (ka_sm2(vm, e, alg, &k, in, (size_t)a[3], res, &olen) < 0)
 			return -1;
 	} else if (ka_ec(vm, alg, &k, in, (size_t)a[3], res, &olen) < 0) {
 		return -1;

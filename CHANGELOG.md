@@ -217,6 +217,14 @@ CC BY-SA 4.0.
   and 24 scripts of `jcvm` with answers checked against the reference
   implementation (the differences, where the simulator does not follow the
   specifications, are listed in `tests/javacard/README.md`).
+- SM2, SM3 and SM4 in the crypto library (`ss_sm2`, SM3 in `ss_hash`, `ss_sm4`)
+  and in the Java Card API: MessageDigest.ALG_SM3, SM4 keys (TYPE_SM4, also
+  transient through ALG_TYPE_SM4), Cipher SM4 in ECB and CBC with all paddings,
+  the CBC-MAC of SM4, SM2 keys with NamedParameterSpec.SM2, SM2 signatures with
+  SM3 over Z of the default identity (DER), SM2 encryption (C1 || C2 || C3) and
+  the key exchange of KeyAgreement.ALG_SM2 and ALG_SM2_WITH_CONFIRMATION with
+  the applet's SM2KeyAgreementParameterSpec. Test `crypto_sm` of `jcvm` against
+  Bouncy Castle and cryptography, SM vectors of gmssl in `pkcrypto`.
 - Fixed: a point multiplied in place on a binary curve (`ss_ec2m_mul()` with the
   result in place of the point) came out wrong. A command answered `6Cxx` again
   after its repetition with that Le is no longer repeated without end

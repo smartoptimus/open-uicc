@@ -106,7 +106,7 @@ What the card does
 - A Java Card virtual machine and runtime environment (Java Card 3.2 Classic): CAP
   files (compact format 2.1 to 2.3) loaded through the ISD, linked by token against
   `java.lang`, `javacard.framework`, `javacard.security` and `javacardx.crypto`
-  implemented in C (the algorithms of the API 3.2 but SM2, SM3 and SM4 so far); the byte code interpreter
+  implemented in C (all algorithms of the API 3.2, SM2, SM3 and SM4 included); the byte code interpreter
   with the int type; the firewall of contexts with shareable interfaces, entry point
   objects, global arrays and array views; transient memory, transactions, object
   deletion; applets selected on any channel (MultiSelectable), AppletEvent,

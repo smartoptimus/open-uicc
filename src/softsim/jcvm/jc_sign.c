@@ -10,8 +10,11 @@
  * HMAC (RFC 2104). Signatures: RSA with PKCS #1 v1.5 and PSS (RFC 8017; the
  * salt as long as the digest), ISO/IEC 9796-2 scheme 1 (with and without
  * message recovery); DSA (FIPS 186-4) and ECDSA (ANSI X9.62, SEC 1 4.1) in
- * DER or plain r || s; EdDSA (RFC 8032). What is refused and how follows
- * the reference implementation, the Oracle Java Card simulator.
+ * DER or plain r || s; EdDSA (RFC 8032); the CBC-MAC of SM4 and SM2
+ * signatures (GM/T 0003.2-2012) with SM3 over Z || M, Z of the default
+ * identity of GM/T 0009-2012 ("1234567812345678"), r and s in DER. What is
+ * refused and how follows the reference implementation, the Oracle Java
+ * Card simulator.
  */
 
 #include <string.h>
@@ -22,6 +25,7 @@
 #include "crypto/ss_ed.h"
 #include "crypto/ss_hash.h"
 #include "crypto/ss_rsa.h"
+#include "crypto/ss_sm2.h"
 #include "jc_crypto.h"
 
 #define ARGS struct jc_vm *vm, jc_word *a, jc_word *r
@@ -36,6 +40,8 @@
 #define S_HMAC 7
 #define S_ECDSA_PLAIN 9
 #define S_AES_CMAC128 10
+#define S_SM2 11
+#define S_SM4_MAC128 12
 #define S_EDDSA 13
 #define S_ED25519 15
 #define S_ED448 16
@@ -111,6 +117,11 @@ static const struct {
 	{ 0, 5, S_ECDSA_PLAIN, P_NULL },
 	{ 0, 6, S_ECDSA_PLAIN, P_NULL },
 	{ 0, 7, S_ECDSA_PLAIN, P_NULL },
+	{ 0, 12, S_SM2, P_NULL },
+	{ 0, 0, S_SM4_MAC128, P_NOPAD },
+	{ 0, 0, S_SM4_MAC128, P_M1 },
+	{ 0, 0, S_SM4_MAC128, P_M2 },
+	{ 0, 0, S_SM4_MAC128, P_PKCS5 },
 };
 
 #define N_SIG_ALGS (sizeof(sig_algs) / sizeof(sig_algs[0]))
@@ -137,7 +148,6 @@ static jc_ref new_sig(struct jc_vm *vm, unsigned int i, bool ext, bool oneshot)
 {
 	const char *cls = oneshot ? SEC "Signature$OneShot" : "jcre/SignatureImpl";
 	struct jc_class *c = rt_class(vm, cls);
-	struct jc_engine *e;
 	uint8_t *s;
 	jc_ref o;
 
@@ -273,6 +283,8 @@ struct sstate {
 	uint16_t rec_len;
 	bool rec_full;
 	uint8_t rec[SS_RSA_MAX_BYTES];
+	/* SM2: Z of the signer */
+	uint8_t z[SS_SM2_HASH];
 	/* EdDSA: the message */
 	uint16_t mlen;
 	uint8_t msg[];
@@ -303,7 +315,8 @@ static int st_get(struct jc_vm *vm, jc_ref obj, struct jc_engine **e, struct sst
 
 static bool is_mac(uint8_t cipher)
 {
-	return cipher == S_DES_MAC8 || cipher == S_AES_MAC128 || cipher == S_AES_CMAC128 || cipher == S_HMAC;
+	return cipher == S_DES_MAC8 || cipher == S_AES_MAC128 || cipher == S_AES_CMAC128 || cipher == S_HMAC ||
+	       cipher == S_SM4_MAC128;
 }
 
 static bool is_eddsa(uint8_t cipher)
@@ -328,6 +341,11 @@ static bool key_fits(const struct sstate *st, const struct jc_key *k, int8_t mod
 		return k->kind == JC_KK_DES;
 	case S_AES_MAC128:
 		return k->kind == JC_KK_AES && k->bits <= 256;
+	case S_SM4_MAC128:
+		return k->kind == JC_KK_SM4;
+	case S_SM2:
+		return (mode == MODE_SIGN ? k->kind == JC_KK_XEC_PRIVATE : k->kind == JC_KK_XEC_PUBLIC) &&
+		       (k->named & 0x7FFF) == JC_NP_SM2;
 	case S_AES_CMAC128:
 		return k->kind == JC_KK_AES && (k->bits == 128 || k->bits == 256);
 	case S_HMAC:
@@ -366,15 +384,43 @@ static void mac_reset(struct sstate *st, const struct jc_key *k)
 		ss_hmac_init((struct ss_hmac *)&st->h, md_of(st), k->c[JC_KC_KEY], k->len[JC_KC_KEY]);
 }
 
+/* the digest of a new message: SM2 hashes Z || M */
+static void hash_start(struct sstate *st)
+{
+	ss_hash_init(&st->h, md_of(st));
+	if (st->cipher == S_SM2)
+		ss_hash_update(&st->h, st->z, SS_SM2_HASH);
+}
+
 static void sig_restart(struct sstate *st, const struct jc_key *k)
 {
 	if (is_mac(st->cipher)) {
 		mac_reset(st, k);
 	} else {
-		ss_hash_init(&st->h, md_of(st));
+		hash_start(st);
 		st->mlen = 0;
 	}
 	st->hashing = true;
+}
+
+/* SM2: Z of the default identity and the signer's public key */
+static int sm2_z(struct jc_vm *vm, const struct jc_key *k, uint8_t z[SS_SM2_HASH])
+{
+	struct ss_ecp_curve c;
+	struct ss_ecp_point p;
+
+	if (jc_key_ecp(vm, k, &c) < 0)
+		return -1;
+	if (k->kind == JC_KK_XEC_PRIVATE) {
+		struct ss_mpi d;
+
+		ss_mpi_from_bytes(&d, k->c[JC_KC_ENCODED], k->len[JC_KC_ENCODED]);
+		ss_ecp_mul(&c, &p, &d, NULL);
+		ss_ct_memzero(&d, sizeof(d));
+	} else if (ss_ecp_decode(&c, &p, k->c[JC_KC_ENCODED], k->len[JC_KC_ENCODED]) < 0) {
+		return jc_crypto_throw(vm, JC_CE_ILLEGAL_VALUE);
+	}
+	return ss_sm2_z(&c, ss_sm2_default_id, sizeof(ss_sm2_default_id), &p, z);
 }
 
 static int sig_init_common(struct jc_vm *vm, jc_ref obj, jc_ref key, int8_t mode, const uint8_t *param, int16_t plen,
@@ -397,7 +443,7 @@ static int sig_init_common(struct jc_vm *vm, jc_ref obj, jc_ref key, int8_t mode
 	if (have_param) {
 		size_t bs = k.kind == JC_KK_DES ? 8 : 16;
 
-		if (st->cipher == S_DES_MAC8 || st->cipher == S_AES_MAC128) {
+		if (st->cipher == S_DES_MAC8 || st->cipher == S_AES_MAC128 || st->cipher == S_SM4_MAC128) {
 			if ((size_t)plen != bs)
 				return jc_crypto_throw(vm, JC_CE_ILLEGAL_VALUE);
 			memcpy(st->iv, param, bs);
@@ -412,6 +458,8 @@ static int sig_init_common(struct jc_vm *vm, jc_ref obj, jc_ref key, int8_t mode
 	} else if (st->pad == P_PSS_EXT) {
 		return jc_crypto_throw(vm, JC_CE_ILLEGAL_VALUE);
 	}
+	if (st->cipher == S_SM2 && sm2_z(vm, &k, st->z) < 0)
+		return -1;
 	e->init = true;
 	e->mode = (uint8_t)mode;
 	e->key = key;
@@ -889,6 +937,39 @@ static int iso9796_encode(uint8_t *em, size_t klen, enum ss_hash_alg alg, const 
 }
 
 /* sign or verify with the digest h; sig is in/out */
+/* SM2 (GM/T 0003.2 6.1, 7.1) of the hash e = SM3(Z || M) */
+static int sm2_sig(struct jc_vm *vm, const struct jc_key *k, bool sign, const uint8_t *h, size_t hl, uint8_t *sig,
+		   size_t *siglen, bool *ok)
+{
+	struct ss_ecp_curve c;
+	struct ss_mpi rr, ss;
+
+	if (jc_key_ecp(vm, k, &c) < 0)
+		return -1;
+	if (sign) {
+		struct ss_mpi d;
+		int rc;
+
+		ss_mpi_from_bytes(&d, k->c[JC_KC_ENCODED], k->len[JC_KC_ENCODED]);
+		rc = ss_sm2_sign(&c, &d, h, hl, &rr, &ss, jc_random, NULL);
+		ss_ct_memzero(&d, sizeof(d));
+		if (rc < 0)
+			return jc_crypto_throw(vm, JC_CE_ILLEGAL_VALUE);
+		*siglen = der_sig(sig, &rr, &ss);
+		return 0;
+	}
+	*ok = false;
+	{
+		struct ss_ecp_point p;
+
+		if (ss_ecp_decode(&c, &p, k->c[JC_KC_ENCODED], k->len[JC_KC_ENCODED]) < 0 ||
+		    der_parse(sig, *siglen, &rr, &ss) < 0)
+			return 0;
+		*ok = ss_sm2_verify(&c, &p, h, hl, &rr, &ss);
+	}
+	return 0;
+}
+
 static int pk_op(struct jc_vm *vm, struct jc_engine *e, struct sstate *st, const struct jc_key *k, const uint8_t *h,
 		 size_t hl, uint8_t *sig, size_t *siglen, bool *ok)
 {
@@ -899,6 +980,8 @@ static int pk_op(struct jc_vm *vm, struct jc_engine *e, struct sstate *st, const
 
 	if (st->cipher == S_DSA || st->cipher == S_ECDSA || st->cipher == S_ECDSA_PLAIN)
 		return ecdsa(vm, st, k, sign, h, hl, sig, siglen, ok);
+	if (st->cipher == S_SM2)
+		return sm2_sig(vm, k, sign, h, hl, sig, siglen, ok);
 	/* RSA */
 	klen = k->bits / 8;
 	if (sign) {
@@ -1071,7 +1154,7 @@ static int finish(struct jc_vm *vm, struct jc_engine *e, struct sstate *st, cons
 	} else {
 		ss_hash_final(&st->h, h);
 	}
-	ss_hash_init(&st->h, md_of(st));
+	hash_start(st);
 	rc = pk_op(vm, e, st, k, h, hl, sig, siglen, ok);
 	st->rec_len = 0;
 	return rc;
@@ -1189,7 +1272,13 @@ static int sig_length(ARGS)
 		break;
 	case S_AES_MAC128:
 	case S_AES_CMAC128:
+	case S_SM4_MAC128:
 		r[0] = 16;
+		break;
+	case S_SM2:
+		/* r and s of up to 32 bytes, a zero first when the top bit is
+		 * set */
+		r[0] = 72;
 		break;
 	case S_HMAC:
 		r[0] = (jc_word)ss_hash_len(md_of(st));

@@ -4,8 +4,9 @@
 digests and HMAC, SEED, elliptic curves over prime and binary fields,
 EdDSA, X448 and RSA of the crypto library, computed here with other
 implementations: Python's integers, hashlib and hmac, the packages
-'cryptography' (SEED, Ed25519, Ed448, X448), 'pycryptodome' (RIPEMD-160,
-RSA with PKCS #1) and 'ecdsa' (the prime curves), the binary curves of SEC 2
+'cryptography' (SEED, Ed25519, Ed448, X448, SM3, SM4), 'pycryptodome'
+(RIPEMD-160, RSA with PKCS #1), 'gmssl' (SM2 signatures and encryption) and
+'ecdsa' (the prime curves), the binary curves of SEC 2
 from OpenSSL ('openssl ecparam -param_enc explicit') with a plain Python
 point arithmetic, which is checked against keys from OpenSSL.
 
@@ -32,9 +33,10 @@ from Crypto.PublicKey import RSA  # noqa: E402
 from Crypto.Signature import pkcs1_15, pss  # noqa: E402
 from Crypto.Util.number import getPrime  # noqa: E402
 from cryptography.hazmat.decrepit.ciphers.algorithms import SEED  # noqa: E402
-from cryptography.hazmat.primitives import serialization  # noqa: E402
+from cryptography.hazmat.primitives import hashes, serialization  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric import ed448, ed25519, x448  # noqa: E402
-from cryptography.hazmat.primitives.ciphers import Cipher, modes  # noqa: E402
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes  # noqa: E402
+from gmssl import sm2  # noqa: E402
 
 rnd = random.Random(20261224)
 
@@ -264,4 +266,33 @@ for bits in (512, 1024, 2048):
     msg = rbytes(30)
     out.append(f"rsa_p1 {PKCS1_v1_5.new(key, randfunc=rbytes).encrypt(msg).hex()} {msg.hex()}")
 
+# SM3, SM4 (package cryptography) and SM2 (gmssl, its random numbers from
+# a seeded generator), with their own random numbers
+srnd = random.Random(3)
+
+
+def sbytes(n):
+    return bytes(srnd.getrandbits(8) for _ in range(n))
+
+
+for n in (0, 3, 55, 56, 64, 100, 200):
+    m = b"abc" if n == 3 else sbytes(n)
+    d = hashes.Hash(hashes.SM3())
+    d.update(m)
+    out.append(f"sm3 {hx(m)} {d.finalize().hex()}")
+for _ in range(4):
+    k, p = sbytes(16), sbytes(16)
+    e = Cipher(algorithms.SM4(k), modes.ECB()).encryptor()
+    out.append(f"sm4 {k.hex()} {p.hex()} {(e.update(p) + e.finalize()).hex()}")
+gm_n = int(sm2.default_ecc_table["n"], 16)
+sm2.func.random_hex = lambda n: "%0*x" % (n, srnd.getrandbits(4 * n))
+for i in range(3):
+    d = "%064x" % srnd.randrange(1, gm_n - 1)
+    pub = sm2.CryptSM2(private_key=d, public_key="")._kg(int(d, 16), sm2.default_ecc_table["g"])
+    c = sm2.CryptSM2(private_key=d, public_key=pub)
+    m = sbytes(20 + 30 * i)
+    sig = c.sign_with_sm3(m, sm2.func.random_hex(64))
+    out.append(f"sm2sig {d} 04{pub} {m.hex()} {sig[:64]} {sig[64:]}")
+    ct = c.encrypt(m)
+    out.append(f"sm2enc {d} 04{ct.hex()} {m.hex()}")
 print("\n".join(out))

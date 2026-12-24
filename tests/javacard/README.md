@@ -39,6 +39,14 @@ answer of the specification:
 | `crypto_xec` | `ed-kp-gen` and the steps after it | `NO_SUCH_ALGORITHM` from `KeyPair.genKeyPair(NamedParameterSpec)` for any curve | The keys generated on the named curve |
 | `crypto_keypair` | `kpe-e` | The RSA public exponent always 65537 | An exponent set before `genKeyPair()` is kept (API `KeyPair.genKeyPair()`) |
 
+The simulator has no SM2, SM3 or SM4 (`NO_SUCH_ALGORITHM`). The answers of
+`crypto_sm.script` therefore come from other implementations: SM3 and SM4 (also
+its CBC-MAC) from the package cryptography, SM2 signatures, ciphertexts
+(C1 || C2 || C3 of GM/T 0003.4-2012) and the key exchange with its
+confirmations (GM/T 0003.3-2012) from Bouncy Castle, with the keys of the
+example of GM/T 0003.5. A signature of this virtual machine is checked by a
+verification in the same command, a ciphertext by its length.
+
 The simulator also stops answering on some steps, which the scripts therefore
 leave out of one run: `Cipher.init(null, ...)` (here `ILLEGAL_VALUE`, as the
 simulator answers for `Signature.init`), RSA PSS signatures with CRT keys, and too

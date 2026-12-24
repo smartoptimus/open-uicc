@@ -4,8 +4,8 @@
  * Message digests behind one interface (see ss_hash.h): the compression
  * functions of SHA-512 (FIPS 180-4 6.4) and RIPEMD-160 (ISO/IEC 10118-3
  * clause 7, the description of Dobbertin, Bosselaers and Preneel), the
- * sponge of FIPS 202 on Keccak-f[1600], and those of MD5, SHA-1 and SHA-256
- * from their own files.
+ * sponge of FIPS 202 on Keccak-f[1600], SM3 (GB/T 32905-2016), and those
+ * of MD5, SHA-1 and SHA-256 from their own files.
  */
 
 #include <string.h>
@@ -154,7 +154,7 @@ static void rmd160_compress(uint32_t h[5], const uint8_t *block)
 
 size_t ss_hash_len(enum ss_hash_alg alg)
 {
-	static const uint8_t len[] = { 16, 20, 20, 28, 32, 48, 64, 28, 32, 48, 64, 0 };
+	static const uint8_t len[] = { 16, 20, 20, 28, 32, 48, 64, 28, 32, 48, 64, 0, 32 };
 
 	return len[alg];
 }
@@ -179,9 +179,77 @@ size_t ss_hash_block(enum ss_hash_alg alg)
 	}
 }
 
+/* SM3 (GB/T 32905-2016 5.3): the message expansion and the compression
+ * function CF */
+static uint32_t rol32(uint32_t x, unsigned int n)
+{
+	n &= 31;
+	return n ? x << n | x >> (32 - n) : x;
+}
+
+static uint32_t sm3_p0(uint32_t x)
+{
+	return x ^ rol32(x, 9) ^ rol32(x, 17);
+}
+
+static uint32_t sm3_p1(uint32_t x)
+{
+	return x ^ rol32(x, 15) ^ rol32(x, 23);
+}
+
+static void sm3_compress(uint32_t v[8], const uint8_t *block)
+{
+	uint32_t w[68], a, b, c, d, e, f, g, h, ss1, ss2, tt1, tt2, ff, gg;
+	unsigned int j;
+
+	for (j = 0; j < 16; j++)
+		w[j] = (uint32_t)block[4 * j] << 24 | (uint32_t)block[4 * j + 1] << 16 |
+		       (uint32_t)block[4 * j + 2] << 8 | block[4 * j + 3];
+	for (j = 16; j < 68; j++)
+		w[j] = sm3_p1(w[j - 16] ^ w[j - 9] ^ rol32(w[j - 3], 15)) ^ rol32(w[j - 13], 7) ^ w[j - 6];
+	a = v[0];
+	b = v[1];
+	c = v[2];
+	d = v[3];
+	e = v[4];
+	f = v[5];
+	g = v[6];
+	h = v[7];
+	for (j = 0; j < 64; j++) {
+		ss1 = rol32(rol32(a, 12) + e + rol32(j < 16 ? 0x79cc4519 : 0x7a879d8a, j), 7);
+		ss2 = ss1 ^ rol32(a, 12);
+		if (j < 16) {
+			ff = a ^ b ^ c;
+			gg = e ^ f ^ g;
+		} else {
+			ff = (a & b) | (a & c) | (b & c);
+			gg = (e & f) | (~e & g);
+		}
+		/* W'j = Wj ^ Wj+4 */
+		tt1 = ff + d + ss2 + (w[j] ^ w[j + 4]);
+		tt2 = gg + h + ss1 + w[j];
+		d = c;
+		c = rol32(b, 9);
+		b = a;
+		a = tt1;
+		h = g;
+		g = rol32(f, 19);
+		f = e;
+		e = sm3_p0(tt2);
+	}
+	v[0] ^= a;
+	v[1] ^= b;
+	v[2] ^= c;
+	v[3] ^= d;
+	v[4] ^= e;
+	v[5] ^= f;
+	v[6] ^= g;
+	v[7] ^= h;
+}
+
 static bool sponge(enum ss_hash_alg alg)
 {
-	return alg >= SS_HASH_SHA3_224;
+	return alg >= SS_HASH_SHA3_224 && alg <= SS_HASH_SHAKE256;
 }
 
 static bool wide(enum ss_hash_alg alg)
@@ -211,6 +279,9 @@ void ss_hash_init(struct ss_hash *ctx, enum ss_hash_alg alg)
 					    0xffc00b31, 0x68581511, 0x64f98fa7, 0xbefa4fa4 };
 	static const uint32_t iv_256[8] = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
 					    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
+	/* GB/T 32905-2016 4.1 */
+	static const uint32_t iv_sm3[8] = { 0x7380166f, 0x4914b2b9, 0x172442d7, 0xda8a0600,
+					    0xa96f30bc, 0x163138aa, 0xe38dee4d, 0xb0fb0e4e };
 	static const uint64_t iv_384[8] = { 0xcbbb9d5dc1059ed8ULL, 0x629a292a367cd507ULL, 0x9159015a3070dd17ULL,
 					    0x152fecd8f70e5939ULL, 0x67332667ffc00b31ULL, 0x8eb44a8768581511ULL,
 					    0xdb0c2e0d64f98fa7ULL, 0x47b5481dbefa4fa4ULL };
@@ -233,6 +304,9 @@ void ss_hash_init(struct ss_hash *ctx, enum ss_hash_alg alg)
 		break;
 	case SS_HASH_SHA256:
 		memcpy(ctx->s.h32, iv_256, sizeof(iv_256));
+		break;
+	case SS_HASH_SM3:
+		memcpy(ctx->s.h32, iv_sm3, sizeof(iv_sm3));
 		break;
 	case SS_HASH_SHA384:
 		memcpy(ctx->s.h64, iv_384, sizeof(iv_384));
@@ -266,6 +340,9 @@ static void compress(struct ss_hash *ctx, const uint8_t *block)
 	case SS_HASH_SHA384:
 	case SS_HASH_SHA512:
 		sha512_compress(ctx->s.h64, block);
+		break;
+	case SS_HASH_SM3:
+		sm3_compress(ctx->s.h32, block);
 		break;
 	default:
 		for (i = 0; i < ss_hash_block(ctx->alg); i++)

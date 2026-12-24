@@ -168,7 +168,6 @@ static jc_ref new_engine(struct jc_vm *vm, const char *cls, int16_t alg, bool ex
 {
 	struct jc_class *c = rt_class(vm, cls);
 	jc_ref o;
-	struct jc_engine *e;
 
 	if (!c)
 		return (jc_ref)(jc_crypto_throw(vm, JC_CE_NO_SUCH_ALGORITHM) & 0);
@@ -227,7 +226,7 @@ static int out_bytes(struct jc_vm *vm, jc_ref arr, int16_t off, const uint8_t *s
 /* the digests by their constants 1..11 */
 static const enum ss_hash_alg md_algs[] = {
 	SS_HASH_SHA1,	SS_HASH_MD5,	  SS_HASH_RIPEMD160, SS_HASH_SHA256,   SS_HASH_SHA384,	 SS_HASH_SHA512,
-	SS_HASH_SHA224, SS_HASH_SHA3_224, SS_HASH_SHA3_256,  SS_HASH_SHA3_384, SS_HASH_SHA3_512,
+	SS_HASH_SHA224, SS_HASH_SHA3_224, SS_HASH_SHA3_256,  SS_HASH_SHA3_384, SS_HASH_SHA3_512, SS_HASH_SM3,
 };
 
 int jc_md_alg(int alg, enum ss_hash_alg *out)

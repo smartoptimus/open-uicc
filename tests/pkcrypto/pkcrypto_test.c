@@ -12,7 +12,8 @@
  * binary curves of SEC 2; Ed25519 and Ed448 keys and signatures (and a
  * changed signature failing); X448; RSA signatures of PKCS #1 v1.5 for all
  * the digests, PSS verified, OAEP and PKCS #1 v1.5 decryption with the CRT
- * key.
+ * key; SM3, SM4, SM2 signatures of gmssl verified (and a changed one
+ * failing) and its ciphertexts (C1 || C2 || C3) decrypted.
  *
  * Then what has no fixed answer: primality of known primes and composites,
  * prime and RSA key generation (n = p q of the size, e d = 1 modulo
@@ -33,6 +34,8 @@
 #include "crypto/ss_mpi.h"
 #include "crypto/ss_rsa.h"
 #include "crypto/ss_seed.h"
+#include "crypto/ss_sm2.h"
+#include "crypto/ss_sm4.h"
 
 #define MAXB 2600
 
@@ -89,6 +92,20 @@ static void expect(const uint8_t *got, size_t len, const char *s)
 
 	assert(hex(b, s) == len);
 	assert(memcmp(got, b, len) == 0);
+}
+
+/* sm2p256v1 (GM/T 0003.5) */
+static void sm2_curve(struct ss_ecp_curve *c)
+{
+	uint8_t p[32], a[32], b[32], g[65], n[32];
+
+	hex(p, "fffffffeffffffffffffffffffffffffffffffff00000000ffffffffffffffff");
+	hex(a, "fffffffeffffffffffffffffffffffffffffffff00000000fffffffffffffffc");
+	hex(b, "28e9fa9e9d9f5e344d5a9e4bcf6509a7f39789f515ab8f92ddbcbd414d940e93");
+	hex(g, "0432c4ae2c1f1981195f9904466a39c9948fe30bbff2660be1715a4589334c74c7"
+	       "bc3736a2f4f6779c59bdcee36b692153d0a9877cc62a474002df32e52139f0a0");
+	hex(n, "fffffffeffffffffffffffffffffffff7203df6b21c6052b53bbf40939d54123");
+	assert(ss_ecp_curve_init(c, p, 32, a, 32, b, 32, g, 65, n, 32) == 0);
 }
 
 static struct ss_mpi rsa_n, rsa_e, rsa_d;
@@ -349,6 +366,68 @@ static void run(char **f, int nf, int *counts)
 		l = ss_rsa_pkcs1_enc_decode(c, MAXB, o, rsa_k);
 		assert(l == (int)lb && memcmp(c, b, lb) == 0);
 		counts[16]++;
+	} else if (!strcmp(op, "sm3")) {
+		size_t l = !strcmp(f[1], "-") ? 0 : hex(b, f[1]);
+
+		ss_hash(SS_HASH_SM3, o, b, l);
+		expect(o, 32, f[2]);
+		counts[17]++;
+	} else if (!strcmp(op, "sm4")) {
+		struct ss_sm4_ctx s;
+
+		hex(a, f[1]);
+		hex(b, f[2]);
+		ss_sm4_setkey(&s, a);
+		ss_sm4_encrypt(&s, b, o);
+		expect(o, 16, f[3]);
+		ss_sm4_decrypt(&s, o, c);
+		assert(memcmp(c, b, 16) == 0);
+		counts[18]++;
+	} else if (!strcmp(op, "sm2sig") || !strcmp(op, "sm2enc")) {
+		struct ss_ecp_curve cv;
+		struct ss_ecp_point pub;
+		struct ss_mpi d, r, s;
+		uint8_t z[32], e[32], pb[80];
+		size_t lm;
+		struct ss_hash h;
+		int l;
+
+		sm2_curve(&cv);
+		mpi(&d, f[1]);
+		ss_ecp_mul(&cv, &pub, &d, NULL);
+		if (!strcmp(op, "sm2sig")) {
+			assert(ss_ecp_decode(&cv, &pub, pb, hex(pb, f[2])) == 0);
+			lm = hex(b, f[3]);
+			/* e = SM3(Z || M), Z of the default identity */
+			assert(ss_sm2_z(&cv, ss_sm2_default_id, sizeof(ss_sm2_default_id), &pub, z) == 0);
+			ss_hash_init(&h, SS_HASH_SM3);
+			ss_hash_update(&h, z, 32);
+			ss_hash_update(&h, b, lm);
+			ss_hash_final(&h, e);
+			mpi(&r, f[4]);
+			mpi(&s, f[5]);
+			assert(ss_sm2_verify(&cv, &pub, e, 32, &r, &s));
+			e[5] ^= 1;
+			assert(!ss_sm2_verify(&cv, &pub, e, 32, &r, &s));
+			e[5] ^= 1;
+			/* an own signature */
+			assert(ss_sm2_sign(&cv, &d, e, 32, &r, &s, rng, NULL) == 0);
+			assert(ss_sm2_verify(&cv, &pub, e, 32, &r, &s));
+			counts[19]++;
+		} else {
+			size_t lc = hex(a, f[2]);
+
+			lm = hex(b, f[3]);
+			l = ss_sm2_decrypt(&cv, &d, a, lc, c);
+			assert(l == (int)lm && memcmp(c, b, lm) == 0);
+			a[lc - 1] ^= 1;
+			assert(ss_sm2_decrypt(&cv, &d, a, lc, c) < 0);
+			/* an own ciphertext */
+			l = ss_sm2_encrypt(&cv, &pub, b, lm, a, rng, NULL);
+			assert(l == (int)(lm + 97));
+			assert(ss_sm2_decrypt(&cv, &d, a, (size_t)l, c) == (int)lm && memcmp(c, b, lm) == 0);
+			counts[20]++;
+		}
 	} else {
 		fprintf(stderr, "unknown vector %s (%d fields)\n", op, nf);
 		assert(0);
@@ -357,11 +436,11 @@ static void run(char **f, int nf, int *counts)
 
 static void test_vectors(void)
 {
-	static const char *names[] = { "mul",	 "div",	      "exp",	 "inv",	     "gcd",   "hash",
-				       "hmac",	 "seed",      "ecp",	 "ec2m",     "ed",    "x448",
-				       "rsakey", "rsa_pkcs1", "rsa_pss", "rsa_oaep", "rsa_p1" };
+	static const char *names[] = { "mul",	  "div",      "exp",	"inv", "gcd",  "hash",	 "hmac",
+				       "seed",	  "ecp",      "ec2m",	"ed",  "x448", "rsakey", "rsa_pkcs1",
+				       "rsa_pss", "rsa_oaep", "rsa_p1", "sm3", "sm4",  "sm2sig", "sm2enc" };
 	static char line[MAXB * 8];
-	int counts[17] = { 0 };
+	int counts[21] = { 0 };
 	FILE *fp = fopen(PKCRYPTO_TEST_DIR "/vectors.txt", "r");
 	size_t i;
 
@@ -376,7 +455,7 @@ static void test_vectors(void)
 			run(f, nf, counts);
 	}
 	fclose(fp);
-	for (i = 0; i < 17; i++)
+	for (i = 0; i < 21; i++)
 		printf("%s: %d\n", names[i], counts[i]);
 }
 
