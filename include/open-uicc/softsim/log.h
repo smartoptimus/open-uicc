@@ -36,6 +36,7 @@ enum log_subsys {
 	SREMOTECMD,
 	SREFRESH,
 	SAPDU,
+	SJCVM,
 	_NUM_LOG_SUBSYS
 };
 

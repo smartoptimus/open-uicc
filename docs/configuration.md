@@ -561,6 +561,15 @@ Linear fixed, 31 records of 2 bytes. Record N holds the FID of the file with SFI
 in this DF. A command with an SFI uses this table, not the FCP tag `88`. If you
 change one, change the other. See [`sfi.c`](../src/softsim/uicc/sfi.c).
 
+#### `3f00/ca000001`, `3f00/ca000002`, `3f00/ca0001xx`: Java Card
+
+Blobs of the Java Card virtual machine (no FCP, never selected, not in a fresh
+profile): the load file data block of each loaded CAP file (`ca000100` + slot) and
+two copies of the heap image with a sequence number and a CRC-32, the newer one valid
+(see [architecture.md](architecture.md), "The Java Card virtual machine"). Deleting
+them all empties the card of Java Card applets; the registry `a007` then still lists
+their instances, which cannot be selected.
+
 #### `3f00/a1df1d01`: DF name table
 
 Linear fixed, 18-byte records: DF name (AID, 16 bytes, padded with `FF`) + FID

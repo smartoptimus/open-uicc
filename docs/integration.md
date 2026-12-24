@@ -30,7 +30,35 @@ GlobalPlatform Issuer Security Domain (AID `A000000151000000`).
 |---|---|
 | `ss_applet_register_module(module)` | Registers a native executable module (callbacks in `struct ss_applet_ops`); `module` must stay valid. Process-wide, shared by all contexts; at most 8. The ISD installs instances of it with INSTALL over SCP03, the registry of instances lives in EF `a007` of each profile. |
 | `ss_applet_unregister_module(module)` | Not while an instance is selected on a channel. Its instances stay installed and become selectable again when it is registered again. |
-| `ss_applet_register_loader(loader)` | Handler of INSTALL [for load], LOAD and DELETE of loaded load files, for a virtual machine (e.g. Java Card) outside this library. It registers a module for each executable module it links. Without it these commands answer `6A81`. |
+| `ss_applet_register_loader(loader)` | Handler of INSTALL [for load], LOAD and DELETE of loaded load files, for a virtual machine. It registers a module for each executable module it links. Without it these commands answer `6A81`. The Java Card virtual machine of this repository is one (below). |
+
+**Java Card applets** ([`jcvm.h`](../include/open-uicc/softsim/jcvm.h), the library
+`jcvm` in [`src/softsim/jcvm`](../src/softsim/jcvm)). `ss_jcvm_init()` starts the Java
+Card virtual machine and runtime environment (Java Card 3.2 Classic): it reads the
+loaded CAP files and the heap from storage, registers the load file handler and one
+module per applet class. The ISD then loads CAP files (INSTALL [for load] and LOAD of
+the load file data block, `C4` after optional `E2` DAP blocks), installs their applets
+(INSTALL [for install], the instance AID, privileges and application data passed to
+`install(byte[], short, byte)` as Runtime Environment Specification 11.2.1 has it),
+selects them (`select()`, then `process()` with the SELECT command) and deletes them
+(DELETE, `6985` while objects of the instance are referenced from other contexts or
+static fields, or a load file that another one imports). Call it once after the
+storage path is set and before the first command, `ss_jcvm_exit()` when done; the
+program [`main.c`](../src/softsim/main.c) does. The loaded CAP files and the heap are
+blobs of the storage (`ss_storage_blob_*()` in [`storage.h`](../include/open-uicc/softsim/storage.h),
+`3f00/ca0001xx` and `3f00/ca000001`/`ca000002`), not files of the card. The limits are
+compile-time constants of [`jcvm_i.h`](../src/softsim/jcvm/jcvm_i.h):
+
+| Constant | Default | Meaning |
+|---|---|---|
+| `JC_MAX_LOADED` | 32 | Loaded CAP files (packages) |
+| `JC_MAX_OBJECTS` | 4096 | Objects of the heap |
+| `JC_HEAP_SIZE` | 128 KiB | Persistent objects (contents and 16 bytes each) |
+| `JC_TRANSIENT_SIZE` | 4 KiB | Contents of transient arrays |
+| `JC_COMMIT_CAPACITY` | 4096 | Bytes a transaction can change (with 6 bytes per write) |
+| `JC_STACK_WORDS`, `JC_MAX_FRAMES` | 1024, 64 | Interpreter stack |
+| `JC_MAX_APPLETS` | 32 | Applet instances |
+| `JC_LOAD_MAX` | 256 KiB | A load file in LOAD |
 
 A selected application gets every command of its logical channel except SELECT,
 MANAGE CHANNEL, GET RESPONSE and the card-wide commands with CLA `80` (TERMINAL
@@ -160,7 +188,7 @@ Consume with `add_subdirectory`: tests are auto-disabled for embedded projects
 (project-name gate in the root [`CMakeLists.txt`](../CMakeLists.txt)). `install()` is
 not usable as shipped — `TARGET_CPU` is never set and no target sets `PUBLIC_HEADER`,
 so headers are never installed; link the static archives from the build tree instead.
-**Link order matters**: `uicc milenage crypto storage [utils]`.
+**Link order matters**: `[jcvm] uicc milenage crypto storage [utils]`.
 
 Options (root `CMakeLists.txt`; echoed at compile time by
 [`config.h`](../include/open-uicc/softsim/config.h)):
@@ -179,6 +207,7 @@ Options (root `CMakeLists.txt`; echoed at compile time by
 | `CONFIG_BUILD_LIB_ONLY` | Skips the unix `softsim` demo executable |
 | `CONFIG_DISABLE_SMS` | Drops the SMS codec and rx/tx and, with them, RFM/OTA remote commands, AES decrypt, AES-CMAC and the REFRESH they drive (incl. both changed-file lists). CAT stays: TERMINAL PROFILE answers `9000`; an SMS-PP DOWNLOAD envelope answers `6F00`, which TS 31.111 clause 7.1.1.1 maps to an RP-ACK, and logs an error. Leave EF.UST service n°28 set: clearing it makes the terminal store class-2 messages in EF.SMS, which the shipped `files/` tree does not have |
 | `CONFIG_DISABLE_GP` | Drops card applications, the GlobalPlatform ISD and SCP03 (`applet.c`, `gp_isd.c`, `scp03.c`): SELECT by DF name finds ADFs only, secure messaging is answered `6882` as before, and the functions of `applet.h` are not built. Together with `CONFIG_DISABLE_SMS` it also takes AES decryption out of the link. The EFs `a006`–`a008` of the profile are then unused |
+| `CONFIG_DISABLE_JCVM` | Drops the Java Card virtual machine (the library `jcvm`; implied by `CONFIG_DISABLE_GP`). The program `softsim` then has no load file handler: INSTALL [for load] answers `6A81` |
 | `CONFIG_ENABLE_SANITIZE` / `CONFIG_BUILD_FUZZERS` | Development builds only |
 | `CONFIG_SS_STORAGE_PATH_DEFAULT` (`"./files"`), `CONFIG_SS_STORAGE_PATH_MAX` (`100`) | Storage root and path-length cap |
 

@@ -128,6 +128,11 @@ void ss_reset(struct ss_context *ctx)
 		ss_ara_power_up();
 	}
 	drop_remote_chain(ctx);
+#ifndef CONFIG_DISABLE_GP
+	/* applications lose their selection without being deselected */
+	if (!ctx->fs_chg_is_borrowed)
+		ss_applet_power_up();
+#endif
 	ss_uicc_lchan_reset(ctx);
 	ss_cat_re_reset(ctx);
 	ss_csim_free(ctx);

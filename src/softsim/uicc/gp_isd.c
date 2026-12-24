@@ -1470,7 +1470,11 @@ static uint16_t install_for_install(struct ss_context *ctx, struct ss_applet_cmd
 	if (sw != SS_SW_OK)
 		return sw;
 	install_params(val[4], len[4], &c9, &c9_len);
-	if (m->ops->install) {
+	if (m->ops->install_full) {
+		sw = m->ops->install_full(val[1], len[1], val[2], len[2], val[3], len[3], val[4], len[4]);
+		if (sw != SS_SW_OK)
+			return sw ? sw : SS_SW_ERR_UNKNOWN;
+	} else if (m->ops->install) {
 		sw = m->ops->install(val[2], len[2], c9, c9_len);
 		if (sw != SS_SW_OK)
 			return sw ? sw : SS_SW_ERR_UNKNOWN;
@@ -1662,6 +1666,8 @@ static uint16_t delete_instance(struct ss_applet_session *s, int idx, const stru
 	if (ss_applet_is_selected(s->ctx, inst->aid, inst->aid_len))
 		return SS_SW_ERR_CONDITIONS;
 	m = ss_applet_module_find(NULL, 0, inst->module_aid, inst->module_aid_len);
+	if (m && m->ops->delete_check && m->ops->delete_check(inst->aid, inst->aid_len) != SS_SW_OK)
+		return SS_SW_ERR_CONDITIONS;
 	if (m && m->ops->uninstall)
 		m->ops->uninstall(inst->aid, inst->aid_len);
 	ss_cat_re_uninstall(s->ctx, idx);
@@ -1682,7 +1688,7 @@ static bool instance_of_elf(const struct ss_applet_instance *inst, const uint8_t
 static uint16_t delete_object(struct ss_applet_session *s, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
 {
 	struct ss_applet_instance inst;
-	const struct ss_applet_module *elf = NULL;
+	const struct ss_applet_module *elf = NULL, *m;
 	const struct ss_applet_loader *l;
 	const uint8_t *aid;
 	size_t aid_len;
@@ -1728,6 +1734,9 @@ static uint16_t delete_object(struct ss_applet_session *s, struct ss_applet_cmd 
 		if (ss_applet_registry_read(idx, &inst) != 1 || !instance_of_elf(&inst, aid, aid_len))
 			continue;
 		if (cmd->p2 != 0x80 || ss_applet_is_selected(s->ctx, inst.aid, inst.aid_len))
+			return SS_SW_ERR_CONDITIONS;
+		m = ss_applet_module_find(NULL, 0, inst.module_aid, inst.module_aid_len);
+		if (m && m->ops->delete_check && m->ops->delete_check(inst.aid, inst.aid_len) != SS_SW_OK)
 			return SS_SW_ERR_CONDITIONS;
 	}
 	for (idx = 0; idx < n; idx++) {

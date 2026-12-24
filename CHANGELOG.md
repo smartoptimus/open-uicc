@@ -172,6 +172,24 @@ CC BY-SA 4.0.
   MMD CONFIGURATION and DOWNLOAD REQUEST answer "BLOCK_ID not supported". `A0` is no
   longer an unknown class. Test `ruim`, card tests `ruim/ruim_files` and
   `ruim/ruim_cave` (feature `ruim`).
+- A Java Card virtual machine and runtime environment (library `jcvm`, Java Card
+  Platform 3.1 VM and RES, API 3.2 Classic): CAP files of compact format 2.1 to 2.3
+  through the ISD (INSTALL [for load], LOAD with DAP blocks, DELETE of load files and
+  instances), linked by token against `java.lang` and `javacard.framework` written in C
+  and bound to the tokens of the export files (`utils/jc_exp2c.py`); the interpreter
+  with all byte codes and the int type; static fields and `<clinit>` arrays, library
+  packages, classes subclassed across packages (token mapping of format 2.3); the
+  firewall of RES 6.2.8 with entry point objects, global arrays, shareable interfaces,
+  array views and temporary objects; transient memory, transactions with the commit
+  capacity, object deletion; select, deselect and process with the SELECT command,
+  MultiSelectable on logical channels, AppletEvent, the deletion checks of RES 11.3.4;
+  APDU, AID, OwnerPIN and OwnerPINBuilder, JCSystem, Util, SensitiveArrays, Resources.
+  The heap is kept in storage blobs, two copies with a sequence number and a CRC. New
+  in `applet.h`: `select_cmd`, `install_full`, `delete_check` and the loader's
+  `power_up`; in `storage.h`: blobs. Test applets in Java (`tests/javacard`), the test
+  `jcvm` against the answers of the reference implementation, card test
+  `javacard/javacard_basic` (feature `javacard`) through the ISD with SCP03. Option
+  `CONFIG_DISABLE_JCVM`.
 - The test algorithm of TS 34.108 §8.1.2 ("XOR-3G") as algorithm `02` of `a001`/`a012`:
   RES of a configurable length, CK, IK, AK, no SQN check, resynchronisation on AMF
   `FFFF`; the GSM context gives c2/c3 of it. A laboratory option bit in the key file

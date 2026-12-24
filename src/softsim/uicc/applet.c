@@ -97,6 +97,12 @@ const struct ss_applet_loader *ss_applet_loader_get(void)
 	return loader;
 }
 
+void ss_applet_power_up(void)
+{
+	if (loader && loader->power_up)
+		loader->power_up();
+}
+
 /*! Module idx: the registered ones (0 .. SS_APPLET_MODULES_MAX - 1), then
  *  the built-in ones, up to SS_APPLET_MODULES_ALL - 1 */
 const struct ss_applet_module *ss_applet_module_get(unsigned int idx)
@@ -287,7 +293,7 @@ int ss_applet_select(struct ss_apdu *apdu)
 	struct ss_applet_session *s;
 	const struct ss_applet_module *module = NULL;
 	uint8_t card_lc;
-	bool is_isd = false;
+	bool is_isd = false, keep_rsp = false;
 	uint16_t sw;
 	size_t rsp_len;
 	int n, i;
@@ -342,24 +348,50 @@ int ss_applet_select(struct ss_apdu *apdu)
 	s->lchan = apdu->lchan;
 
 	rsp_len = sizeof(apdu->rsp);
-	if (is_isd)
+	if (is_isd) {
 		sw = ss_gp_isd_select(s, apdu->rsp, &rsp_len);
-	else if (module->ops->select)
+	} else if (module->ops->select_cmd) {
+		struct ss_applet_cmd cmd;
+
+		memset(&cmd, 0, sizeof(cmd));
+		cmd.cla = apdu->hdr.cla;
+		cmd.ins = apdu->hdr.ins;
+		cmd.p1 = apdu->hdr.p1;
+		cmd.p2 = apdu->hdr.p2;
+		cmd.channel = apdu->lchan->nr;
+		cmd.data = apdu->cmd;
+		cmd.lc = apdu->lc;
+		cmd.le = apdu->processed_bytes ? apdu->le : 0;
+		cmd.rsp = apdu->rsp;
+		cmd.rsp_max = sizeof(apdu->rsp);
+		sw = module->ops->select_cmd(&s->priv, s->aid, s->aid_len, &cmd);
+		rsp_len = cmd.rsp_len;
+		/* the instance answers P2 '0C' itself */
+		keep_rsp = true;
+	} else if (module->ops->select)
 		sw = module->ops->select(&s->priv, s->aid, s->aid_len, apdu->rsp, &rsp_len);
 	else {
 		sw = SS_SW_OK;
 		rsp_len = 0;
 	}
-	if (sw != SS_SW_OK) {
+	/* with select_cmd() the instance stays selected while it keeps a
+	 * session (priv), whatever the status word of its response */
+	if (keep_rsp ? !s->priv : sw != SS_SW_OK) {
 		ss_memzero(s, sizeof(*s));
 		SS_FREE(s);
-		return sw ? sw : SS_SW_ERR_UNKNOWN;
+		return sw && sw != SS_SW_OK ? sw : SS_SW_ERR_UNKNOWN;
 	}
 	apdu->lchan->applet = s;
 
 	/* Return the FCI unless no response data is requested */
-	if ((apdu->hdr.p2 & 0x0C) == 0x0C)
+	if ((apdu->hdr.p2 & 0x0C) == 0x0C && !keep_rsp)
 		rsp_len = 0;
+	if (keep_rsp && sw != SS_SW_OK) {
+		apdu->rsp_len = rsp_len > sizeof(apdu->rsp) ? sizeof(apdu->rsp) : rsp_len;
+		SS_LOGP(SADMIN, LINFO, "application %s selected on channel %u (%04x)\n", ss_hexdump(s->aid, s->aid_len),
+			apdu->lchan->nr, sw);
+		return sw ? sw : SS_SW_ERR_UNKNOWN;
+	}
 	apdu->rsp_len = rsp_len > sizeof(apdu->rsp) ? sizeof(apdu->rsp) : rsp_len;
 	SS_LOGP(SADMIN, LINFO, "application %s selected on channel %u\n", ss_hexdump(s->aid, s->aid_len),
 		apdu->lchan->nr);

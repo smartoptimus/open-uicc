@@ -84,6 +84,23 @@ struct ss_applet_ops {
 	 *  callback INSTALL [for personalization] of an instance of the module
 	 *  is refused. */
 	uint16_t (*process_data)(const uint8_t *aid, size_t aid_len, struct ss_applet_cmd *cmd);
+	/*! Optional, used instead of select(): selection with the SELECT
+	 *  command itself, which the instance processes (a Java Card applet
+	 *  gets it in process(), Runtime Environment Specification 4.6.2).
+	 *  The response data goes to cmd->rsp; it is sent as it is (P2 '0C'
+	 *  included). The instance is selected while *priv is not NULL on
+	 *  return, whatever the status word. */
+	uint16_t (*select_cmd)(void **priv, const uint8_t *aid, size_t aid_len, struct ss_applet_cmd *cmd);
+	/*! Optional, used instead of install(): the instance with its module
+	 *  AID, privileges and the whole install parameters field of INSTALL
+	 *  [for install] (GlobalPlatform Card Specification 11.5.2.3.2). */
+	uint16_t (*install_full)(const uint8_t *module_aid, size_t module_aid_len, const uint8_t *aid, size_t aid_len,
+				 const uint8_t *privileges, size_t privileges_len, const uint8_t *params,
+				 size_t params_len);
+	/*! Optional: may the instance be deleted? '9000', or the status word
+	 *  of DELETE ('6985' while objects of the instance are referenced
+	 *  from elsewhere, Runtime Environment Specification 11.3.4.2). */
+	uint16_t (*delete_check)(const uint8_t *aid, size_t aid_len);
 };
 
 /*! An executable module. */
@@ -118,7 +135,13 @@ struct ss_applet_loader {
 	/*! DELETE of a loaded load file (its instances are already deleted).
 	 *  The loader unregisters its modules. */
 	uint16_t (*delete_elf)(const uint8_t *elf_aid, size_t elf_aid_len);
+	/*! Optional: a card reset (power-up) is starting. The selections that
+	 *  end with it end without a deselection of the applications. */
+	void (*power_up)(void);
 };
+
+/*! A card reset starts: tells the load file handler (called by ss_reset). */
+void ss_applet_power_up(void);
 
 int ss_applet_register_module(const struct ss_applet_module *module);
 void ss_applet_unregister_module(const struct ss_applet_module *module);

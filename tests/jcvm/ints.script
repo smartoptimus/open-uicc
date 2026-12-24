@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+# tests/javacard Ints: the int type (a CAP file with ACC_INT). Answers of
+# the reference implementation.
+load ints
+install F05549434330 F0554943433001 F0554943433001
+select 00A4040007F055494343300100
+ops-1234 8060123400
+ops-neg 8060F00100
+ops-max 80607FFF00
+statics 8061000500
+statics-again 8061000500
+switch-3 8062000300
+switch-0100 8062010000
+switch-0200 8062020000
+switch-neg 8062FF9C00
+loop 8063000100
+restart
+select-again 00A4040007F055494343300100
+statics-restart 8061000100
+delete F05549434330

@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+# tests/javacard lib, server, client: a library package with statics and a
+# class subclassed in another package, a shareable interface across the
+# firewall, MultiSelectable on logical channels, AppletEvent.uninstall, the
+# dependencies of load files. Answers of the reference implementation.
+load lib
+load server
+load client
+install F05549434321 F055494343210001 F05549434321000101
+install F05549434322 F055494343220001 F05549434322000101
+delete F05549434320
+select-client 00A4040009F0554943432200010100
+lib 8051000000
+lib-again 8051000000
+sio-wrong-param 8050000000
+sio 8050010000
+apdu-keep 8052000000
+select-server 00A4040009F0554943432100010100
+server-counter 8040000000
+server-counter2 8040000000
+open open-channel
+select-server-ch1 01A4040009F0554943432100010100
+server-ch1 8140000000
+server-ch0 8040000000
+close close-channel 1
+server-ch0-after 8040000000
+open open-again
+select-client-ch1 01A4040009F0554943432200010100
+select-client-ch0 00A4040009F0554943432200010100
+close close-again 1
+select-server-again 00A4040009F0554943432100010100
+restart
+select-server-restart 00A4040009F0554943432100010100
+server-restart 8040000000
+uninstalls 8041000000
+delete F05549434322
+delete F05549434321
+delete F05549434320

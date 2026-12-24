@@ -24,6 +24,7 @@ option(CONFIG_DISABLE_ATOMIC_WRITES "Write each file update in place, without th
 option(CONFIG_BUILD_FUZZERS 	"Build libFuzzer targets in tests/fuzz (clang only, implies sanitizers)")
 option(CONFIG_DISABLE_SMS 		"Compile out SMS handling and the OTA/RFM and REFRESH it carries")
 option(CONFIG_DISABLE_GP 		"Compile out card applications, the GlobalPlatform ISD and SCP03")
+option(CONFIG_DISABLE_JCVM 	"Compile out the Java Card virtual machine (implied by CONFIG_DISABLE_GP)")
 
 set(CONFIG_SS_STORAGE_PATH_DEFAULT "./files" CACHE STRING "Default storage path for the card filesystem")
 set(CONFIG_SS_STORAGE_PATH_MAX "100" CACHE STRING "Maximum path length for storage operations")
@@ -79,6 +80,7 @@ if(CONFIG_DISABLE_SMS)
 endif()
 
 if(CONFIG_DISABLE_GP)
+	set(CONFIG_DISABLE_JCVM ON)
 	add_compile_definitions(CONFIG_DISABLE_GP)
 endif()
 

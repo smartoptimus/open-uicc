@@ -130,3 +130,21 @@ bool ss_storage_in_transaction(void);
 /*! Stored bytes left in the journal of the open transaction (a change whose
  *  undo record does not fit fails with -ENOSPC). */
 size_t ss_storage_journal_room(void);
+
+/*
+ * Blobs: internal data of the card that is not part of the file system (the
+ * Java Card heap and load files), named by a 32-bit id and stored next to
+ * the files of the MF without an FCP. A write replaces the whole blob and is
+ * not a transaction: callers that need atomicity keep two copies.
+ */
+
+/*! Size of a blob in bytes, -ENOENT if there is none. */
+long ss_storage_blob_size(uint32_t id);
+/*! Read len bytes from offset. \returns 0, -ENOENT, -EIO, -EINVAL. */
+int ss_storage_blob_read(uint32_t id, size_t offset, uint8_t *out, size_t len);
+/*! Replace a blob (created if missing). \returns 0, -EIO, -EINVAL. */
+int ss_storage_blob_write(uint32_t id, const uint8_t *data, size_t len);
+/*! Append to an existing blob. \returns 0, -ENOENT, -EIO, -EINVAL. */
+int ss_storage_blob_append(uint32_t id, const uint8_t *data, size_t len);
+/*! Delete a blob. \returns 0, -ENOENT, -EINVAL. */
+int ss_storage_blob_delete(uint32_t id);

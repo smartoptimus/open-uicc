@@ -9,6 +9,10 @@
 #include <string.h>
 #include <open-uicc/softsim/softsim.h>
 #include <open-uicc/softsim/storage.h>
+#ifdef HAVE_JCVM
+#include <open-uicc/softsim/applet.h>
+#include <open-uicc/softsim/jcvm.h>
+#endif
 #include "card.h"
 
 #ifdef HAVE_PCSC
@@ -79,6 +83,9 @@ struct card *card_open(const char *spec, char *err, size_t err_len)
 			snprintf(err, err_len, "no memory");
 			return NULL;
 		}
+#ifdef HAVE_JCVM
+		ss_jcvm_init();
+#endif
 		return card;
 	}
 	if (strncmp(spec, "pcsc", 4) == 0 && (spec[4] == 0 || spec[4] == ':')) {
@@ -99,6 +106,9 @@ void card_close(struct card *card)
 		return;
 	if (card->sim) {
 		ss_free_ctx(card->ctx);
+#ifdef HAVE_JCVM
+		ss_jcvm_exit();
+#endif
 	} else {
 #ifdef HAVE_PCSC
 		SCardDisconnect(card->handle, SCARD_UNPOWER_CARD);
@@ -191,10 +201,20 @@ int card_sim_restart(struct card *card)
 {
 	if (!card->sim)
 		return -1;
+#ifdef HAVE_JCVM
+	/* power off: the virtual machine starts again from storage */
+	ss_applet_power_up();
+#endif
 	ss_free_ctx(card->ctx);
+#ifdef HAVE_JCVM
+	ss_jcvm_exit();
+#endif
 	card->ctx = ss_new_ctx();
 	if (!card->ctx)
 		return -1;
+#ifdef HAVE_JCVM
+	ss_jcvm_init();
+#endif
 	ss_reset(card->ctx);
 	return 0;
 }

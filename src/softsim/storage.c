@@ -1029,3 +1029,90 @@ int ss_storage_count_children(const struct ss_list *path, bool adfs, unsigned in
 	*efs = cc.efs;
 	return 0;
 }
+
+/* ------------------------------------------------------------------------
+ * Blobs: internal data of the card that is no file of the file system (the
+ * Java Card heap and load files, src/softsim/jcvm), stored as
+ * <storage>/3f00/<id> with id %08x: like the 32-bit internal FIDs, without
+ * an FCP, and never selected.
+ * ---------------------------------------------------------------------- */
+
+static int blob_path(char *out, size_t out_len, uint32_t id)
+{
+	int n = snprintf(out, out_len, "%s%s3f00%s%08x", storage_path, PATH_SEPARATOR, PATH_SEPARATOR,
+			 (unsigned int)id);
+
+	return n < 0 || (size_t)n >= out_len ? -EINVAL : 0;
+}
+
+long ss_storage_blob_size(uint32_t id)
+{
+	char hpath[SS_STORAGE_PATH_MAX];
+	int n;
+
+	if (blob_path(hpath, sizeof(hpath), id) < 0)
+		return -EINVAL;
+	n = ss_file_size(hpath);
+	if (n < 0)
+		return -ENOENT;
+	return (long)(n / STORED_PER_BYTE);
+}
+
+int ss_storage_blob_read(uint32_t id, size_t offset, uint8_t *out, size_t len)
+{
+	char hpath[SS_STORAGE_PATH_MAX];
+	ss_FILE f;
+	int rc;
+
+	if (blob_path(hpath, sizeof(hpath), id) < 0)
+		return -EINVAL;
+	f = ss_fopen(hpath, "r");
+	if (!f)
+		return -ENOENT;
+	rc = ss_fseek(f, (long)(offset * STORED_PER_BYTE), SEEK_SET) ? -EIO : read_bytes(f, out, len);
+	ss_fclose(f);
+	return rc;
+}
+
+int ss_storage_blob_write(uint32_t id, const uint8_t *data, size_t len)
+{
+	char hpath[SS_STORAGE_PATH_MAX];
+	ss_FILE f;
+	int rc;
+
+	if (blob_path(hpath, sizeof(hpath), id) < 0)
+		return -EINVAL;
+	f = ss_fopen(hpath, "w");
+	if (!f)
+		return -EIO;
+	rc = write_bytes(f, data, len);
+	if (ss_fclose(f))
+		rc = -EIO;
+	return rc;
+}
+
+int ss_storage_blob_append(uint32_t id, const uint8_t *data, size_t len)
+{
+	char hpath[SS_STORAGE_PATH_MAX];
+	ss_FILE f;
+	int rc;
+
+	if (blob_path(hpath, sizeof(hpath), id) < 0)
+		return -EINVAL;
+	f = ss_fopen(hpath, "r+");
+	if (!f)
+		return -ENOENT;
+	rc = ss_fseek(f, 0, SEEK_END) ? -EIO : write_bytes(f, data, len);
+	if (ss_fclose(f))
+		rc = -EIO;
+	return rc;
+}
+
+int ss_storage_blob_delete(uint32_t id)
+{
+	char hpath[SS_STORAGE_PATH_MAX];
+
+	if (blob_path(hpath, sizeof(hpath), id) < 0)
+		return -EINVAL;
+	return ss_delete_file(hpath) < 0 ? -ENOENT : 0;
+}

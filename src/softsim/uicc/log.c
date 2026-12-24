@@ -30,6 +30,7 @@ static const struct subsys_info subsys_info[_NUM_LOG_SUBSYS] = {
 	[SPROACT] = { "PROACT", LDEBUG },   [STLV8] = { "TLV8", LDEBUG },
 	[SSMS] = { "SMS", LDEBUG },	    [SREMOTECMD] = { "REMOTECMD", LDEBUG },
 	[SREFRESH] = { "REFRESH", LDEBUG }, [SAPDU] = { "APDU", LDEBUG },
+	[SJCVM] = { "JCVM", LDEBUG },
 };
 
 static const char *const level_name[_NUM_LOG_LEVEL] = { "ERROR", "INFO", "DEBUG" };

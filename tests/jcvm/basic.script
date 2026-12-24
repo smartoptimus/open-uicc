@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+# tests/javacard Basic: the virtual machine and javacard.framework. The
+# answers in basic.ok come from the reference implementation (the Oracle
+# Java Card simulator 26.1) for the same script.
+load basic
+install F05549434310 F0554943431001 F0554943431001 C903AABBCC
+select 00A4040007F055494343100100
+params 803E000000
+short-0x1234 8030123400
+short-neg 8030F00100
+short-min 8030800000
+switch-0 8032000000
+switch-1 8032010000
+switch-7 8032070000
+switch-100 8032640000
+switch-cast 8032CE0000
+iso-throw 8033000500
+arithmetic 8033010000
+npe 8033020000
+aioobe 8033030700
+aioobe-ok 8033030300
+class-cast 8033040000
+uncaught-arith 8033050000
+finally 8033060000
+finally-throw 8033060100
+rethrow 8033070900
+iso-6985 8033080000
+system-exc 8033090000
+negative-size 80330A0100
+array-store 80330B0000
+thrown-after-send 80330C0000
+transaction-exc 80330D0000
+statics 8034000000
+statics-again 8034000000
+objects 8035000000
+arrays 8036004200
+transients 8037000000
+transients-again 8037000000
+tx-abort 8038000000
+tx-commit 8038010000
+tx-left-open 8038020000
+tx-after 8038000000
+pin-status 8039020000
+pin-update 80390000043132333400
+pin-wrong 80390100043132333500
+pin-right 80390100043132333400
+pin-reset 8039030000
+pin-wrong1 80390100043131313100
+pin-wrong2 80390100043131313100
+pin-wrong3 80390100043131313100
+pin-blocked 80390100043132333400
+pin-unblock 8039040000
+pin-after 80390100043132333400
+pin-p1 8039090000
+aid 803A000000
+apdu-in 803B000005A1A2A3A4A500
+apdu-pieces 803B010000
+apdu-states 803B020000
+apdu-nothing 803B030000
+apdu-long 803B04000A
+system 803C000000
+params-after 803E000000
+reset
+transients-reset 8037000000
+select-again 00A4040007F055494343100100
+transients-after 8037000000
+reselect 00A4040007F055494343100100
+transients-reselect 8037000000
+select-fail-on 803D010000
+reselect-fails 00A4040007F055494343100100
+reset
+select-blocked 00A4040007F055494343100100
+delete F05549434310

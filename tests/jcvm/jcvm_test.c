@@ -1,0 +1,256 @@
+/*
+ * SPDX-License-Identifier: CC-BY-SA-4.0
+ *
+ * The Java Card virtual machine with the test applets of tests/javacard
+ * (their load files in caps.h), driven by the scripts *.script of this
+ * directory: a line is
+ *
+ *   load NAME                          LOAD of cap_NAME
+ *   install PKG MODULE INSTANCE [C9]   INSTALL [for install], C9 the
+ *                                      application specific parameters
+ *   delete AID                         DELETE of a load file with its
+ *                                      applications
+ *   open NAME                          MANAGE CHANNEL open
+ *   close NAME N                       MANAGE CHANNEL close of channel N
+ *   reset                              a card reset
+ *   restart                            a card reset, the virtual machine
+ *                                      started again from storage
+ *   NAME HEX                           a command
+ *
+ * and the output, one line per step, is compared with the answers of the
+ * reference implementation for the same script (the .ok file). Load,
+ * install and delete go to the load file handler and the modules directly,
+ * as the Issuer Security Domain passes them on.
+ */
+
+#undef NDEBUG
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <open-uicc/softsim/applet.h>
+#include <open-uicc/softsim/jcvm.h>
+#include <open-uicc/softsim/softsim.h>
+#include <open-uicc/softsim/utils.h>
+#include "src/softsim/uicc/applet.h"
+#include "caps.h"
+
+extern uint32_t ss_log_mask;
+
+static const struct {
+	const char *name;
+	const unsigned char *data;
+	size_t len;
+} caps[] = {
+	{ "basic", cap_basic, sizeof(cap_basic) },    { "lib", cap_lib, sizeof(cap_lib) },
+	{ "server", cap_server, sizeof(cap_server) }, { "client", cap_client, sizeof(cap_client) },
+	{ "ints", cap_ints, sizeof(cap_ints) },
+};
+
+static const char *const scripts[] = { "basic", "shared", "ints" };
+
+static size_t unhex(uint8_t *out, size_t max, const char *s)
+{
+	return ss_binary_from_hexstr(out, max, s);
+}
+
+static uint16_t load(const char *name)
+{
+	const struct ss_applet_loader *l = ss_applet_loader_get();
+	const unsigned char *cap = NULL;
+	size_t len = 0, off = 0, i, hl;
+	uint8_t nr = 0, aid[16];
+	uint16_t sw;
+
+	for (i = 0; i < sizeof(caps) / sizeof(caps[0]); i++)
+		if (!strcmp(caps[i].name, name)) {
+			cap = caps[i].data;
+			len = caps[i].len;
+		}
+	assert(cap);
+	/* the package AID from the Header Component */
+	hl = cap[1] < 0x80 ? 2 : 2 + (cap[1] & 0x7F);
+	memcpy(aid, cap + hl + 3 + 10, cap[hl + 3 + 9]);
+	sw = l->load_begin(aid, cap[hl + 3 + 9], NULL, 0);
+	while (sw == 0x9000 && off < len) {
+		size_t n = len - off > 239 ? 239 : len - off;
+
+		sw = l->load_block(nr++, off + n == len, cap + off, n);
+		off += n;
+	}
+	return sw;
+}
+
+static uint16_t install(const char *pkg, const char *module, const char *instance, const char *c9)
+{
+	uint8_t elf[16], mod[16], aid[16], params[260];
+	size_t el = unhex(elf, sizeof(elf), pkg), ml = unhex(mod, sizeof(mod), module),
+	       al = unhex(aid, sizeof(aid), instance);
+	size_t pl = 2;
+	const struct ss_applet_module *m = ss_applet_module_find(elf, el, mod, ml);
+	struct ss_applet_instance inst;
+	static const uint8_t priv[1] = { 0x00 };
+	uint16_t sw;
+	int i, n;
+
+	if (!m)
+		return 0x6A88;
+	params[0] = 0xC9;
+	params[1] = 0;
+	if (c9) {
+		params[1] = (uint8_t)unhex(params + 2, sizeof(params) - 2, c9);
+		pl += params[1];
+	}
+	sw = m->ops->install_full(mod, ml, aid, al, priv, 1, params, pl);
+	if (sw != 0x9000)
+		return sw;
+	n = ss_applet_registry_count();
+	for (i = 0; i < n && ss_applet_registry_read(i, &inst) == 1; i++)
+		;
+	assert(i < n);
+	memset(&inst, 0, sizeof(inst));
+	inst.aid_len = (uint8_t)al;
+	memcpy(inst.aid, aid, al);
+	inst.module_aid_len = (uint8_t)ml;
+	memcpy(inst.module_aid, mod, ml);
+	inst.lifecycle = SS_GP_APP_SELECTABLE;
+	assert(ss_applet_registry_write(i, &inst) == 0);
+	return sw;
+}
+
+/* DELETE of a load file and its applications (as the ISD does it) */
+static uint16_t delete(struct ss_context *ctx, const char *hex)
+{
+	uint8_t cmd[64] = { 0x80, 0xE4, 0x00, 0x80 }, rsp[16], rsp2[300];
+	uint8_t aid[16];
+	size_t al = unhex(aid, sizeof(aid), hex), len, n;
+	struct ss_applet_instance inst;
+	const struct ss_applet_loader *l = ss_applet_loader_get();
+	int i, cnt = ss_applet_registry_count();
+	static const char isd[] = "00A4040008A00000015100000000";
+
+	/* the ISD is selected on the basic channel first, as for DELETE */
+	len = ss_binary_from_hexstr(cmd, sizeof(cmd), isd);
+	n = ss_application_apdu_transact(ctx, rsp2, sizeof(rsp2), cmd, &len);
+	(void)rsp;
+	(void)n;
+	for (i = 0; i < cnt; i++) {
+		const struct ss_applet_module *m;
+
+		if (ss_applet_registry_read(i, &inst) != 1)
+			continue;
+		m = ss_applet_module_find(NULL, 0, inst.module_aid, inst.module_aid_len);
+		if (!m || m->elf_aid_len != al || memcmp(m->elf_aid, aid, al))
+			continue;
+		/* as the ISD: not while selected, not while referenced */
+		if (ss_applet_is_selected(ctx, inst.aid, inst.aid_len))
+			return 0x6985;
+		if (m->ops->delete_check && m->ops->delete_check(inst.aid, inst.aid_len) != 0x9000)
+			return 0x6985;
+	}
+	for (i = 0; i < cnt; i++) {
+		const struct ss_applet_module *m;
+
+		if (ss_applet_registry_read(i, &inst) != 1)
+			continue;
+		m = ss_applet_module_find(NULL, 0, inst.module_aid, inst.module_aid_len);
+		if (!m || m->elf_aid_len != al || memcmp(m->elf_aid, aid, al))
+			continue;
+		if (m->ops->uninstall)
+			m->ops->uninstall(inst.aid, inst.aid_len);
+		assert(ss_applet_registry_write(i, NULL) == 0);
+	}
+	return l->delete_elf(aid, al);
+}
+
+static void run(struct ss_context **pctx, const char *path)
+{
+	FILE *f = fopen(path, "r");
+	char line[1024];
+
+	assert(f);
+	while (fgets(line, sizeof(line), f)) {
+		char *w[6] = { 0 };
+		int n = 0;
+		char *p = strtok(line, " \t\r\n");
+
+		while (p && n < 6) {
+			w[n++] = p;
+			p = strtok(NULL, " \t\r\n");
+		}
+		if (!n || w[0][0] == '#')
+			continue;
+		if (!strcmp(w[0], "load")) {
+			printf("load %s: %04x\n", w[1], load(w[1]));
+		} else if (!strcmp(w[0], "install")) {
+			char low[40];
+			size_t k;
+
+			for (k = 0; w[3][k] && k < sizeof(low) - 1; k++)
+				low[k] = (char)(w[3][k] >= 'A' && w[3][k] <= 'F' ? w[3][k] + 32 : w[3][k]);
+			low[k] = 0;
+			printf("install %s: %04x\n", low, install(w[1], w[2], w[3], w[4]));
+		} else if (!strcmp(w[0], "delete")) {
+			char low[40];
+			size_t k;
+
+			for (k = 0; w[1][k] && k < sizeof(low) - 1; k++)
+				low[k] = (char)(w[1][k] >= 'A' && w[1][k] <= 'F' ? w[1][k] + 32 : w[1][k]);
+			low[k] = 0;
+			printf("delete %s: %04x\n", low, delete (*pctx, w[1]));
+		} else if (!strcmp(w[0], "open") || !strcmp(w[0], "close")) {
+			uint8_t cmd[5] = { 0x00, 0x70, 0x00, 0x00, 0x01 }, rsp[300];
+			size_t len = sizeof(cmd), r;
+
+			if (w[0][0] == 'c') {
+				cmd[2] = 0x80;
+				cmd[3] = (uint8_t)atoi(w[2]);
+				len = 4;
+			}
+			r = ss_application_apdu_transact(*pctx, rsp, sizeof(rsp), cmd, &len);
+			printf("%s: %s\n", w[1], ss_hexdump(rsp, r));
+		} else if (!strcmp(w[0], "reset")) {
+			ss_reset(*pctx);
+			printf("reset\n");
+		} else if (!strcmp(w[0], "restart")) {
+			/* power off: the virtual machine starts again from storage */
+			ss_applet_power_up();
+			ss_free_ctx(*pctx);
+			ss_jcvm_exit();
+			*pctx = ss_new_ctx();
+			assert(ss_jcvm_init() == 0);
+			ss_reset(*pctx);
+			printf("reset\n");
+		} else {
+			uint8_t cmd[300], rsp[300];
+			size_t len = unhex(cmd, sizeof(cmd), w[1]), r;
+
+			r = ss_application_apdu_transact(*pctx, rsp, sizeof(rsp), cmd, &len);
+			printf("%s: %s\n", w[0], ss_hexdump(rsp, r));
+		}
+	}
+	fclose(f);
+}
+
+int main(void)
+{
+	struct ss_context *ctx;
+	char path[512];
+	size_t i;
+
+	setvbuf(stdout, NULL, _IONBF, 0);
+	ss_log_mask = getenv("JCVM_LOG") ? 0xFFFFFFFF : 0;
+	ctx = ss_new_ctx();
+	assert(ss_jcvm_init() == 0);
+	ss_reset(ctx);
+	for (i = 0; i < sizeof(scripts) / sizeof(scripts[0]); i++) {
+		snprintf(path, sizeof(path), "%s/%s.script", JCVM_TEST_DIR, scripts[i]);
+		printf("== %s\n", scripts[i]);
+		run(&ctx, path);
+	}
+	ss_free_ctx(ctx);
+	ss_jcvm_exit();
+	printf("done\n");
+	return 0;
+}

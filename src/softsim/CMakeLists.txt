@@ -3,6 +3,9 @@
 add_subdirectory(crypto)
 add_subdirectory(milenage)
 add_subdirectory(uicc)
+if(NOT CONFIG_DISABLE_JCVM)
+  add_subdirectory(jcvm)
+endif()
 
 # storage.c stores hex text, or raw bytes with CONFIG_COMPACT_STORAGE
 set(storage_sources storage.c)
@@ -28,6 +31,10 @@ target_include_directories(storage PUBLIC ${PROJECT_SOURCE_DIR}/include)
 if(NOT CONFIG_BUILD_LIB_ONLY)
   add_executable(softsim main.c)
   target_link_libraries(softsim uicc milenage crypto storage $<$<TARGET_EXISTS:utils>:utils>)
+  if(NOT CONFIG_DISABLE_JCVM)
+    target_link_libraries(softsim jcvm)
+    target_compile_definitions(softsim PRIVATE HAVE_JCVM)
+  endif()
   # with external keys the program takes the default loader (the key file
   # holds the key itself), unless utils brings it already
   if(CONFIG_EXTERNAL_KEY_LOAD AND NOT CONFIG_USE_UTILS)

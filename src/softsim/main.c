@@ -14,6 +14,9 @@
  * address sanitizer.
  */
 
+#ifdef HAVE_JCVM
+#include <open-uicc/softsim/jcvm.h>
+#endif
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netinet/in.h>
@@ -187,6 +190,11 @@ int main(int argc, char **argv)
 		close(fd);
 		return 1;
 	}
+#ifdef HAVE_JCVM
+	/* Java Card applets of the storage, CAP files loaded by the ISD */
+	if (ss_jcvm_init() < 0)
+		SS_LOGP(SVPCD, LERROR, "no Java Card virtual machine\n");
+#endif
 	SS_LOGP(SVPCD, LINFO, "connected to vpcd at %s:%u\n", host, port);
 
 	while (running) {
