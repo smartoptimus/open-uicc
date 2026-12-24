@@ -508,6 +508,14 @@ struct ss_context *ss_applet_ctx(void)
 	return applet_ctx;
 }
 
+struct ss_context *ss_applet_ctx_set(struct ss_context *ctx)
+{
+	struct ss_context *prev = applet_ctx;
+
+	applet_ctx = ctx;
+	return prev;
+}
+
 int ss_applet_select(struct ss_apdu *apdu)
 {
 	struct ss_context *prev = applet_ctx;

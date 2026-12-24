@@ -287,6 +287,7 @@ NAMES = {
     "a00f": "OTA key sets of the ISD (internal)",
     "a010": "Script Chaining context kept across a reset (internal)",
     "a011": "service identifiers of toolkit applications (internal)",
+    "a01d": "icons and text attributes of toolkit menu entries (internal)",
     "a120": "SQN: largest accepted jump, delta (internal)",
 }
 USIM_NAMES = {

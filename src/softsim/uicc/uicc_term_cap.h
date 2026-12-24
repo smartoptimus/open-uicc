@@ -27,6 +27,10 @@ struct ss_term_cap {
 	/* '83' eUICC related capabilities (11.1.19.2.4), first byte */
 	bool euicc_present;
 	uint8_t euicc_caps;
+	/* the value of the template as received, for the applications */
+	bool present;
+	uint8_t tmpl_len;
+	uint8_t tmpl[64];
 };
 
 int ss_uicc_term_cap_cmd(struct ss_apdu *apdu);

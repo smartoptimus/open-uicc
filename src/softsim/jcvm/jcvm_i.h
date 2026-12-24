@@ -518,7 +518,7 @@ extern const struct jc_hidden_def jc_hidden_keydes, jc_hidden_keyaes, jc_hidden_
 	jc_hidden_keyxecprivate, jc_hidden_keysm4;
 extern const struct jc_hidden_def jc_hidden_fileview, jc_hidden_adminfileview;
 extern const struct jc_hidden_def jc_hidden_tkedit, jc_hidden_tkberedit, jc_hidden_tkpro, jc_hidden_tkprsp,
-	jc_hidden_tkenv, jc_hidden_tkenvrsp, jc_hidden_tkreg;
+	jc_hidden_tkenv, jc_hidden_tkenvrsp, jc_hidden_tkreg, jc_hidden_tktcap;
 extern const struct jc_native jc_natives_uicc[];
 extern const struct jc_native jc_natives_toolkit[];
 /* the TLV list of a ViewHandler as an FCP template (or BER-TLV) */
@@ -704,7 +704,7 @@ struct jc_vm {
 	struct ss_toolkit *tk;
 	int8_t tk_applet;
 	int8_t tk_wait;
-	jc_ref tk_h[4];
+	jc_ref tk_h[5];
 	uint8_t tk_avail;
 	jc_ref tk_sio[JC_MAX_APPLETS];
 	uint8_t tk_cmd_num;

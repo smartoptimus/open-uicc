@@ -31,6 +31,9 @@ struct ss_list;
 #define SS_TK_SERVICES_FID 0xA011
 #define SS_TK_SERVICES_LEN 2
 #define SS_TK_SERVICES 8
+/* EF of the icons and text attributes of the menu entries */
+#define SS_TK_MENU_FID 0xA01D
+#define SS_TK_MENU_LEN 24
 
 /* Files updated by a remote command string, kept for
  * EVENT_REMOTE_FILE_UPDATE */

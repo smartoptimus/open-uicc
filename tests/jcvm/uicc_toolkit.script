@@ -16,6 +16,9 @@ no-ph 8073000000
 no-prh 8073010000
 no-eh 8073020000
 no-erh 8073030000
+# no TERMINAL PROFILE nor TERMINAL CAPABILITY yet
+tp-none 8074000000
+tc-none 8075800000
 # the CAT session: PROFILE DOWNLOAD, SET UP MENU, SET UP EVENT LIST
 tp 8010000014ffffffffffffffffffffffffffffffffffffffff
 setup-menu 8012000021
@@ -23,6 +26,25 @@ tr-menu 801400000C810301250082028281830100
 setup-events 801200000E
 tr-events 801400000C810301050082028281830100
 log-profile 8070000000
+# TerminalProfile: bits by index (0 is PROFILE DOWNLOAD), past the 20
+# bytes of the profile 0, a mask, a value of several bits, a copy
+tp-download 8074000000
+tp-159 8074010002009F
+tp-160 807401000200A0
+tp-negative 8074008000
+tp-mask 8074020002FF01
+tp-mask-past 80740200150000000000000000000000000000000000000000FF
+tp-mask-empty 8074020000
+tp-value 8074030004001F0010
+tp-value-past 807403000400A3009C
+tp-value-wide 8074030004001F000F
+tp-copy 80740404020012
+tp-copy-negative 8074040402FFFF
+# TerminalCapabilityHandler: the template of TERMINAL CAPABILITY
+terminal-capability 80AA000009A9078003023C008100
+tc-power 8075800000
+tc-channels 8075810000
+tc-interfaces 8075820000
 # a menu selection: DISPLAY TEXT, the applet waits for the response
 menu 80C2000009D30782020181900180
 display 8012000013
@@ -123,8 +145,18 @@ change-too-long 8071050012803031323334353637383941424344454647
 change-other 80710500028158
 init-another 807106000354776F
 attribute 80711000058000000390
+setup-menu-same 8012000000
+tr-menu 801400000C810301250082028281830100
 attribute-short 807110000480000003
 attribute-other 80711000058100000390
+# an icon (EF.IMG record 5, not self-explanatory) and a text attribute
+# (bold) of the entry: the item icon identifier and text attribute lists
+change-icon 807113000780010549636F6E
+setup-menu-icon 8012000000
+tr-menu 801400000C810301250082028281830100
+attribute-bold 80711000058000001390
+setup-menu-attribute 8012000000
+tr-menu 801400000C810301250082028281830100
 # timers: one for the applet; EVENT_TIMER_EXPIRATION comes with it
 is-timer 8071020002000B
 allocate-timer 8071070000

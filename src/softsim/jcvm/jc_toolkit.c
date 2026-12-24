@@ -46,6 +46,10 @@
 #define TE_NO_SERVICE_ID_AVAILABLE 16
 #define TE_INVALID_SERVICE_ID 17
 #define TE_TAR_NOT_DEFINED 18
+#define TE_TERMINAL_PROFILE_NOT_AVAILABLE 9
+
+/* UICCSystemException reasons */
+#define USE_TERMINAL_CAPABILITY_NOT_AVAILABLE 1
 
 /* findTLV() */
 #define TLV_NOT_FOUND 0
@@ -767,7 +771,7 @@ static int up_volatile(ARGS)
  * entry point holding the AID object of the applet.
  * ---------------------------------------------------------------------- */
 
-enum { SH_PRO, SH_PRSP, SH_ENV, SH_ENVRSP, SH_COUNT };
+enum { SH_PRO, SH_PRSP, SH_ENV, SH_ENVRSP, SH_TCAP, SH_COUNT };
 #define S_KEEP H_CELLS
 #define S_CELLS (H_CELLS + 1)
 
@@ -777,9 +781,10 @@ enum { SH_PRO, SH_PRSP, SH_ENV, SH_ENVRSP, SH_COUNT };
 /* the cells of a registry entry */
 enum { R_AID, R_CELLS };
 
-static const char *const sh_class[SH_COUNT] = { "jcre/TkPro", "jcre/TkPRsp", "jcre/TkEnv", "jcre/TkEnvRsp" };
+static const char *const sh_class[SH_COUNT] = { "jcre/TkPro", "jcre/TkPRsp", "jcre/TkEnv", "jcre/TkEnvRsp",
+						"jcre/TkTCap" };
 /* a proactive command fits in '91xx' with its BER tag and length (255 - 3) */
-static const uint16_t sh_cap[SH_COUNT] = { 252, 255, 255, 255 };
+static const uint16_t sh_cap[SH_COUNT] = { 252, 255, 255, 255, 64 };
 
 /* COMPREHENSION-TLV tags (TS 101 220 7.2), CR flag set */
 #define CT_CMD_DETAILS 0x81
@@ -1623,8 +1628,11 @@ static int reg_init_menu(ARGS)
 		REG_TK(tk, opened);
 
 		rc = ss_tk_init_menu_entry(tk, d, (size_t)a[3], (uint8_t)a[4], a[5] != 0);
-		if (rc > 0)
+		if (rc > 0) {
 			r[0] = (int8_t)rc;
+			if (a[7])
+				ss_tk_set_menu_icon(tk, (uint8_t)rc, (uint8_t)a[6], (uint8_t)a[7]);
+		}
 		return reg_done(tk, opened, menu_err(vm, rc));
 	}
 }
@@ -1633,6 +1641,7 @@ static int reg_init_menu(ARGS)
 static int reg_change_menu(ARGS)
 {
 	const uint8_t *d;
+	int rc;
 
 	(void)r;
 	if (in_bytes(vm, jc_arg_ref(a, 2), a[3], a[4], &d) < 0)
@@ -1640,9 +1649,10 @@ static int reg_change_menu(ARGS)
 	{
 		REG_TK(tk, opened);
 
-		return reg_done(tk, opened,
-				menu_err(vm, ss_tk_change_menu_entry(tk, (uint8_t)a[1], d, (size_t)a[4], (uint8_t)a[5],
-								     a[6] != 0)));
+		rc = ss_tk_change_menu_entry(tk, (uint8_t)a[1], d, (size_t)a[4], (uint8_t)a[5], a[6] != 0);
+		if (rc == 0)
+			ss_tk_set_menu_icon(tk, (uint8_t)a[1], (uint8_t)a[7], (uint8_t)a[8]);
+		return reg_done(tk, opened, menu_err(vm, rc));
 	}
 }
 
@@ -1657,11 +1667,11 @@ static int reg_menu_attribute(ARGS)
 	{
 		REG_TK(tk, opened);
 
-		(void)d;
 		if (!ss_tk_has_menu_entry(tk, (uint8_t)a[1]))
 			return reg_done(tk, opened, tk_throw(vm, TE_MENU_ENTRY_NOT_FOUND));
 		if (a[4] != 4)
 			return reg_done(tk, opened, tk_throw(vm, TE_BAD_INPUT_PARAMETER));
+		ss_tk_set_menu_text_attribute(tk, (uint8_t)a[1], d);
 		return reg_done(tk, opened, 0);
 	}
 }
@@ -1880,6 +1890,131 @@ static int reg_pha_prioritized(ARGS)
 	return 0;
 }
 
+/* -------- TerminalProfile and TerminalCapabilityHandler */
+
+static const uint8_t *tp_get(struct jc_vm *vm, size_t *len)
+{
+	const uint8_t *tp = ss_tk_terminal_profile(len);
+
+	if (!tp)
+		tk_throw(vm, TE_TERMINAL_PROFILE_NOT_AVAILABLE);
+	return tp;
+}
+
+/* bit index of the profile, 0 outside it */
+static int tp_bit(const uint8_t *tp, size_t len, int32_t index)
+{
+	return (size_t)(index / 8) < len ? (tp[index / 8] >> (index % 8)) & 1 : 0;
+}
+
+static int tp_check_index(struct jc_vm *vm, int32_t index, jc_word *r)
+{
+	const uint8_t *tp;
+	size_t len;
+
+	tp = tp_get(vm, &len);
+	if (!tp)
+		return -1;
+	if (index < 0)
+		return tk_throw(vm, TE_BAD_INPUT_PARAMETER);
+	r[0] = (jc_word)tp_bit(tp, len, index);
+	return 0;
+}
+
+static int tp_check_b(ARGS)
+{
+	return tp_check_index(vm, (int8_t)a[0], r);
+}
+
+static int tp_check_s(ARGS)
+{
+	return tp_check_index(vm, a[0], r);
+}
+
+/* check(byte[] mask, short off, short len): the bits set in the mask */
+static int tp_check_mask(ARGS)
+{
+	const uint8_t *m, *tp;
+	size_t len;
+	int16_t i;
+
+	if (in_bytes(vm, jc_arg_ref(a, 0), a[1], a[2], &m) < 0)
+		return -1;
+	tp = tp_get(vm, &len);
+	if (!tp)
+		return -1;
+	r[0] = 1;
+	for (i = 0; i < a[2]; i++)
+		if ((((size_t)i < len ? tp[i] : 0) & m[i]) != m[i])
+			r[0] = 0;
+	return 0;
+}
+
+/* getValue(short indexMSB, short indexLSB) */
+static int tp_value(ARGS)
+{
+	const uint8_t *tp;
+	size_t len;
+	int32_t msb = a[0], lsb = a[1], i;
+	uint16_t v = 0;
+
+	tp = tp_get(vm, &len);
+	if (!tp)
+		return -1;
+	if (msb >= lsb + 16 || msb < lsb || msb < 0 || lsb < 0)
+		return tk_throw(vm, TE_BAD_INPUT_PARAMETER);
+	for (i = msb; i >= lsb; i--)
+		v = (uint16_t)(v << 1 | tp_bit(tp, len, i));
+	r[0] = (jc_word)v;
+	return 0;
+}
+
+/* copy(short start, byte[] dst, short off, short len), 0 past the profile */
+static int tp_copy(ARGS)
+{
+	const uint8_t *tp;
+	uint8_t buf[256];
+	size_t len;
+	int16_t i;
+
+	if (a[3] < 0 || a[2] < 0) {
+		jc_throw(vm, JC_EXC_ARRAY_INDEX, 0);
+		return -1;
+	}
+	tp = tp_get(vm, &len);
+	if (!tp)
+		return -1;
+	if (a[0] < 0)
+		return tk_throw(vm, TE_BAD_INPUT_PARAMETER);
+	if (a[3] > (int16_t)sizeof(buf))
+		return jc_throw(vm, JC_EXC_ARRAY_INDEX, 0);
+	for (i = 0; i < a[3]; i++)
+		buf[i] = (size_t)(a[0] + i) < len ? tp[a[0] + i] : 0;
+	if (out_bytes(vm, jc_arg_ref(a, 1), a[2], a[3], buf) < 0)
+		return -1;
+	r[0] = (jc_word)(a[2] + a[3]);
+	return 0;
+}
+
+/* TerminalCapabilityHandler.getTheHandler(): the terminal capability
+ * template ('A9') */
+static int tc_get(ARGS)
+{
+	const uint8_t *d;
+	size_t len;
+
+	(void)a;
+	d = ss_tk_terminal_capability(&len);
+	if (!d)
+		return jc_throw(vm, JC_EXC_UICC_SYSTEM, USE_TERMINAL_CAPABILITY_NOT_AVAILABLE);
+	if (!sh_make(vm, SH_TCAP))
+		return jc_obj(vm, vm->thrown) ? -1 : jc_throw(vm, JC_EXC_SYSTEM, JC_SE_NO_RESOURCE);
+	sh_fill(vm, SH_TCAP, d, len, 0xA9);
+	sh_set_available(vm, SH_TCAP, true);
+	r[0] = (jc_word)vm->tk_h[SH_TCAP];
+	return 0;
+}
+
 /* ------------------------------------------------------------------------
  * Classes and table
  * ---------------------------------------------------------------------- */
@@ -1996,6 +2131,15 @@ static const struct jc_api_method m_reg[] = {
 	{ 18, 0, "deregisterFileEvent(SLuicc/access/FileView;)V" },
 	{ 19, 0, "setMenuEntryTextAttribute(B[BSS)V" },
 };
+static const struct jc_api_method m_tcap[] = {
+	VIEW_METHODS,
+	{ 14, 0, "getTag()B" },
+	{ 15, 0, "getSize()S" },
+};
+const struct jc_hidden_def jc_hidden_tktcap = {
+	"jcre/TkTCap", "java/lang/Object", { TK "ViewHandler", TK "BERTLVViewHandler" }, 16, 15, m_tcap
+};
+
 const struct jc_hidden_def jc_hidden_tkreg = {
 	"jcre/TkReg", "java/lang/Object", { TK "ToolkitRegistry" }, 20, 19, m_reg
 };
@@ -2024,6 +2168,13 @@ const struct jc_native jc_natives_toolkit[] = {
 	{ "jcre/TkEnv", NULL, jc_no_new, S_CELLS, H_BUF, 2 },
 	{ "jcre/TkEnvRsp", NULL, jc_no_new, S_CELLS, H_BUF, 2 },
 	{ "jcre/TkReg", NULL, jc_no_new, R_CELLS, R_AID, 1 },
+	{ "jcre/TkTCap", NULL, jc_no_new, S_CELLS, H_BUF, 2 },
+	N(TK "TerminalProfile", "check(B)Z", tp_check_b),
+	N(TK "TerminalProfile", "check(S)Z", tp_check_s),
+	N(TK "TerminalProfile", "check([BSS)Z", tp_check_mask),
+	N(TK "TerminalProfile", "getValue(SS)S", tp_value),
+	N(TK "TerminalProfile", "copy(S[BSS)S", tp_copy),
+	N(SYS "TerminalCapabilityHandler", "getTheHandler()Luicc/toolkit/BERTLVViewHandler;", tc_get),
 	N(TK "ToolkitRegistrySystem", "getEntry()Luicc/toolkit/ToolkitRegistry;", reg_entry),
 	N(TK "ToolkitRegistrySystem", "isPrioritizedProactiveHandlerAvailableEventSet()Z", reg_pha_prioritized),
 	N(TK "ProactiveHandlerSystem", "getTheHandler()Luicc/toolkit/ProactiveHandler;", ph_get),

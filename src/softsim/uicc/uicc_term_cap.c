@@ -92,6 +92,9 @@ int ss_uicc_term_cap_cmd(struct ss_apdu *apdu)
 		return SS_SW_ERR_DATA;
 	}
 
+	cap.present = true;
+	cap.tmpl_len = tmpl_len < sizeof(cap.tmpl) ? (uint8_t)tmpl_len : (uint8_t)sizeof(cap.tmpl);
+	memcpy(cap.tmpl, tmpl, cap.tmpl_len);
 	apdu->ctx->term_cap = cap;
 	SS_LOGP(SPROACT, LINFO, "terminal: %u mA, extended channels %u, interfaces %02x, eUICC %02x\n", cap.max_power,
 		cap.extended_lchan, cap.additional_interfaces, cap.euicc_caps);

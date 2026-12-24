@@ -82,6 +82,9 @@ int ss_applet_dispatch(struct ss_apdu *apdu);
 /* the context of the command being dispatched to an application, NULL
  * outside one */
 struct ss_context *ss_applet_ctx(void);
+/* the context of a trigger of the CAT Runtime Environment; returns the one
+ * before */
+struct ss_context *ss_applet_ctx_set(struct ss_context *ctx);
 #else
 /* Compiled out: no application is ever selected */
 static inline bool ss_gp_secure_channel_open(struct ss_context *ctx)
@@ -115,6 +118,11 @@ static inline int ss_applet_dispatch(struct ss_apdu *apdu)
 }
 static inline struct ss_context *ss_applet_ctx(void)
 {
+	return NULL;
+}
+static inline struct ss_context *ss_applet_ctx_set(struct ss_context *ctx)
+{
+	(void)ctx;
 	return NULL;
 }
 #endif

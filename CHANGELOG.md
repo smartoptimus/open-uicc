@@ -269,6 +269,15 @@ CC BY-SA 4.0.
   `ss_tk_post_available()`, `ss_tk_envelope_tag()`, `ss_tk_has_menu_entry()`,
   `ss_tk_pha_prioritized()` (a menu entry of another application is now
   `-ENOENT`); in `fileview.h`: `ss_fv_path()`.
+- Icons and text attributes of menu entries (TS 102 241 initMenuEntry(),
+  changeMenuEntry(), setMenuEntryTextAttribute()): SET UP MENU carries the item
+  icon identifier list when every item has an icon ('not self-explanatory' when one
+  application prefers it) and the item text attribute list when one is not the
+  default; kept in the new EF `a01d` of the test profile (`ss_tk_set_menu_icon()`,
+  `ss_tk_set_menu_text_attribute()`). TerminalProfile (check, getValue, copy) and
+  the TerminalCapabilityHandler of `uicc.system` on the TERMINAL PROFILE and
+  TERMINAL CAPABILITY of the card session (`ss_tk_terminal_profile()`,
+  `ss_tk_terminal_capability()`).
 - RandomData refuses to generate no bytes (ILLEGAL_VALUE, as the reference
   implementation); script `crypto_random`.
 - Fixed: a point multiplied in place on a binary curve (`ss_ec2m_mul()` with the

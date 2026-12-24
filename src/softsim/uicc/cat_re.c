@@ -116,6 +116,8 @@ _Static_assert(sizeof(struct tk_record) == SS_TK_RECORD_LEN, "toolkit record len
 #define TAG_FILE_LIST 0x12
 #define TAG_HELP_REQUEST 0x15
 #define TAG_NEXT_ACTION 0x18
+#define TAG_ITEM_ICON_LIST 0x1F
+#define TAG_ITEM_TEXT_ATTR_LIST 0x51
 #define TAG_EVENT_LIST 0x19
 /* Call control/Poll Interval Negotiation result (TS 102 223 8.97, tag
  * '11' of TS 101 220) and its values for the negotiation */
@@ -478,6 +480,101 @@ static uint8_t svc_all(void)
 	return all;
 }
 
+static struct tk_menu *menu_find(struct ss_toolkit *tk, uint8_t id);
+static void menu_changed(struct ss_toolkit *tk);
+
+/* -------- icons and text attributes of menu entries (EF A01D): for each
+ * entry of the record, the icon list qualifier, the icon identifier (0:
+ * none) and the text attribute ('FFFFFFFF': none) */
+
+#define MX_ENTRY 6
+#define MX_NONE 0xFF
+
+static bool mx_rec(int idx, uint8_t rec[SS_TK_MENU_LEN])
+{
+	struct ss_list path;
+	struct ss_buf *buf = NULL;
+	struct ss_file *file;
+	bool ok = false;
+
+	ss_fs_init(&path);
+	if (ss_fs_select(&path, SS_TK_MENU_FID) == 0 && (file = ss_get_file_from_path(&path)) && file->fcp_file_descr &&
+	    file->fcp_file_descr->record_len == SS_TK_MENU_LEN && idx < file->fcp_file_descr->number_of_records)
+		buf = ss_fs_read_file_record(&path, (size_t)idx + 1);
+	if (buf && buf->len == SS_TK_MENU_LEN) {
+		memcpy(rec, buf->data, SS_TK_MENU_LEN);
+		ok = true;
+	}
+	ss_buf_free(buf);
+	ss_path_reset(&path);
+	return ok;
+}
+
+static int mx_write(int idx, const uint8_t rec[SS_TK_MENU_LEN])
+{
+	struct ss_list path;
+	int rc = -ENOENT;
+
+	ss_fs_init(&path);
+	if (ss_fs_select(&path, SS_TK_MENU_FID) == 0)
+		rc = ss_fs_write_file_record(&path, (size_t)idx + 1, rec, SS_TK_MENU_LEN) < 0 ? -EIO : 0;
+	ss_path_reset(&path);
+	return rc;
+}
+
+static void mx_clear(int idx)
+{
+	uint8_t rec[SS_TK_MENU_LEN];
+
+	memset(rec, MX_NONE, sizeof(rec));
+	mx_write(idx, rec);
+}
+
+/* the icon (0: none) and text attribute (false: none) of entry j */
+static uint8_t mx_get(const uint8_t *rec, unsigned int j, uint8_t *qualifier, uint8_t attr[4], bool *has_attr)
+{
+	const uint8_t *e = rec + j * MX_ENTRY;
+	uint8_t icon = e[1] == MX_NONE && e[0] == MX_NONE ? 0 : e[1];
+
+	*qualifier = e[0] == MX_NONE ? 0 : e[0];
+	memcpy(attr, e + 2, 4);
+	*has_attr = memcmp(attr, "\xFF\xFF\xFF\xFF", 4) != 0;
+	return icon;
+}
+
+static int mx_set(struct ss_toolkit *tk, uint8_t id, const uint8_t *icon, const uint8_t *attr)
+{
+	struct tk_menu *m = menu_find(tk, id);
+	uint8_t rec[SS_TK_MENU_LEN], *e;
+
+	if (!m)
+		return -ENOENT;
+	/* without the EF there are no icons nor text attributes */
+	if (!mx_rec(tk->idx, rec))
+		return 0;
+	e = rec + (m - tk->rec.menu) * MX_ENTRY;
+	if (icon)
+		memcpy(e, icon, 2);
+	if (attr)
+		memcpy(e + 2, attr, 4);
+	if (mx_write(tk->idx, rec) < 0)
+		return -EIO;
+	menu_changed(tk);
+	return 0;
+}
+
+int ss_tk_set_menu_icon(struct ss_toolkit *tk, uint8_t id, uint8_t qualifier, uint8_t icon)
+{
+	uint8_t v[2] = { qualifier, icon };
+
+	return mx_set(tk, id, v, NULL);
+}
+
+int ss_tk_set_menu_text_attribute(struct ss_toolkit *tk, uint8_t id, const uint8_t attr[4])
+{
+	return mx_set(tk, id, NULL, attr);
+}
+
 int ss_tk_allocate_service_identifier(struct ss_toolkit *tk)
 {
 	uint8_t rec[SS_TK_SERVICES_LEN], all = svc_all();
@@ -518,6 +615,7 @@ static uint16_t call_app(struct ss_toolkit *tk)
 {
 	struct ss_applet_instance inst;
 	const struct ss_applet_module *m = app_get(tk->idx, &inst);
+	struct ss_context *prev;
 	uint16_t sw;
 
 	/* the registration at installation also before the application is
@@ -534,7 +632,9 @@ static uint16_t call_app(struct ss_toolkit *tk)
 	tk->aid = inst.aid;
 	tk->aid_len = inst.aid_len;
 	SS_LOGP(SPROACT, LDEBUG, "toolkit event %d for %s\n", tk->event, ss_hexdump(inst.aid, inst.aid_len));
+	prev = ss_applet_ctx_set(main_ctx(tk->ctx));
 	sw = m->ops->process_toolkit(inst.aid, inst.aid_len, tk);
+	ss_applet_ctx_set(prev);
 	tk_finish(tk);
 	tk->aid = NULL;
 	tk->aid_len = 0;
@@ -1125,6 +1225,28 @@ int ss_tk_envelope(const struct ss_toolkit *tk, const uint8_t **tlvs, size_t *le
 	return 0;
 }
 
+const uint8_t *ss_tk_terminal_profile(size_t *len)
+{
+	struct ss_context *ctx = main_ctx(ss_applet_ctx());
+
+	*len = 0;
+	if (!ctx || !ctx->proactive.enabled)
+		return NULL;
+	*len = sizeof(ctx->proactive.term_profile);
+	return ctx->proactive.term_profile;
+}
+
+const uint8_t *ss_tk_terminal_capability(size_t *len)
+{
+	struct ss_context *ctx = main_ctx(ss_applet_ctx());
+
+	*len = 0;
+	if (!ctx || !ctx->term_cap.present)
+		return NULL;
+	*len = ctx->term_cap.tmpl_len;
+	return ctx->term_cap.tmpl;
+}
+
 uint8_t ss_tk_envelope_tag(const struct ss_toolkit *tk)
 {
 	switch (tk->event) {
@@ -1345,6 +1467,7 @@ static void term_resp(struct ss_context *ctx, uint8_t *data, uint8_t len)
 	}
 	if (cb) {
 		struct ss_applet_instance inst;
+		struct ss_context *prev;
 
 		memset(&tk, 0, sizeof(tk));
 		tk.ctx = ctx;
@@ -1357,9 +1480,11 @@ static void term_resp(struct ss_context *ctx, uint8_t *data, uint8_t len)
 		if (rec_read(owner, &tk.rec) && app_get(owner, &inst)) {
 			tk.aid = inst.aid;
 			tk.aid_len = inst.aid_len;
+			prev = ss_applet_ctx_set(ctx);
 			re->busy = true;
 			cb(inst.aid, inst.aid_len, &tk);
 			re->busy = false;
+			ss_applet_ctx_set(prev);
 			tk_finish(&tk);
 		}
 	}
@@ -1422,6 +1547,9 @@ static size_t sume_title(uint8_t *out, size_t size)
 struct menu_item {
 	uint8_t order;
 	const struct tk_menu *m;
+	/* the record and the entry in it */
+	int idx;
+	unsigned int slot;
 };
 
 /* SET UP MENU with the enabled entries of the selectable applications, in
@@ -1431,10 +1559,13 @@ static bool send_menu(struct ss_context *ctx)
 	static struct tk_record recs[SS_APPLET_MODULES_MAX * 4];
 	struct menu_item items[SS_ARRAY_SIZE(recs) * TK_MENU_MAX];
 	struct ss_applet_instance inst;
+	static const uint8_t default_attr[4] = { 0x00, 0x00, 0x03, 0x90 };
 	uint8_t buf[250], next[SS_ARRAY_SIZE(items)], item[1 + TK_TEXT_MAX];
-	size_t n, k, count = 0;
+	static uint8_t icon_ids[SS_ARRAY_SIZE(items)], attrs[4 * SS_ARRAY_SIZE(items)];
+	uint8_t icon_qualifier = 0;
+	size_t n, k, count = 0, reserve;
 	int i, j, nrec = rec_count();
-	bool help = false, any_next = false;
+	bool help = false, any_next = false, icons, any_attr = false;
 
 	if (nrec > (int)SS_ARRAY_SIZE(recs))
 		nrec = SS_ARRAY_SIZE(recs);
@@ -1448,6 +1579,8 @@ static bool send_menu(struct ss_context *ctx)
 				continue;
 			items[count].order = m->order;
 			items[count].m = m;
+			items[count].idx = i;
+			items[count].slot = (unsigned int)j;
 			count++;
 		}
 	}
@@ -1460,6 +1593,24 @@ static bool send_menu(struct ss_context *ctx)
 		items[p] = x;
 	}
 
+	/* the icons when every item has one, 'not self-explanatory' when one
+	 * of the applications prefers it; the text attributes when one is not
+	 * the default (TS 102 241 initMenuEntry(), 6.7.1.1) */
+	icons = count > 0;
+	for (k = 0; k < count; k++) {
+		uint8_t mx[SS_TK_MENU_LEN], q = 0, a[4];
+		bool has_attr = false;
+
+		memset(mx, MX_NONE, sizeof(mx));
+		mx_rec(items[k].idx, mx);
+		icon_ids[k] = mx_get(mx, items[k].slot, &q, a, &has_attr);
+		icons &= icon_ids[k] != 0;
+		icon_qualifier |= q & 0x01;
+		memcpy(attrs + 4 * k, has_attr ? a : default_attr, 4);
+		any_attr |= has_attr && memcmp(a, default_attr, 4) != 0;
+	}
+	reserve = 2 + count + (icons ? 3 + count : 0) + (any_attr ? 2 + 4 * count : 0);
+
 	n = system_hdr(buf, TOC_SET_UP_MENU, 0);
 	n += sume_title(buf + n, sizeof(buf) - n - 4);
 	if (!count) {
@@ -1471,8 +1622,10 @@ static bool send_menu(struct ss_context *ctx)
 
 		item[0] = items[k].m->id;
 		memcpy(item + 1, items[k].m->text, items[k].m->text_len);
-		/* the next action list must fit as well */
-		m = put_tlv(buf, sizeof(buf) - 2 - count, n, TAG_ITEM | CR, item, 1u + items[k].m->text_len);
+		/* the lists after the items must fit as well */
+		m = reserve < sizeof(buf) ?
+			    put_tlv(buf, sizeof(buf) - reserve, n, TAG_ITEM | CR, item, 1u + items[k].m->text_len) :
+			    0;
 		if (!m) {
 			SS_LOGP(SPROACT, LERROR, "SET UP MENU: %zu of %zu items fit\n", k, count);
 			count = k;
@@ -1485,6 +1638,15 @@ static bool send_menu(struct ss_context *ctx)
 	}
 	if (any_next && count)
 		n = put_tlv(buf, sizeof(buf), n, TAG_NEXT_ACTION, next, count);
+	if (icons && count) {
+		static uint8_t list[1 + SS_ARRAY_SIZE(items)];
+
+		list[0] = icon_qualifier;
+		memcpy(list + 1, icon_ids, count);
+		n = put_tlv(buf, sizeof(buf), n, TAG_ITEM_ICON_LIST, list, 1 + count);
+	}
+	if (any_attr && count)
+		n = put_tlv(buf, sizeof(buf), n, TAG_ITEM_TEXT_ATTR_LIST, attrs, 4 * count);
 	/* help information available: bit 8 of the qualifier */
 	if (help)
 		buf[4] = 0x80;
@@ -2645,6 +2807,7 @@ uint16_t ss_cat_re_install(int idx, const uint8_t *params, size_t len)
 	svc[1] = 0;
 	if (svc_write(idx, svc) < 0 && p.services)
 		return SS_SW_ERR_NO_SPACE;
+	mx_clear(idx);
 	return rec_write(idx, &rec) < 0 ? SS_SW_ERR_MEMORY : SS_SW_OK;
 }
 
@@ -2691,6 +2854,7 @@ void ss_cat_re_uninstall(struct ss_context *ctx, int idx)
 
 		svc_write(idx, none);
 	}
+	mx_clear(idx);
 	rec_write(idx, NULL);
 }
 

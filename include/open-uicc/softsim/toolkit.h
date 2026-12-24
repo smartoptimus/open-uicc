@@ -127,6 +127,12 @@ int ss_tk_change_menu_entry(struct ss_toolkit *tk, uint8_t id, const uint8_t *te
 			    bool help);
 int ss_tk_enable_menu_entry(struct ss_toolkit *tk, uint8_t id);
 bool ss_tk_has_menu_entry(struct ss_toolkit *tk, uint8_t id);
+/*! The icon of a menu entry (an identifier of EF.IMG, 0 for none; bit 1 of
+ *  qualifier: not self-explanatory) and its text attribute (TS 123 040
+ *  text formatting, 4 bytes), for SET UP MENU; they are kept when the card
+ *  has the EF of them (a01d), otherwise left out */
+int ss_tk_set_menu_icon(struct ss_toolkit *tk, uint8_t id, uint8_t qualifier, uint8_t icon);
+int ss_tk_set_menu_text_attribute(struct ss_toolkit *tk, uint8_t id, const uint8_t attr[4]);
 int ss_tk_disable_menu_entry(struct ss_toolkit *tk, uint8_t id);
 
 /*! A timer of the terminal (1 to 8); returns its identifier */
@@ -166,6 +172,14 @@ bool ss_tk_pha_prioritized(const struct ss_toolkit *tk);
 
 /*! EnvelopeHandler: the COMPREHENSION-TLVs */
 int ss_tk_envelope(const struct ss_toolkit *tk, const uint8_t **tlvs, size_t *len);
+/*! The TERMINAL PROFILE of the card session of the command or trigger
+ *  being processed (the bytes TS 102 223 defines, RFU ones 0), NULL before
+ *  it (TerminalProfile of TS 102 241) */
+const uint8_t *ss_tk_terminal_profile(size_t *len);
+/*! The value of the terminal capability template ('A9') of TERMINAL
+ *  CAPABILITY (at most 64 bytes), NULL before it (TerminalCapabilityHandler
+ *  of TS 102 241) */
+const uint8_t *ss_tk_terminal_capability(size_t *len);
 /*! The BER tag of the envelope (TS 101 220 7.2), 'D8' (intra-UICC) for the
  *  file update and deselect events */
 uint8_t ss_tk_envelope_tag(const struct ss_toolkit *tk);

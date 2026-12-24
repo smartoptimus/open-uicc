@@ -18,6 +18,10 @@ import uicc.toolkit.ProactiveHandler;
 import uicc.toolkit.ProactiveHandlerSystem;
 import uicc.toolkit.ProactiveResponseHandler;
 import uicc.toolkit.ProactiveResponseHandlerSystem;
+import uicc.toolkit.TerminalProfile;
+import uicc.system.TerminalCapabilityHandler;
+import uicc.system.UICCSystemException;
+import uicc.toolkit.BERTLVViewHandler;
 import uicc.toolkit.ToolkitConstants;
 import uicc.toolkit.ToolkitException;
 import uicc.toolkit.ToolkitInterface;
@@ -37,7 +41,8 @@ import uicc.toolkit.ToolkitRegistrySystem;
  * the registry and the handlers outside processToolkit(); an exception
  * answers 66xx (ToolkitException xx), 6Bxx (other CardRuntimeException
  * xx), 6F01..6F04 (NullPointerException, ArrayIndexOutOfBoundsException,
- * ClassCastException, SecurityException). '72' sets what the applet does
+ * ClassCastException, SecurityException), 67xx UICCSystemException; '74'
+ * calls TerminalProfile, '75' TerminalCapabilityHandler. '72' sets what the applet does
  * on a menu selection (P1: 0 DISPLAY TEXT, 1 DISPLAY TEXT and GET INPUT, 2
  * a system command, 3 a TIMER MANAGEMENT of a timer it does not own, 4
  * send twice in a transaction, 5 an exception).
@@ -179,6 +184,8 @@ public class Toolkit extends Applet implements ToolkitInterface, ToolkitConstant
 					ISO7816.OFFSET_CDATA, lc);
 		} catch (ToolkitException e) {
 			ISOException.throwIt((short) (0x6600 | (e.getReason() & 0xFF)));
+		} catch (UICCSystemException e) {
+			ISOException.throwIt((short) (0x6700 | (e.getReason() & 0xFF)));
 		} catch (ISOException e) {
 			throw e;
 		} catch (CardRuntimeException e) {
@@ -280,6 +287,11 @@ public class Toolkit extends Applet implements ToolkitInterface, ToolkitConstant
 			case 18:
 				buf[0] = item;
 				return 1;
+			case 19:
+				/* data: item identifier, icon qualifier, icon, text */
+				reg.changeMenuEntry(buf[d], buf, (short) (d + 3), (short) (lc - 3), (byte) 0, false, buf[(short) (d + 1)],
+						(short) (buf[(short) (d + 2)] & 0xFF));
+				return 0;
 			default:
 				ISOException.throwIt(ISO7816.SW_INCORRECT_P1P2);
 			}
@@ -287,6 +299,37 @@ public class Toolkit extends Applet implements ToolkitInterface, ToolkitConstant
 		case 0x72:
 			mode = p1;
 			return 0;
+		case 0x74:
+			/* TerminalProfile */
+			switch (p1) {
+			case 0:
+				buf[0] = TerminalProfile.check(p2) ? (byte) 1 : (byte) 0;
+				return 1;
+			case 1:
+				buf[0] = TerminalProfile.check(s) ? (byte) 1 : (byte) 0;
+				return 1;
+			case 2:
+				buf[0] = TerminalProfile.check(buf, d, lc) ? (byte) 1 : (byte) 0;
+				return 1;
+			case 3:
+				Util.setShort(buf, (short) 0, TerminalProfile.getValue(s, Util.getShort(buf, (short) (d + 2))));
+				return 2;
+			default:
+				return (short) (TerminalProfile.copy(s, buf, (short) 0, p2));
+			}
+		case 0x75: {
+			/* TerminalCapabilityHandler: tag, length, the first TLV of tag P1
+			 * and its value */
+			BERTLVViewHandler h = TerminalCapabilityHandler.getTheHandler();
+			tmp[0] = h.getTag();
+			tmp[1] = (byte) h.getLength();
+			tmp[2] = h.findTLV(p1, (byte) 1);
+			short n = 3;
+			if (tmp[2] != TLV_NOT_FOUND)
+				n = h.copyValue((short) 0, tmp, (short) 3, h.getValueLength());
+			Util.arrayCopyNonAtomic(tmp, (short) 0, buf, (short) 0, n);
+			return n;
+		}
 		case 0x73:
 			/* the system handlers outside processToolkit() */
 			switch (p1) {
