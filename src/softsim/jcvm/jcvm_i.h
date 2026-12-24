@@ -417,6 +417,8 @@ enum jc_exc {
 	JC_EXC_CRYPTO,
 	JC_EXC_UICC,
 	JC_EXC_ADMIN,
+	JC_EXC_TOOLKIT,
+	JC_EXC_UICC_SYSTEM,
 	JC_EXC_COUNT
 };
 
@@ -501,7 +503,11 @@ extern const struct jc_hidden_def jc_hidden_keydes, jc_hidden_keyaes, jc_hidden_
 	jc_hidden_keyecpublic, jc_hidden_keyecprivate, jc_hidden_keyecparams, jc_hidden_keyxecpublic,
 	jc_hidden_keyxecprivate, jc_hidden_keysm4;
 extern const struct jc_hidden_def jc_hidden_fileview, jc_hidden_adminfileview;
+extern const struct jc_hidden_def jc_hidden_tkedit, jc_hidden_tkberedit;
 extern const struct jc_native jc_natives_uicc[];
+extern const struct jc_native jc_natives_toolkit[];
+/* the TLV list of a ViewHandler as an FCP template (or BER-TLV) */
+int jc_tk_handler_bytes(struct jc_vm *vm, jc_ref h, uint8_t *buf, size_t max, size_t *len);
 void jc_uicc_freed(struct jc_vm *vm, jc_ref r);
 void jc_uicc_clear(struct jc_vm *vm, uint8_t mem, int ctx);
 void jc_uicc_exit(struct jc_vm *vm);
@@ -642,6 +648,8 @@ struct jc_vm {
 	struct jc_engine *engines;
 	/* the views of uicc.access (jc_uicc.c) */
 	struct jc_fview *fviews;
+	/* the volatile byte array of UICCPlatform (jc_toolkit.c) */
+	jc_ref volatile_buf;
 	/* heap image: the copy holding the newest one, its sequence number */
 	uint8_t store_copy;
 	uint32_t store_seq;

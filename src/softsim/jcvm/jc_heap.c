@@ -425,6 +425,8 @@ static void gc_roots(struct gc *g)
 	}
 	gc_root(g, vm->apdu_obj);
 	gc_root(g, vm->apdu_buf);
+	if (vm->volatile_buf)
+		gc_root(g, vm->volatile_buf);
 	for (i = 0; i < JC_EXC_COUNT; i++)
 		gc_root(g, vm->sys_exc[i]);
 	/* the operand stacks and locals of running frames */

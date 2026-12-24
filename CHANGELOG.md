@@ -236,6 +236,13 @@ CC BY-SA 4.0.
   `ss_fv_select_sfi()`, `ss_fv_read_record_full()`, `ss_fv_search()`; a case 4
   command answered with a warning ('62F1') gets its data with GET RESPONSE. Test
   applet `org.openuicc.jctest.uicc` and script `uicc_fileview` of `jcvm`.
+- The TLV handlers of TS 102 241 in the Java Card virtual machine: `uicc.system`
+  (HandlerBuilder with EDIT_HANDLER and BER_EDIT_HANDLER, the volatile byte array
+  of UICCPlatform, UICCSystemException), ViewHandler, EditHandler,
+  BERTLVViewHandler, BERTLVEditHandler of `uicc.toolkit` (COMPREHENSION-TLVs
+  with the CR flag, the current TLV of findTLV()), ToolkitException;
+  AdminFileView.createFile() and resizeFile() with the FCP template of a
+  handler. Script `uicc_handler` of `jcvm`.
 - RandomData refuses to generate no bytes (ILLEGAL_VALUE, as the reference
   implementation); script `crypto_random`.
 - Fixed: a point multiplied in place on a binary curve (`ss_ec2m_mul()` with the

@@ -108,7 +108,7 @@ What the card does
   `java.lang`, `javacard.framework`, `javacard.security` and `javacardx.crypto`
   implemented in C (all algorithms of the API 3.2, SM2, SM3 and SM4 included), and the file
   access API of ETSI TS 102 241 (`uicc.access` with the BER-TLV and administrative views) on the
-  access domains given at INSTALL; the byte code interpreter
+  access domains given at INSTALL, with the TLV handlers of `uicc.toolkit` and `uicc.system`; the byte code interpreter
   with the int type; the firewall of contexts with shareable interfaces, entry point
   objects, global arrays and array views; transient memory, transactions, object
   deletion; applets selected on any channel (MultiSelectable), AppletEvent,

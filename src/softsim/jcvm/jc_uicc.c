@@ -1007,16 +1007,7 @@ static int adm_delete(ARGS)
 	return sw == 0x9000 ? 0 : sw_admin_throw(vm, sw);
 }
 
-/* the TLV buffer of a ViewHandler (uicc.toolkit): not there yet */
-static int jc_tk_handler_bytes(struct jc_vm *vm, jc_ref h, uint8_t *buf, size_t max, size_t *len)
-{
-	(void)h;
-	(void)buf;
-	(void)max;
-	*len = 0;
-	return jc_throw(vm, JC_EXC_ADMIN, AE_INCORRECT_PARAMETERS);
-}
-
+/* CREATE or RESIZE FILE with the FCP template of a ViewHandler */
 static int adm_with_handler(struct jc_vm *vm, jc_word *a, bool create)
 {
 	struct ss_fileview *fv;

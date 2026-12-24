@@ -86,7 +86,8 @@ static const char *const scripts[] = { "basic",
 				       "crypto_misc",
 				       "crypto_random",
 				       "crypto_sm",
-				       "uicc_fileview" };
+				       "uicc_fileview",
+				       "uicc_handler" };
 
 static size_t unhex(uint8_t *out, size_t max, const char *s)
 {
