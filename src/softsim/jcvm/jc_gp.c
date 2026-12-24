@@ -434,6 +434,223 @@ static int re_service(ARGS)
 	return jc_throw(vm, JC_EXC_ISO, (int16_t)SW_FUNCTION_NOT_SUPPORTED);
 }
 
+/* -------- SecureChannel: the sessions of the ISD (gp_isd.c) on the
+ * channel of the command, for the caller's applet */
+
+#define SW_OK 0x9000
+
+struct sc_ctx {
+	uint8_t channel;
+	uint8_t aid[16];
+	size_t aid_len;
+};
+
+static int sc_ctx(struct jc_vm *vm, struct sc_ctx *c)
+{
+	int k = caller_applet(vm);
+
+	if (k < 0)
+		return jc_throw(vm, JC_EXC_SECURITY, 0);
+	c->channel = vm->apdu.channel;
+	c->aid_len = vm->applets[k].aid_len;
+	memcpy(c->aid, vm->applets[k].aid, c->aid_len);
+	return 0;
+}
+
+static int iso(struct jc_vm *vm, int sw)
+{
+	return jc_throw(vm, JC_EXC_ISO, (int16_t)(uint16_t)sw);
+}
+
+/* a command (header and data) from the APDU buffer through the protocol,
+ * the response data to out */
+static int sc_command(struct jc_vm *vm, const uint8_t *cmd, size_t len, uint8_t *out, size_t max, jc_word *r)
+{
+	struct sc_ctx c;
+	size_t n = 0;
+	uint16_t sw;
+
+	if (sc_ctx(vm, &c) < 0)
+		return -1;
+	sw = ss_gp_sc_process(c.channel, c.aid, c.aid_len, cmd, len, out, max, &n);
+	if (sw != SW_OK)
+		return iso(vm, sw);
+	r[0] = (jc_word)n;
+	return 0;
+}
+
+/* processSecurity(APDU): the data received here if not yet, the response
+ * data at ISO7816.OFFSET_CDATA */
+static int sc_process_apdu(ARGS)
+{
+	struct jc_apdu_state *s = &vm->apdu;
+	struct jc_obj *b = jc_obj(vm, vm->apdu_buf);
+	uint8_t cmd[5 + 255], out[256];
+	size_t len;
+	int rc;
+
+	if (!b || !jc_obj(vm, jc_arg_ref(a, 1)))
+		return jc_throw(vm, JC_EXC_NULL, 0);
+	if (s->state == JC_APDU_INITIAL) {
+		memcpy(b->data + 5, s->in, s->lc);
+		s->received = s->lc;
+		s->state = JC_APDU_FULL_INCOMING;
+	}
+	len = 5 + (s->received < 255 ? s->received : 255);
+	memcpy(cmd, b->data, len);
+	if (len == 5 && !s->lc)
+		len = 4;
+	rc = sc_command(vm, cmd, len, out, JC_APDU_BUF - 5, r);
+	if (rc == 0 && r[0])
+		memcpy(b->data + 5, out, (size_t)r[0]);
+	return rc;
+}
+
+/* processSecurity(byte[] buf, short inOff, short inLen, short outOff) */
+static int sc_process_buf(ARGS)
+{
+	struct jc_obj *o;
+	uint8_t *d, cmd[5 + 255], out[256];
+	uint16_t l;
+	int rc;
+
+	if (jc_byte_array(vm, jc_arg_ref(a, 1), JC_ACC_READ | JC_ACC_WRITE, &d, &l, &o) < 0 ||
+	    jc_check_range(vm, a[2], a[3], l) < 0)
+		return -1;
+	if (a[3] > (int16_t)sizeof(cmd))
+		return iso(vm, 0x6700);
+	memcpy(cmd, d + a[2], (size_t)a[3]);
+	rc = sc_command(vm, cmd, (size_t)a[3], out, sizeof(out), r);
+	if (rc < 0)
+		return -1;
+	if (jc_check_range(vm, a[4], r[0], l) < 0 ||
+	    (r[0] && jc_heap_write(vm, o, d + a[4], out, (size_t)r[0], false) < 0))
+		return -1;
+	return 0;
+}
+
+/* the bytes of (arr, off, len) through fn in place, room up to the end
+ * of the array for wrap() */
+enum sc_op { SC_UNWRAP, SC_WRAP, SC_DECRYPT, SC_ENCRYPT };
+
+static int sc_bytes(struct jc_vm *vm, jc_word *a, jc_word *r, enum sc_op op)
+{
+	struct sc_ctx c;
+	struct jc_obj *o;
+	uint8_t *d, buf[300];
+	uint16_t l;
+	size_t room;
+	int n;
+
+	if (jc_byte_array(vm, jc_arg_ref(a, 1), JC_ACC_READ | JC_ACC_WRITE, &d, &l, &o) < 0 ||
+	    jc_check_range(vm, a[2], a[3], l) < 0 || sc_ctx(vm, &c) < 0)
+		return -1;
+	room = (size_t)(l - a[2]) < sizeof(buf) ? (size_t)(l - a[2]) : sizeof(buf);
+	if ((size_t)a[3] > room)
+		return iso(vm, 0x6700);
+	memcpy(buf, d + a[2], (size_t)a[3]);
+	switch (op) {
+	case SC_UNWRAP:
+		n = ss_gp_sc_unwrap(c.channel, c.aid, c.aid_len, buf, (size_t)a[3]);
+		break;
+	case SC_WRAP:
+		n = ss_gp_sc_wrap(c.channel, c.aid, c.aid_len, buf, (size_t)a[3], room);
+		break;
+	default:
+		n = ss_gp_sc_crypt(c.channel, c.aid, c.aid_len, op == SC_ENCRYPT, buf, (size_t)a[3]);
+		break;
+	}
+	if (n < 0)
+		return iso(vm, -n);
+	if (n && jc_heap_write(vm, o, d + a[2], buf, (size_t)n, false) < 0)
+		return -1;
+	memset(buf, 0, sizeof(buf));
+	r[0] = (jc_word)n;
+	return 0;
+}
+
+static int sc_unwrap(ARGS)
+{
+	return sc_bytes(vm, a, r, SC_UNWRAP);
+}
+
+static int sc_wrap(ARGS)
+{
+	return sc_bytes(vm, a, r, SC_WRAP);
+}
+
+static int sc_decrypt(ARGS)
+{
+	return sc_bytes(vm, a, r, SC_DECRYPT);
+}
+
+static int sc_encrypt(ARGS)
+{
+	return sc_bytes(vm, a, r, SC_ENCRYPT);
+}
+
+static int sc_reset(ARGS)
+{
+	struct sc_ctx c;
+
+	(void)a;
+	(void)r;
+	if (sc_ctx(vm, &c) < 0)
+		return -1;
+	ss_gp_sc_reset(c.channel, c.aid, c.aid_len);
+	return 0;
+}
+
+static int sc_get_level(ARGS)
+{
+	struct sc_ctx c;
+
+	(void)a;
+	if (sc_ctx(vm, &c) < 0)
+		return -1;
+	r[0] = (int8_t)ss_gp_sc_level(c.channel, c.aid, c.aid_len);
+	return 0;
+}
+
+static int sc_set_level(ARGS)
+{
+	struct sc_ctx c;
+	int rc;
+
+	(void)r;
+	if (sc_ctx(vm, &c) < 0)
+		return -1;
+	rc = ss_gp_sc_set_level(c.channel, c.aid, c.aid_len, (uint8_t)a[1]);
+	return rc < 0 ? iso(vm, -rc) : 0;
+}
+
+/* GPSystem.getSecureChannel(): the one object of the runtime */
+static int gs_secure_channel(ARGS)
+{
+	struct jc_pkg *hp = &vm->pkgs[JC_HIDDEN_SLOT];
+	struct jc_class *hc = NULL;
+	unsigned int i;
+	jc_ref h;
+
+	(void)a;
+	if (jc_obj(vm, vm->gp_sc)) {
+		r[0] = (jc_word)vm->gp_sc;
+		return 0;
+	}
+	for (i = 0; i < hp->n_classes; i++)
+		if (hp->classes[i].nat && !strcmp(hp->classes[i].nat->api->name, "jcre/GpSc"))
+			hc = &hp->classes[i];
+	if (!hc)
+		return jc_throw(vm, JC_EXC_SYSTEM, JC_SE_NO_RESOURCE);
+	h = jc_new_instance(vm, hc, JC_CTX_JCRE);
+	if (!h)
+		return -1;
+	vm->objs[h].flags |= JC_OF_PERM_ENTRY;
+	vm->gp_sc = h;
+	r[0] = (jc_word)h;
+	return 0;
+}
+
 /* -------- classes and table */
 
 static const struct jc_api_method m_reg[] = {
@@ -447,6 +664,21 @@ static const struct jc_api_method m_reg[] = {
 	{ 8, 0, "setState(B)Z" },
 };
 const struct jc_hidden_def jc_hidden_gpreg = { "jcre/GpReg", "java/lang/Object", { GP "GPRegistryEntry" }, 9, 8, m_reg };
+
+static const struct jc_api_method m_sc[] = {
+	{ 1, 0, "processSecurity(Ljavacard/framework/APDU;)S" },
+	{ 2, 0, "wrap([BSS)S" },
+	{ 3, 0, "unwrap([BSS)S" },
+	{ 4, 0, "decryptData([BSS)S" },
+	{ 5, 0, "encryptData([BSS)S" },
+	{ 6, 0, "resetSecurity()V" },
+	{ 7, 0, "getSecurityLevel()B" },
+	{ 8, 0, "setSecurityLevel(B)V" },
+	{ 9, 0, "processSecurity([BSSS)S" },
+};
+const struct jc_hidden_def jc_hidden_gpsc = {
+	"jcre/GpSc", "java/lang/Object", { GP "SecureChannel", GP "SecureChannelx", GP "SecureChannelx2" }, 10, 9, m_sc
+};
 
 #define N(c, s, f)               \
 	{                        \
@@ -464,6 +696,17 @@ const struct jc_native jc_natives_gp[] = {
 	  gs_registry_entry),
 	N(GP "GPSystem", "getCardInfo([BSS)S", gs_card_info),
 	N(GP "GPSystem", "getCardInfoLength(S)S", gs_card_info_length),
+	N(GP "GPSystem", "getSecureChannel()Lorg/globalplatform/SecureChannel;", gs_secure_channel),
+	{ "jcre/GpSc", NULL, jc_no_new, 0, 0, 0 },
+	N("jcre/GpSc", "processSecurity(Ljavacard/framework/APDU;)S", sc_process_apdu),
+	N("jcre/GpSc", "processSecurity([BSSS)S", sc_process_buf),
+	N("jcre/GpSc", "wrap([BSS)S", sc_wrap),
+	N("jcre/GpSc", "unwrap([BSS)S", sc_unwrap),
+	N("jcre/GpSc", "decryptData([BSS)S", sc_decrypt),
+	N("jcre/GpSc", "encryptData([BSS)S", sc_encrypt),
+	N("jcre/GpSc", "resetSecurity()V", sc_reset),
+	N("jcre/GpSc", "getSecurityLevel()B", sc_get_level),
+	N("jcre/GpSc", "setSecurityLevel(B)V", sc_set_level),
 	{ "jcre/GpReg", NULL, jc_no_new, E_CELLS, E_AID, 1 },
 	N("jcre/GpReg", "getAID()Ljavacard/framework/AID;", re_aid),
 	N("jcre/GpReg", "getPrivileges([BS)S", re_privileges),

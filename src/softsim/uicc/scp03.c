@@ -322,6 +322,16 @@ int ss_scp03_dek_decrypt(const struct ss_scp03_keys *keys, uint8_t *data, size_t
 	return 0;
 }
 
+int ss_scp03_dek_encrypt(const struct ss_scp03_keys *keys, uint8_t *data, size_t len)
+{
+	static const uint8_t zero[SCP03_BLOCK] = { 0 };
+
+	if (len % SCP03_BLOCK)
+		return -1;
+	cbc_encrypt(keys->dek, keys->key_len, zero, data, len);
+	return 0;
+}
+
 /*! Key check value of an AES key: the first 3 bytes of a block of '01'
  *  bytes encrypted with the key (GP Card Specification v2.3 B.6) */
 void ss_scp03_kcv(uint8_t out[3], const uint8_t *key, size_t key_len)

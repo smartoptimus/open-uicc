@@ -66,6 +66,7 @@ static const struct jc_hidden_def *const hidden[] = {
 	&jc_hidden_tkreg,
 	&jc_hidden_tktcap,
 	&jc_hidden_gpreg,
+	&jc_hidden_gpsc,
 };
 
 #define N_HIDDEN (sizeof(hidden) / sizeof(hidden[0]))

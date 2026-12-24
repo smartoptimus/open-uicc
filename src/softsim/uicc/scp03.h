@@ -83,5 +83,6 @@ int ss_scp03_unwrap(struct ss_scp03_session *s, uint8_t cla, uint8_t ins, uint8_
 		    size_t *len);
 size_t ss_scp03_wrap_response(struct ss_scp03_session *s, uint8_t *rsp, size_t rsp_len, size_t rsp_max, uint16_t sw);
 int ss_scp03_dek_decrypt(const struct ss_scp03_keys *keys, uint8_t *data, size_t len);
+int ss_scp03_dek_encrypt(const struct ss_scp03_keys *keys, uint8_t *data, size_t len);
 void ss_scp03_kcv(uint8_t out[3], const uint8_t *key, size_t key_len);
 void ss_scp03_session_clear(struct ss_scp03_session *s);

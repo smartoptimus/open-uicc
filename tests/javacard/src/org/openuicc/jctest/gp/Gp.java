@@ -11,6 +11,8 @@ import javacard.framework.Util;
 import org.globalplatform.GPRegistryEntry;
 import org.globalplatform.GPSystem;
 import org.globalplatform.Personalization;
+import org.globalplatform.SecureChannel;
+import org.globalplatform.SecureChannelx;
 
 /**
  * The GlobalPlatform Card API (org.globalplatform): GPSystem and
@@ -18,16 +20,24 @@ import org.globalplatform.Personalization;
  * Security Domain through Personalization.processData(), which answers
  * with the command it got, its length first, and keeps it for '58'.
  *
- *   50: card state, content state
- *   51 P1: setCardContentState(P1), then the content state
- *   52 P2 [AID]: getRegistryEntry() (the own one without AID): state,
+ *   30: card state, content state
+ *   31 P1: setCardContentState(P1), then the content state
+ *   32 P2 [AID]: getRegistryEntry() (the own one without AID): state,
  *      privileges, isPrivileged(P2), isAssociated(ISD), the AID; 6A88 null
- *   53 P1 [AID]: setState(P1) of the entry
- *   54: lockCard(); 55: terminateCard()
- *   56 [bytes]: setATRHistBytes()
- *   57 P1P2: getCardInfoLength(), getCardInfo() of info P1P2
- *   58: the last personalization data
- *   59: registerService() of the own entry
+ *   33 P1 [AID]: setState(P1) of the entry
+ *   34: lockCard(); 35: terminateCard()
+ *   36 [bytes]: setATRHistBytes()
+ *   37 P1P2: getCardInfoLength(), getCardInfo() of info P1P2
+ *   38: the last personalization data
+ *   39: registerService() of the own entry
+ *
+ * and the SecureChannel of the ISD:
+ *
+ *   50, 82 (INITIALIZE UPDATE, EXTERNAL AUTHENTICATE): processSecurity()
+ *   3A: unwrap() of the command, answered with the unwrapped command and
+ *       '9000' through wrap()
+ *   3B: getSecurityLevel(); 3E: resetSecurity(); 3F P1: setSecurityLevel()
+ *   3C, 3D [data]: decryptData(), encryptData()
  */
 public class Gp extends Applet implements Personalization {
 	private static final byte[] ISD = { (byte) 0xA0, 0x00, 0x00, 0x01, 0x51, 0x00, 0x00, 0x00 };
@@ -61,17 +71,17 @@ public class Gp extends Applet implements Personalization {
 		GPRegistryEntry e;
 
 		switch (buf[ISO7816.OFFSET_INS]) {
-		case 0x50:
+		case 0x30:
 			buf[0] = GPSystem.getCardState();
 			buf[1] = GPSystem.getCardContentState();
 			n = 2;
 			break;
-		case 0x51:
+		case 0x31:
 			buf[0] = GPSystem.setCardContentState(p1) ? (byte) 1 : (byte) 0;
 			buf[1] = GPSystem.getCardContentState();
 			n = 2;
 			break;
-		case 0x52:
+		case 0x32:
 			e = entry(buf, d, lc);
 			buf[0] = e.getState();
 			e.getPrivileges(buf, (short) 1);
@@ -79,27 +89,27 @@ public class Gp extends Applet implements Personalization {
 			buf[5] = e.isAssociated(new AID(ISD, (short) 0, (byte) ISD.length)) ? (byte) 1 : (byte) 0;
 			n = (short) (6 + e.getAID().getBytes(buf, (short) 6));
 			break;
-		case 0x53:
+		case 0x33:
 			e = entry(buf, d, lc);
 			buf[0] = e.setState(p1) ? (byte) 1 : (byte) 0;
 			buf[1] = e.getState();
 			n = 2;
 			break;
-		case 0x54:
+		case 0x34:
 			buf[0] = GPSystem.lockCard() ? (byte) 1 : (byte) 0;
 			buf[1] = GPSystem.getCardState();
 			n = 2;
 			break;
-		case 0x55:
+		case 0x35:
 			buf[0] = GPSystem.terminateCard() ? (byte) 1 : (byte) 0;
 			buf[1] = GPSystem.getCardState();
 			n = 2;
 			break;
-		case 0x56:
+		case 0x36:
 			buf[0] = GPSystem.setATRHistBytes(buf, d, (byte) lc) ? (byte) 1 : (byte) 0;
 			n = 1;
 			break;
-		case 0x57: {
+		case 0x37: {
 			short info = Util.getShort(buf, ISO7816.OFFSET_P1);
 			buf[0] = (byte) GPSystem.getCardInfoLength(info);
 			n = GPSystem.getCardInfo(tmp, (short) 0, info);
@@ -107,11 +117,41 @@ public class Gp extends Applet implements Personalization {
 			n++;
 			break;
 		}
-		case 0x58:
+		case 0x50:
+		case (byte) 0x82:
+			n = GPSystem.getSecureChannel().processSecurity(apdu);
+			apdu.setOutgoingAndSend(ISO7816.OFFSET_CDATA, n);
+			return;
+		case 0x3A: {
+			SecureChannel sc = GPSystem.getSecureChannel();
+			n = sc.unwrap(buf, (short) 0, (short) (5 + lc));
+			Util.setShort(buf, n, ISO7816.SW_NO_ERROR);
+			n = sc.wrap(buf, (short) 0, (short) (n + 2));
+			break;
+		}
+		case 0x3B:
+			buf[0] = GPSystem.getSecureChannel().getSecurityLevel();
+			n = 1;
+			break;
+		case 0x3C:
+			n = GPSystem.getSecureChannel().decryptData(buf, d, lc);
+			Util.arrayCopyNonAtomic(buf, d, buf, (short) 0, n);
+			break;
+		case 0x3D:
+			n = GPSystem.getSecureChannel().encryptData(buf, d, lc);
+			Util.arrayCopyNonAtomic(buf, d, buf, (short) 0, n);
+			break;
+		case 0x3E:
+			GPSystem.getSecureChannel().resetSecurity();
+			break;
+		case 0x3F:
+			((SecureChannelx) GPSystem.getSecureChannel()).setSecurityLevel(p1);
+			break;
+		case 0x38:
 			Util.arrayCopyNonAtomic(perso, (short) 0, buf, (short) 0, persoLen);
 			n = persoLen;
 			break;
-		case 0x59:
+		case 0x39:
 			GPSystem.getRegistryEntry(null).registerService((short) 0x8011);
 			break;
 		default:

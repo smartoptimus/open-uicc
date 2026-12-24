@@ -301,6 +301,18 @@ CC BY-SA 4.0.
   historical bytes (`ss_atr_set_historical()`); `ss_gp_card_lifecycle_change()`,
   `ss_gp_card_data()`. Test applets `org.openuicc.jctest.gp` and script `gp_api`
   of `jcvm`.
+- The SecureChannel of the GlobalPlatform Card API (with SecureChannelx and
+  SecureChannelx2): an applet opens an SCP03 or SCP02 session of the ISD's key
+  sets on its logical channel with processSecurity() (INITIALIZE UPDATE,
+  EXTERNAL AUTHENTICATE), unwraps its commands (C-MAC, C-DECRYPTION) and wraps
+  its responses (R-MAC, R-ENCRYPTION), decrypts and encrypts sensitive data with
+  the DEK, changes the security level, not below the compulsory one that stays
+  after an abort until resetSecurity(); the session ends with the selection.
+  Java Card applets get commands with secure messaging. New in `applet.h`:
+  `ss_gp_sc_*()`; `ss_scp03_dek_encrypt()`. The host side of the test sessions
+  comes from `tests/jcvm/gen_gp_sc.py`, written with the Python package
+  cryptography.
+- Fixed: the PC/SC tests waited for a pcscd stopped by the test before them.
 - RandomData refuses to generate no bytes (ILLEGAL_VALUE, as the reference
   implementation); script `crypto_random`.
 - Fixed: a point multiplied in place on a binary curve (`ss_ec2m_mul()` with the

@@ -429,6 +429,8 @@ static void gc_roots(struct gc *g)
 		gc_root(g, vm->volatile_buf);
 	if (vm->gp_out)
 		gc_root(g, vm->gp_out);
+	if (vm->gp_sc)
+		gc_root(g, vm->gp_sc);
 	for (i = 0; i < JC_EXC_COUNT; i++)
 		gc_root(g, vm->sys_exc[i]);
 	/* the operand stacks and locals of running frames */

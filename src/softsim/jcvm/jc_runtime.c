@@ -885,6 +885,8 @@ static int register_modules(struct jc_vm *vm, struct jc_pkg *p)
 		m->module_aid_len = p->applets[i].aid_len;
 		m->ops = &jc_ops;
 		m->loaded = true;
+		/* an applet unwraps its commands itself (SecureChannel) */
+		m->secure_messaging = true;
 		if (ss_applet_register_module(m) < 0) {
 			SS_LOGP(SJCVM, LERROR, "module %s not registered\n",
 				ss_hexdump(m->module_aid, m->module_aid_len));

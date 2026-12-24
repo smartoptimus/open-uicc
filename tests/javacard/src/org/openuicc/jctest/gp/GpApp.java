@@ -33,7 +33,7 @@ public class GpApp extends Applet implements Application {
 		if (selectingApplet())
 			return;
 		byte[] buf = apdu.getBuffer();
-		if (buf[ISO7816.OFFSET_INS] != 0x58)
+		if (buf[ISO7816.OFFSET_INS] != 0x38)
 			ISOException.throwIt(ISO7816.SW_INS_NOT_SUPPORTED);
 		Util.arrayCopyNonAtomic(perso, (short) 0, buf, (short) 0, persoLen);
 		apdu.setOutgoingAndSend((short) 0, persoLen);

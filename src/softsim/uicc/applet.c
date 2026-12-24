@@ -278,6 +278,9 @@ void ss_applet_deselect(struct ss_lchan *lchan)
 		ss_gp_isd_deselect(s);
 	else if (s->module && s->module->ops->deselect)
 		s->module->ops->deselect(s->priv);
+	/* a secure channel session of the application ends with it */
+	if (!s->is_isd)
+		ss_gp_sc_end(lchan->nr);
 	ss_memzero(s, sizeof(*s));
 	SS_FREE(s);
 	lchan->applet = NULL;

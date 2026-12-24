@@ -1847,6 +1847,285 @@ static uint16_t set_status(struct ss_applet_cmd *cmd, const uint8_t *data, size_
 }
 
 /* ------------------------------------------------------------------------
+ * Secure channel sessions of the ISD for its applications (the
+ * SecureChannel of the GlobalPlatform Card API): one for each logical
+ * channel, bound to the application that opened it; the compulsory
+ * security level stays after an abort until resetSecurity()
+ * ---------------------------------------------------------------------- */
+
+#define SC_CHANNELS 20
+#define SC_AUTHENTICATED 0x80
+
+struct app_sc {
+	uint8_t aid[SS_APPLET_AID_MAX];
+	uint8_t aid_len;
+	/* compulsory session security level, 0 for none */
+	uint8_t compulsory;
+	struct isd_session isd;
+};
+
+static struct app_sc *app_sc[SC_CHANNELS];
+
+/* the session of channel for the application aid; NULL (and *sw) when
+ * another application has it */
+static struct app_sc *sc_get(uint8_t channel, const uint8_t *aid, size_t aid_len, bool make, uint16_t *sw)
+{
+	struct app_sc *sc;
+
+	*sw = SS_SW_ERR_CONDITIONS;
+	if (channel >= SC_CHANNELS || aid_len > SS_APPLET_AID_MAX)
+		return NULL;
+	sc = app_sc[channel];
+	if (sc && (sc->aid_len != aid_len || memcmp(sc->aid, aid, aid_len))) {
+		/* the session of another application on this channel */
+		if (sc->isd.scp.state != SS_SCP03_NONE || sc->isd.scp02.state != SS_SCP02_NONE || sc->compulsory)
+			return NULL;
+		memcpy(sc->aid, aid, aid_len);
+		sc->aid_len = (uint8_t)aid_len;
+	}
+	if (!sc && make) {
+		sc = SS_ALLOC(struct app_sc);
+		if (!sc) {
+			*sw = SS_SW_ERR_MEMORY;
+			return NULL;
+		}
+		memset(sc, 0, sizeof(*sc));
+		memcpy(sc->aid, aid, aid_len);
+		sc->aid_len = (uint8_t)aid_len;
+		sc->isd.key_rec = -1;
+		app_sc[channel] = sc;
+	}
+	*sw = SS_SW_OK;
+	return sc;
+}
+
+static bool sc_open(const struct app_sc *sc)
+{
+	return sc && (sc->isd.scp.state == SS_SCP03_AUTHENTICATED || sc->isd.scp02.state == SS_SCP02_AUTHENTICATED);
+}
+
+static uint8_t sc_level(const struct app_sc *sc)
+{
+	if (!sc_open(sc))
+		return 0;
+	return SC_AUTHENTICATED | (sc->isd.scp.state == SS_SCP03_AUTHENTICATED ? sc->isd.scp.security_level :
+										 sc->isd.scp02.security_level);
+}
+
+/* an error in the session: it ends, its compulsory level stays */
+static void sc_abort(struct app_sc *sc)
+{
+	session_abort(&sc->isd);
+}
+
+uint16_t ss_gp_sc_process(uint8_t channel, const uint8_t *aid, size_t aid_len, const uint8_t *apdu, size_t len,
+			  uint8_t *rsp, size_t rsp_max, size_t *rsp_len)
+{
+	struct ss_applet_cmd cmd;
+	struct app_sc *sc;
+	uint8_t out[64];
+	uint16_t sw;
+	size_t lc;
+
+	*rsp_len = 0;
+	if (len < 4)
+		return SS_SW_ERR_LENGTH;
+	if (!(apdu[0] & 0x80))
+		return SS_SW_ERR_CLA;
+	if (apdu[1] != INS_INITIALIZE_UPDATE && apdu[1] != INS_EXTERNAL_AUTHENTICATE)
+		return SS_SW_ERR_INS;
+	lc = len > 4 ? apdu[4] : 0;
+	if (len != (lc ? 5 + lc : len) || (len > 5 && len != 5 + lc))
+		return SS_SW_ERR_LENGTH;
+	sc = sc_get(channel, aid, aid_len, true, &sw);
+	if (!sc)
+		return sw;
+	memset(&cmd, 0, sizeof(cmd));
+	cmd.cla = apdu[0];
+	cmd.ins = apdu[1];
+	cmd.p1 = apdu[2];
+	cmd.p2 = apdu[3];
+	cmd.channel = channel;
+	cmd.data = apdu + 5;
+	cmd.lc = lc;
+	cmd.rsp = out;
+	cmd.rsp_max = sizeof(out);
+	if (cmd.ins == INS_INITIALIZE_UPDATE)
+		sw = initialize_update(&sc->isd, &cmd, cmd.data, lc);
+	else
+		sw = external_authenticate(&sc->isd, &cmd);
+	if (sw == SS_SW_OK && cmd.ins == INS_EXTERNAL_AUTHENTICATE)
+		sc->compulsory = sc_level(sc);
+	if (cmd.rsp_len > rsp_max) {
+		ss_memzero(out, sizeof(out));
+		return SS_SW_ERR_MEMORY;
+	}
+	memcpy(rsp, out, cmd.rsp_len);
+	*rsp_len = cmd.rsp_len;
+	ss_memzero(out, sizeof(out));
+	return sw;
+}
+
+int ss_gp_sc_unwrap(uint8_t channel, const uint8_t *aid, size_t aid_len, uint8_t *apdu, size_t len)
+{
+	struct app_sc *sc;
+	uint16_t sw;
+	uint8_t cla, level;
+	size_t lc;
+	bool sm;
+	int rc;
+
+	if (len < 4)
+		return -SS_SW_ERR_LENGTH;
+	sc = sc_get(channel, aid, aid_len, false, &sw);
+	if (!sc && sw != SS_SW_OK)
+		return -sw;
+	level = sc_level(sc);
+	if (!level && sc && sc->compulsory)
+		return -SS_SW_ERR_CONDITIONS;
+	cla = apdu[0];
+	sm = ss_apdu_cla_sm(cla) != 0;
+	if (!sm) {
+		/* a command without the C-MAC of the session ends it, as for the
+		 * ISD */
+		if (level & SCP03_SL_CMAC) {
+			sc_abort(sc);
+			return -SS_SW_ERR_SECURITY_STATUS;
+		}
+		return (int)len;
+	}
+	if (!(level & SCP03_SL_CMAC))
+		return (int)len;
+	lc = len > 5 ? apdu[4] : 0;
+	if (len < 5 || len != 5 + lc) {
+		sc_abort(sc);
+		return -SS_SW_ERR_SECURITY_STATUS;
+	}
+	if (sc->isd.scp.state == SS_SCP03_AUTHENTICATED)
+		rc = ss_scp03_unwrap(&sc->isd.scp, cla, apdu[1], apdu[2], apdu[3], apdu + 5, &lc);
+	else
+		rc = ss_scp02_unwrap(&sc->isd.scp02, cla, apdu[1], apdu[2], apdu[3], apdu + 5, &lc);
+	if (rc < 0) {
+		sc_abort(sc);
+		return -SS_SW_ERR_SECURITY_STATUS;
+	}
+	/* the class byte without the secure messaging indication */
+	apdu[0] = (cla & 0x40) ? (uint8_t)(cla & ~0x20) : (uint8_t)(cla & ~0x0C);
+	apdu[4] = (uint8_t)lc;
+	return (int)(5 + lc);
+}
+
+int ss_gp_sc_wrap(uint8_t channel, const uint8_t *aid, size_t aid_len, uint8_t *rsp, size_t len, size_t max)
+{
+	struct app_sc *sc;
+	uint16_t sw;
+	uint8_t level;
+	size_t n;
+
+	if (len < 2)
+		return -SS_SW_ERR_LENGTH;
+	sc = sc_get(channel, aid, aid_len, false, &sw);
+	if (!sc && sw != SS_SW_OK)
+		return -sw;
+	level = sc_level(sc);
+	if (!level && sc && sc->compulsory)
+		return -SS_SW_ERR_CONDITIONS;
+	sw = (uint16_t)(rsp[len - 2] << 8 | rsp[len - 1]);
+	len -= 2;
+	if (!(level & (SCP03_SL_RMAC | SCP03_SL_RENC)) || sc->isd.scp.state != SS_SCP03_AUTHENTICATED)
+		return (int)len;
+	n = ss_scp03_wrap_response(&sc->isd.scp, rsp, len, max, sw);
+	if (!n && len)
+		return -SS_SW_ERR_SECURITY_STATUS;
+	return (int)n;
+}
+
+/* the sensitive data of the session with its DEK */
+int ss_gp_sc_crypt(uint8_t channel, const uint8_t *aid, size_t aid_len, bool encrypt, uint8_t *data, size_t len)
+{
+	struct keyset_rec ks;
+	struct ss_scp03_keys keys;
+	struct app_sc *sc;
+	uint16_t sw;
+	int rc;
+
+	sc = sc_get(channel, aid, aid_len, false, &sw);
+	if (!sc && sw != SS_SW_OK)
+		return -sw;
+	if (!sc_open(sc))
+		return -SS_SW_ERR_CONDITIONS;
+	if (sc->isd.scp02.state == SS_SCP02_AUTHENTICATED) {
+		if (encrypt)
+			return -SS_SW_ERR_SECURITY_STATUS;
+		if (len % 8)
+			return -SS_SW_ERR_LENGTH;
+		return ss_scp02_dek_decrypt(&sc->isd.scp02, data, len) < 0 ? -SS_SW_ERR_SECURITY_STATUS : (int)len;
+	}
+	if (len % SCP03_BLOCK)
+		return -SS_SW_ERR_LENGTH;
+	if (sc->isd.key_rec < 0 || ef_read(SS_GP_KEYS_FID, (unsigned int)sc->isd.key_rec, &ks, sizeof(ks)) < 0)
+		return -SS_SW_ERR_CONDITIONS;
+	keyset_to_keys(&keys, &ks);
+	rc = encrypt ? ss_scp03_dek_encrypt(&keys, data, len) : ss_scp03_dek_decrypt(&keys, data, len);
+	ss_memzero(&ks, sizeof(ks));
+	ss_memzero(&keys, sizeof(keys));
+	return rc < 0 ? -SS_SW_ERR_SECURITY_STATUS : (int)len;
+}
+
+uint8_t ss_gp_sc_level(uint8_t channel, const uint8_t *aid, size_t aid_len)
+{
+	uint16_t sw;
+
+	return sc_level(sc_get(channel, aid, aid_len, false, &sw));
+}
+
+int ss_gp_sc_set_level(uint8_t channel, const uint8_t *aid, size_t aid_len, uint8_t level)
+{
+	struct app_sc *sc;
+	uint16_t sw;
+	uint8_t cur, want = level & (uint8_t) ~(SC_AUTHENTICATED | 0x40);
+
+	sc = sc_get(channel, aid, aid_len, false, &sw);
+	if (!sc && sw != SS_SW_OK)
+		return -sw;
+	cur = sc_level(sc);
+	if (!cur)
+		return -SS_SW_ERR_CONDITIONS;
+	/* not below the compulsory level; R-MAC and R-ENCRYPTION with SCP03 */
+	if ((want & sc->compulsory & 0x33) != (sc->compulsory & 0x33) ||
+	    ((want & (SCP03_SL_RMAC | SCP03_SL_RENC)) && sc->isd.scp.state != SS_SCP03_AUTHENTICATED) ||
+	    ((want & SCP03_SL_RENC) && !(want & SCP03_SL_RMAC)) || ((want & 0x02) && !(want & 0x01)))
+		return -SS_SW_ERR_CONDITIONS;
+	if (sc->isd.scp.state == SS_SCP03_AUTHENTICATED)
+		sc->isd.scp.security_level = want;
+	else
+		sc->isd.scp02.security_level = want;
+	return 0;
+}
+
+void ss_gp_sc_end(uint8_t channel)
+{
+	if (channel >= SC_CHANNELS || !app_sc[channel])
+		return;
+	ss_memzero(app_sc[channel], sizeof(struct app_sc));
+	SS_FREE(app_sc[channel]);
+	app_sc[channel] = NULL;
+}
+
+void ss_gp_sc_reset(uint8_t channel, const uint8_t *aid, size_t aid_len)
+{
+	struct app_sc *sc;
+	uint16_t sw;
+
+	sc = sc_get(channel, aid, aid_len, false, &sw);
+	if (!sc)
+		return;
+	ss_memzero(sc, sizeof(*sc));
+	SS_FREE(sc);
+	app_sc[channel] = NULL;
+}
+
+/* ------------------------------------------------------------------------
  * Command processing
  * ---------------------------------------------------------------------- */
 

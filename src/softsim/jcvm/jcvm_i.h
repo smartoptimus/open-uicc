@@ -519,7 +519,7 @@ extern const struct jc_hidden_def jc_hidden_keydes, jc_hidden_keyaes, jc_hidden_
 	jc_hidden_keyxecprivate, jc_hidden_keysm4;
 extern const struct jc_hidden_def jc_hidden_fileview, jc_hidden_adminfileview;
 extern const struct jc_hidden_def jc_hidden_tkedit, jc_hidden_tkberedit, jc_hidden_tkpro, jc_hidden_tkprsp,
-	jc_hidden_tkenv, jc_hidden_tkenvrsp, jc_hidden_tkreg, jc_hidden_tktcap, jc_hidden_gpreg;
+	jc_hidden_tkenv, jc_hidden_tkenvrsp, jc_hidden_tkreg, jc_hidden_tktcap, jc_hidden_gpreg, jc_hidden_gpsc;
 extern const struct jc_native jc_natives_uicc[];
 extern const struct jc_native jc_natives_toolkit[];
 extern const struct jc_native jc_natives_gp[];
@@ -717,6 +717,8 @@ struct jc_vm {
 	bool uicc_resuming;
 	/* the output buffer of Personalization.processData() (jc_runtime.c) */
 	jc_ref gp_out;
+	/* the SecureChannel object (jc_gp.c) */
+	jc_ref gp_sc;
 	/* heap image: the copy holding the newest one, its sequence number */
 	uint8_t store_copy;
 	uint32_t store_seq;

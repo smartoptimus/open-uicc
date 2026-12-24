@@ -148,6 +148,24 @@ extern const uint8_t ss_gp_isd_privileges[3];
 /* the value of a data object of the ISD that GET DATA gives, its length or
  * -ENOENT */
 int ss_gp_card_data(uint16_t tag, uint8_t *out, size_t max);
+
+/* Secure channel sessions of the ISD for applications (the SecureChannel of
+ * the GlobalPlatform Card API), one for each logical channel, bound to the
+ * application aid: INITIALIZE UPDATE and EXTERNAL AUTHENTICATE as the ISD
+ * does them (a status word); unwrap() of a whole command in place and
+ * wrap() of response data and status word, crypt() of sensitive data with
+ * the DEK: their new length or a status word negated; the security level
+ * ('80' authenticated and the levels of the session) */
+uint16_t ss_gp_sc_process(uint8_t channel, const uint8_t *aid, size_t aid_len, const uint8_t *apdu, size_t len,
+			  uint8_t *rsp, size_t rsp_max, size_t *rsp_len);
+int ss_gp_sc_unwrap(uint8_t channel, const uint8_t *aid, size_t aid_len, uint8_t *apdu, size_t len);
+int ss_gp_sc_wrap(uint8_t channel, const uint8_t *aid, size_t aid_len, uint8_t *rsp, size_t len, size_t max);
+int ss_gp_sc_crypt(uint8_t channel, const uint8_t *aid, size_t aid_len, bool encrypt, uint8_t *data, size_t len);
+uint8_t ss_gp_sc_level(uint8_t channel, const uint8_t *aid, size_t aid_len);
+int ss_gp_sc_set_level(uint8_t channel, const uint8_t *aid, size_t aid_len, uint8_t level);
+/* resetSecurity(); the session of a channel ends with its application */
+void ss_gp_sc_reset(uint8_t channel, const uint8_t *aid, size_t aid_len);
+void ss_gp_sc_end(uint8_t channel);
 uint16_t ss_gp_isd_select(struct ss_applet_session *s, uint8_t *rsp, size_t *rsp_len);
 void ss_gp_isd_deselect(struct ss_applet_session *s);
 uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cmd);
