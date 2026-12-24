@@ -45,6 +45,8 @@ void ss_fv_close(struct ss_fileview *fv);
  *  (at most *fcp_len bytes, set to the length) */
 uint16_t ss_fv_select(struct ss_fileview *fv, uint16_t fid, uint8_t *fcp, size_t *fcp_len);
 uint16_t ss_fv_select_path(struct ss_fileview *fv, const uint8_t *path, size_t path_len, uint8_t *fcp, size_t *fcp_len);
+/*! The EF with the short file identifier sfi (1 to 30) in the current DF */
+uint16_t ss_fv_select_sfi(struct ss_fileview *fv, uint8_t sfi);
 /*! STATUS: the FCP of the current DF */
 uint16_t ss_fv_status(struct ss_fileview *fv, uint8_t *fcp, size_t *fcp_len);
 
@@ -52,11 +54,19 @@ uint16_t ss_fv_read_binary(struct ss_fileview *fv, uint16_t offset, uint8_t *dat
 uint16_t ss_fv_update_binary(struct ss_fileview *fv, uint16_t offset, const uint8_t *data, size_t len);
 /*! mode: '02' next, '03' previous, '04' absolute (record 0: current) */
 uint16_t ss_fv_read_record(struct ss_fileview *fv, uint8_t record, uint8_t mode, uint8_t *data, size_t len);
+/*! READ RECORD of the whole record, whatever its length: at most *len
+ *  bytes, *len set to the record length */
+uint16_t ss_fv_read_record_full(struct ss_fileview *fv, uint8_t record, uint8_t mode, uint8_t *data, size_t *len);
 uint16_t ss_fv_update_record(struct ss_fileview *fv, uint8_t record, uint8_t mode, const uint8_t *data, size_t len);
 /*! SEARCH RECORD, simple search forward from record 1 (TS 102 221
  *  11.1.7): the numbers of the records found go to found, their count to
  *  *count */
 uint16_t ss_fv_search_record(struct ss_fileview *fv, const uint8_t *pattern, size_t len, uint8_t *found, size_t *count);
+/*! SEARCH RECORD with its P1 (a record number) and P2 (the mode, TS 102
+ *  221 table 11.12: '04' or '05' simple search forward or backward from
+ *  P1, '06' enhanced search with the search indication first in data) */
+uint16_t ss_fv_search(struct ss_fileview *fv, uint8_t p1, uint8_t p2, const uint8_t *data, size_t len, uint8_t *found,
+		      size_t *count);
 /*! INCREASE: the new value goes to result (record length plus value) */
 uint16_t ss_fv_increase(struct ss_fileview *fv, const uint8_t *value, size_t len, uint8_t *result, size_t *result_len);
 /*! RETRIEVE DATA of the current BER-TLV EF (TS 102 221 11.3.1): the first

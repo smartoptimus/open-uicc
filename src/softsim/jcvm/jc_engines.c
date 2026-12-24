@@ -475,6 +475,9 @@ static int rd_fill(struct jc_vm *vm, jc_word *a)
 		return -1;
 	if (len < 0 || off < 0 || off + len > l)
 		return jc_throw(vm, JC_EXC_ARRAY_INDEX, 0);
+	/* no random bytes asked for (as the reference implementation) */
+	if (len == 0)
+		return jc_crypto_throw(vm, JC_CE_ILLEGAL_VALUE);
 	while (len > 0) {
 		size_t n = len > (int16_t)sizeof(buf) ? sizeof(buf) : (size_t)len;
 

@@ -415,6 +415,8 @@ enum jc_exc {
 	JC_EXC_CARD,
 	JC_EXC_USER,
 	JC_EXC_CRYPTO,
+	JC_EXC_UICC,
+	JC_EXC_ADMIN,
 	JC_EXC_COUNT
 };
 
@@ -498,6 +500,11 @@ extern const struct jc_hidden_def jc_hidden_keydes, jc_hidden_keyaes, jc_hidden_
 	jc_hidden_keydsapublic, jc_hidden_keydsaprivate, jc_hidden_keydhpublic, jc_hidden_keydhprivate,
 	jc_hidden_keyecpublic, jc_hidden_keyecprivate, jc_hidden_keyecparams, jc_hidden_keyxecpublic,
 	jc_hidden_keyxecprivate, jc_hidden_keysm4;
+extern const struct jc_hidden_def jc_hidden_fileview, jc_hidden_adminfileview;
+extern const struct jc_native jc_natives_uicc[];
+void jc_uicc_freed(struct jc_vm *vm, jc_ref r);
+void jc_uicc_clear(struct jc_vm *vm, uint8_t mem, int ctx);
+void jc_uicc_exit(struct jc_vm *vm);
 extern const struct jc_hidden_def jc_hidden_md, jc_hidden_imd, jc_hidden_rd, jc_hidden_ck, jc_hidden_cipher,
 	jc_hidden_aead, jc_hidden_ka, jc_hidden_sig;
 int jc_no_new(struct jc_vm *vm, jc_word *args, jc_word *ret);
@@ -633,6 +640,8 @@ struct jc_vm {
 	int8_t last_deselected[JC_CHANNELS];
 	/* the state of the cryptographic engines (jc_crypto.h) */
 	struct jc_engine *engines;
+	/* the views of uicc.access (jc_uicc.c) */
+	struct jc_fview *fviews;
 	/* heap image: the copy holding the newest one, its sequence number */
 	uint8_t store_copy;
 	uint32_t store_seq;

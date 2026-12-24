@@ -214,7 +214,7 @@ CC BY-SA 4.0.
   KeyAgreement with ECDH (cofactor, plain, x and y), PACE generic mapping, DH, X25519
   and X448; the one-shot objects. An engine keeps its state outside the heap; a card
   reset clears it but keeps its key. The test applet `org.openuicc.jctest.crypto`
-  and 24 scripts of `jcvm` with answers checked against the reference
+  and 25 scripts of `jcvm` with answers checked against the reference
   implementation (the differences, where the simulator does not follow the
   specifications, are listed in `tests/javacard/README.md`).
 - SM2, SM3 and SM4 in the crypto library (`ss_sm2`, SM3 in `ss_hash`, `ss_sm4`)
@@ -225,6 +225,19 @@ CC BY-SA 4.0.
   the key exchange of KeyAgreement.ALG_SM2 and ALG_SM2_WITH_CONFIRMATION with
   the applet's SM2KeyAgreementParameterSpec. Test `crypto_sm` of `jcvm` against
   Bouncy Castle and cryptography, SM vectors of gmssl in `pkcrypto`.
+- The file access API of ETSI TS 102 241 in the Java Card virtual machine:
+  `uicc.access` (UICCSystem, FileView, UICCException),
+  `uicc.access.bertlvfile` (BERTLVFileView) and
+  `uicc.access.fileadministration` (AdminFileViewBuilder, AdminFileView,
+  AdminException) on the views of `fileview.h`, for the access domains given at
+  INSTALL; a view keeps its file context per transient type (persistent,
+  CLEAR_ON_RESET, CLEAR_ON_DESELECT). The packages of TS 102 241 are linked
+  (the export files of its Annex B, `utils/jc_exp2c.py`). New in `fileview.h`:
+  `ss_fv_select_sfi()`, `ss_fv_read_record_full()`, `ss_fv_search()`; a case 4
+  command answered with a warning ('62F1') gets its data with GET RESPONSE. Test
+  applet `org.openuicc.jctest.uicc` and script `uicc_fileview` of `jcvm`.
+- RandomData refuses to generate no bytes (ILLEGAL_VALUE, as the reference
+  implementation); script `crypto_random`.
 - Fixed: a point multiplied in place on a binary curve (`ss_ec2m_mul()` with the
   result in place of the point) came out wrong. A command answered `6Cxx` again
   after its repetition with that Le is no longer repeated without end

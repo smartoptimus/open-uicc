@@ -6,8 +6,11 @@
  * directory: a line is
  *
  *   load NAME                          LOAD of cap_NAME
- *   install PKG MODULE INSTANCE [C9]   INSTALL [for install], C9 the
+ *   install PKG MODULE INSTANCE [C9 [EA]]
+ *                                      INSTALL [for install], C9 the
  *                                      application specific parameters
+ *                                      (- for none), EA the UICC system
+ *                                      specific ones (access domains)
  *   delete AID                         DELETE of a load file with its
  *                                      applications
  *   open NAME                          MANAGE CHANNEL open
@@ -38,6 +41,7 @@
 #include <open-uicc/softsim/softsim.h>
 #include <open-uicc/softsim/utils.h>
 #include "src/softsim/uicc/applet.h"
+#include "src/softsim/uicc/fileview_int.h"
 #include "caps.h"
 
 extern uint32_t ss_log_mask;
@@ -50,6 +54,7 @@ static const struct {
 	{ "basic", cap_basic, sizeof(cap_basic) },    { "lib", cap_lib, sizeof(cap_lib) },
 	{ "server", cap_server, sizeof(cap_server) }, { "client", cap_client, sizeof(cap_client) },
 	{ "ints", cap_ints, sizeof(cap_ints) },	      { "crypto", cap_crypto, sizeof(cap_crypto) },
+	{ "uicc", cap_uicc, sizeof(cap_uicc) },
 };
 
 static const char *const scripts[] = { "basic",
@@ -79,7 +84,9 @@ static const char *const scripts[] = { "basic",
 				       "crypto_xec",
 				       "crypto_keypair",
 				       "crypto_misc",
-				       "crypto_sm" };
+				       "crypto_random",
+				       "crypto_sm",
+				       "uicc_fileview" };
 
 static size_t unhex(uint8_t *out, size_t max, const char *s)
 {
@@ -113,7 +120,10 @@ static uint16_t load(const char *name)
 	return sw;
 }
 
-static uint16_t install(const char *pkg, const char *module, const char *instance, const char *c9)
+/* INSTALL [for install] as the ISD does it: the module, the registry
+ * entry, the access domains of the UICC system specific parameters ('EA'
+ * after 'C9') */
+static uint16_t install(const char *pkg, const char *module, const char *instance, const char *c9, const char *ea)
 {
 	uint8_t elf[16], mod[16], aid[16], params[260];
 	size_t el = unhex(elf, sizeof(elf), pkg), ml = unhex(mod, sizeof(mod), module),
@@ -129,9 +139,16 @@ static uint16_t install(const char *pkg, const char *module, const char *instanc
 		return 0x6A88;
 	params[0] = 0xC9;
 	params[1] = 0;
-	if (c9) {
+	if (c9 && strcmp(c9, "-")) {
 		params[1] = (uint8_t)unhex(params + 2, sizeof(params) - 2, c9);
 		pl += params[1];
+	}
+	if (ea) {
+		params[pl] = 0xEA;
+		params[pl + 1] = (uint8_t)unhex(params + pl + 2, sizeof(params) - pl - 2, ea);
+		pl += 2 + params[pl + 1];
+		if (ss_fv_install_check(params, pl) != 0x9000)
+			return 0x6A80;
 	}
 	sw = m->ops->install_full(mod, ml, aid, al, priv, 1, params, pl);
 	if (sw != 0x9000)
@@ -147,6 +164,8 @@ static uint16_t install(const char *pkg, const char *module, const char *instanc
 	memcpy(inst.module_aid, mod, ml);
 	inst.lifecycle = SS_GP_APP_SELECTABLE;
 	assert(ss_applet_registry_write(i, &inst) == 0);
+	if (ea)
+		assert(ss_fv_install(i, params, pl) == 0x9000);
 	return sw;
 }
 
@@ -221,7 +240,7 @@ static void run(struct ss_context **pctx, const char *path)
 			for (k = 0; w[3][k] && k < sizeof(low) - 1; k++)
 				low[k] = (char)(w[3][k] >= 'A' && w[3][k] <= 'F' ? w[3][k] + 32 : w[3][k]);
 			low[k] = 0;
-			printf("install %s: %04x\n", low, install(w[1], w[2], w[3], w[4]));
+			printf("install %s: %04x\n", low, install(w[1], w[2], w[3], w[4], w[5]));
 		} else if (!strcmp(w[0], "delete")) {
 			char low[40];
 			size_t k;

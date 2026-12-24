@@ -21,7 +21,7 @@
 
 static const struct jc_native *const tables[] = { jc_natives_lang, jc_natives_framework, jc_natives_apdu,
 						  jc_natives_keys, jc_natives_engines,	 jc_natives_cipher,
-						  jc_natives_sign };
+						  jc_natives_sign, jc_natives_uicc };
 
 /* the classes of the runtime: append only (their ids are in storage) */
 static const struct jc_hidden_def *const hidden[] = {
@@ -54,6 +54,8 @@ static const struct jc_hidden_def *const hidden[] = {
 	&jc_hidden_ka,
 	&jc_hidden_sig,
 	&jc_hidden_keysm4,
+	&jc_hidden_fileview,
+	&jc_hidden_adminfileview,
 };
 
 #define N_HIDDEN (sizeof(hidden) / sizeof(hidden[0]))

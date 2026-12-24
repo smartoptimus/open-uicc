@@ -5,7 +5,12 @@
 # and the Java Card Development Kit Tools (converter), which are not part of
 # this repository:
 #
-#   JC_TOOLS=/path/to/java_card_devkit_tools sh tests/javacard/build.sh OUT
+#   JC_TOOLS=/path/to/java_card_devkit_tools UICC_API=/path/to/ts_102241 \
+#       sh tests/javacard/build.sh OUT
+#
+# UICC_API is the content of the archive of ETSI TS 102 241 (its Annex A
+# jar uicc-api-for-java-card-REL-17_5.jar, and the export files of Annex B
+# unpacked into UICC_API/exp), for the applet of the uicc API.
 #
 # The packages and their AIDs are listed below; caps.h holds their load
 # file data blocks (cap2c.py).
@@ -13,6 +18,7 @@ set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=${1:?output directory}
 : "${JC_TOOLS:?set JC_TOOLS to the Java Card Development Kit Tools}"
+: "${UICC_API:?set UICC_API to the files of ETSI TS 102 241}"
 API=$JC_TOOLS/lib/api_classic-3.0.5.jar
 EXP=$OUT/exp
 mkdir -p "$OUT/classes" "$OUT/classes32" "$EXP"
@@ -23,10 +29,14 @@ EXPORTS=$EXP/api_export_files_3.0.5
 # the crypto applet uses the API of 3.2 (one-shot objects, AEADCipher,
 # NamedParameterSpec), the others that of 3.0.5
 javac -g -source 8 -target 8 -nowarn -cp "$API" -d "$OUT/classes" \
-	$(find "$HERE/src" -name '*.java' ! -path '*/crypto/*') 2>&1 |
+	$(find "$HERE/src" -name '*.java' ! -path '*/crypto/*' ! -path '*/uicc/*') 2>&1 |
 	grep -v '^warning\|^Note\|^Picked up\|^[0-9]* warning' || true
 javac -g -source 8 -target 8 -nowarn -cp "$JC_TOOLS/lib/api_classic-3.2.0.jar" -d "$OUT/classes32" \
 	$(find "$HERE/src" -name '*.java' -path '*/crypto/*') 2>&1 |
+	grep -v '^warning\|^Note\|^Picked up\|^[0-9]* warning' || true
+# the uicc applet: the API of 3.2 and the uicc API of TS 102 241
+javac -g -source 8 -target 8 -nowarn -cp "$JC_TOOLS/lib/api_classic-3.2.0.jar:$UICC_API/uicc-api-for-java-card-REL-17_5.jar" \
+	-d "$OUT/classes32" $(find "$HERE/src" -name '*.java' -path '*/uicc/*') 2>&1 |
 	grep -v '^warning\|^Note\|^Picked up\|^[0-9]* warning' || true
 
 # convert <package> <package AID> <version> [-applet AID class]... [-i]
@@ -52,6 +62,10 @@ sh "$JC_TOOLS/bin/converter.sh" -nobanner -classdir "$OUT/classes32" -exportpath
 	-out CAP EXP -d "$OUT/cap" -target 3.2.0 -applet 0xF0:0x55:0x49:0x43:0x43:0x50:0x01 \
 	org.openuicc.jctest.crypto.Crypto org.openuicc.jctest.crypto 0xF0:0x55:0x49:0x43:0x43:0x50 1.0 2>&1 |
 	grep -v '^Picked up' || true
+sh "$JC_TOOLS/bin/converter.sh" -nobanner -i -classdir "$OUT/classes32" \
+	-exportpath "$EXP/api_export_files_3.2.0:$UICC_API/exp" -out CAP EXP -d "$OUT/cap" -target 3.2.0 \
+	-applet 0xF0:0x55:0x49:0x43:0x43:0x60:0x01 org.openuicc.jctest.uicc.Uicc org.openuicc.jctest.uicc \
+	0xF0:0x55:0x49:0x43:0x43:0x60 1.0 2>&1 | grep -v '^Picked up' || true
 
 cap() {
 	find "$OUT/cap" -path "*/$1/javacard/*.cap" | head -1
@@ -60,4 +74,5 @@ cap() {
 python3 -I "$HERE/../jcvm/cap2c.py" \
 	cap_basic="$(cap jctest/basic)" cap_lib="$(cap jctest/lib)" cap_server="$(cap jctest/server)" \
 	cap_client="$(cap jctest/client)" cap_ints="$(cap jctest/ints)" cap_crypto="$(cap jctest/crypto)" \
+	cap_uicc="$(cap jctest/uicc)" \
 	> "$HERE/../jcvm/caps.h"

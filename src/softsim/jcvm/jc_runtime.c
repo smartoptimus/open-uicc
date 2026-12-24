@@ -1133,6 +1133,7 @@ void ss_jcvm_exit(void)
 		}
 	}
 	jc_crypto_exit(vm);
+	jc_uicc_exit(vm);
 	jc_heap_free_all(vm);
 	SS_FREE(vm->stack);
 	SS_FREE(vm->frames);

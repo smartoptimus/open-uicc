@@ -106,7 +106,9 @@ What the card does
 - A Java Card virtual machine and runtime environment (Java Card 3.2 Classic): CAP
   files (compact format 2.1 to 2.3) loaded through the ISD, linked by token against
   `java.lang`, `javacard.framework`, `javacard.security` and `javacardx.crypto`
-  implemented in C (all algorithms of the API 3.2, SM2, SM3 and SM4 included); the byte code interpreter
+  implemented in C (all algorithms of the API 3.2, SM2, SM3 and SM4 included), and the file
+  access API of ETSI TS 102 241 (`uicc.access` with the BER-TLV and administrative views) on the
+  access domains given at INSTALL; the byte code interpreter
   with the int type; the firewall of contexts with shareable interfaces, entry point
   objects, global arrays and array views; transient memory, transactions, object
   deletion; applets selected on any channel (MultiSelectable), AppletEvent,
@@ -125,8 +127,9 @@ What the card does
   ALWAYS, no access), independent of the PIN states at the terminal interface; also
   RETRIEVE DATA and SET DATA of BER-TLV files.
 
-**Not there (yet)**: of the Java Card platform the other optional packages, the `uicc.*` and `sim.*` APIs of TS 102 241 and TS
-43.019, Java Card RMI and extended length APDUs; the TS 31.130 USSD events, access
+**Not there (yet)**: of the Java Card platform the other optional packages, the toolkit and
+system parts of the `uicc.*` API of TS 102 241, the `uicc.usim.*` API of TS 31.130, `sim.*` of
+TS 43.019, Java Card RMI and extended length APDUs; the TS 31.130 USSD events, access
 rules from the file system (ARF) in the ARA-M's answers,
 R-MAC for SCP02 and SCP81, supplementary security domains, BIP, eUICC (SGP.22/32); a SIM
 (DF_GSM and its algorithms) on the GSM interface, which the R-UIM (class `A0`) has.

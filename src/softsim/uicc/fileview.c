@@ -29,6 +29,7 @@
 #include "fileview_int.h"
 #include "fs.h"
 #include "fs_utils.h"
+#include "sfi.h"
 #include "sw.h"
 #include "uicc_lchan.h"
 #include "utils.h"
@@ -317,6 +318,26 @@ static uint16_t xfer(struct ss_fileview *fv, uint8_t ins, uint8_t p1, uint8_t p2
 			return SS_SW_ERR_UNKNOWN;
 		sw = (uint16_t)(rsp[n - 2] << 8 | rsp[n - 1]);
 		n -= 2;
+	} else if (lc && le && n == 0 && ((sw >> 8) == 0x62 || (sw >> 8) == 0x63)) {
+		/* case 4 with a warning (RETRIEVE DATA '62F1'): the data come
+		 * with GET RESPONSE, the warning stays */
+		uint16_t warn = sw;
+
+		used = sizeof(gr);
+		n = ss_transact(fv->ctx, rsp, sizeof(rsp), gr, &used);
+		if (n >= 2 && (rsp[n - 2] == 0x6C)) {
+			gr[4] = rsp[n - 1];
+			used = sizeof(gr);
+			n = ss_transact(fv->ctx, rsp, sizeof(rsp), gr, &used);
+		}
+		if (n < 2)
+			return SS_SW_ERR_UNKNOWN;
+		sw = (uint16_t)(rsp[n - 2] << 8 | rsp[n - 1]);
+		n -= 2;
+		if (ss_sw_is_successful(sw))
+			sw = warn;
+		else
+			n = 0;
 	}
 	if (out_len) {
 		if (n > room)
@@ -466,6 +487,19 @@ uint16_t ss_fv_select_path(struct ss_fileview *fv, const uint8_t *path, size_t p
 	return view_select(fv, 0x09, path, path_len, fcp, fcp_len);
 }
 
+uint16_t ss_fv_select_sfi(struct ss_fileview *fv, uint8_t sfi)
+{
+	int fid;
+
+	/* SFI 1 to 30 of an EF of the current DF */
+	if (sfi < 1 || sfi > 30)
+		return SS_SW_ERR_FILE_NOT_FOUND;
+	fid = ss_sfi_resolve(&view_lchan(fv)->fs_path, sfi);
+	if (fid < 0)
+		return SS_SW_ERR_FILE_NOT_FOUND;
+	return ss_fv_select(fv, (uint16_t)fid, NULL, NULL);
+}
+
 uint16_t ss_fv_status(struct ss_fileview *fv, uint8_t *fcp, size_t *fcp_len)
 {
 	return xfer(fv, 0xF2, 0x00, 0x00, NULL, 0, true, 0, fcp, fcp_len);
@@ -504,6 +538,21 @@ uint16_t ss_fv_read_record(struct ss_fileview *fv, uint8_t record, uint8_t mode,
 	return sw;
 }
 
+uint16_t ss_fv_read_record_full(struct ss_fileview *fv, uint8_t record, uint8_t mode, uint8_t *data, size_t *len)
+{
+	size_t n = *len;
+	uint16_t sw;
+
+	/* Le '00', then the record length that '6Cxx' gives */
+	sw = xfer(fv, 0xB2, record, mode, NULL, 0, true, 0, data, &n);
+	if ((sw >> 8) == 0x6C) {
+		n = *len;
+		sw = xfer(fv, 0xB2, record, mode, NULL, 0, true, (uint8_t)sw, data, &n);
+	}
+	*len = ss_sw_is_successful(sw) ? n : 0;
+	return sw;
+}
+
 uint16_t ss_fv_update_record(struct ss_fileview *fv, uint8_t record, uint8_t mode, const uint8_t *data, size_t len)
 {
 	if (len == 0 || len > 255)
@@ -516,6 +565,14 @@ uint16_t ss_fv_search_record(struct ss_fileview *fv, const uint8_t *pattern, siz
 	if (len == 0 || len > 255)
 		return SS_SW_ERR_LENGTH;
 	return xfer(fv, 0xA2, 0x01, 0x04, pattern, len, true, 0, found, count);
+}
+
+uint16_t ss_fv_search(struct ss_fileview *fv, uint8_t p1, uint8_t p2, const uint8_t *data, size_t len, uint8_t *found,
+		      size_t *count)
+{
+	if (len == 0 || len > 255)
+		return SS_SW_ERR_LENGTH;
+	return xfer(fv, 0xA2, p1, p2, data, len, true, 0, found, count);
 }
 
 uint16_t ss_fv_increase(struct ss_fileview *fv, const uint8_t *value, size_t len, uint8_t *result, size_t *result_len)

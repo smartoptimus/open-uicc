@@ -195,6 +195,7 @@ static void free_obj(struct jc_vm *vm, jc_ref r)
 	memset(o, 0, sizeof(*o));
 	vm->dirty = true;
 	jc_crypto_freed(vm, r);
+	jc_uicc_freed(vm, r);
 }
 
 /* ------------------------------------------------------------------------
@@ -314,6 +315,7 @@ void jc_heap_clear_transient(struct jc_vm *vm, uint8_t mem, int ctx)
 			memset(o->data, 0, content_size(o));
 	}
 	jc_crypto_clear(vm, mem, ctx);
+	jc_uicc_clear(vm, mem, ctx);
 }
 
 size_t jc_heap_available(struct jc_vm *vm, uint8_t mem)

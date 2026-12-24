@@ -17,6 +17,7 @@ add_library(jcvm STATIC
 	jc_native.c
 	jc_runtime.c
 	jc_sign.c
+	jc_uicc.c
 	jc_store.c
 )
 
