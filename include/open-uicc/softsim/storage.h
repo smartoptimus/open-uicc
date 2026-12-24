@@ -90,6 +90,12 @@ int ss_storage_create_file(const struct ss_list *path, size_t file_len);
  *  reused. \returns 0, -EINVAL on failure (nothing is left behind). */
 int ss_storage_create_dir(const struct ss_list *path);
 
+/*! The files of the DF at the tip of path with a FID of 4 hex digits:
+ *  directories (DFs, ADFs among them when adfs is true) and files with
+ *  content (EFs). \returns 0, -EINVAL if the port cannot list a directory
+ *  (both counts are then 0). */
+int ss_storage_count_children(const struct ss_list *path, bool adfs, unsigned int *dfs, unsigned int *efs);
+
 /*
  * Transactions: changes made between ss_storage_begin() and
  * ss_storage_commit() take effect all or none, also over a power loss

@@ -78,7 +78,7 @@ int main(void)
 
 	printf("== classes\n");
 	assert(tpdu("secure messaging", "0ca40004023f00") == 0x6882);
-	assert(tpdu("unknown class", "a0a40004023f00") == 0x6e00);
+	assert(tpdu("unknown class", "b0a40004023f00") == 0x6e00);
 	assert(tpdu("unknown instruction", "0050000000") == 0x6d00);
 
 	ss_free_ctx(ctx);

@@ -160,6 +160,18 @@ CC BY-SA 4.0.
   fresh. Status words `9402`, `9404`, `9804`. The test profile has the BCMCS root key,
   LCS_ROOT_KEY, EF.BAKPARA, EF.UpBAKPARA, EF.AuthCapability, EF.LCSVER, EF.LCSCP and
   services n17, n18, n22. Card test `csim/csim_services`.
+- The R-UIM (3GPP2 C.S0023-D) on the GSM interface of the card (class `A0`, TS 51.011
+  9, `uicc_2g.c`): SELECT by file ID with the responses of an MF, a DF and an EF
+  (9.2.1, the access conditions of an EF from its rule in EF.ARR, INCREASE from an
+  AM_DO with its header) fetched by GET RESPONSE after `9FXX`, STATUS, READ and
+  UPDATE BINARY and RECORD, SEEK, INCREASE, INVALIDATE, REHABILITATE, the CHV commands
+  (CHV1 is PIN1, CHV2 the second PIN), SLEEP, the toolkit commands, the status words
+  of 9.4. DF_CDMA `7F25` is the CSIM's ADF, so both share every EF; the ADFs are not
+  seen on this interface. The cdma2000 commands of C.S0023 2.6.2 run on the CSIM's
+  implementation from DF_CDMA after CHV1, a failed authentication answers `9804`;
+  MMD CONFIGURATION and DOWNLOAD REQUEST answer "BLOCK_ID not supported". `A0` is no
+  longer an unknown class. Test `ruim`, card tests `ruim/ruim_files` and
+  `ruim/ruim_cave` (feature `ruim`).
 - The test algorithm of TS 34.108 §8.1.2 ("XOR-3G") as algorithm `02` of `a001`/`a012`:
   RES of a configurable length, CK, IK, AK, no SQN check, resynchronisation on AMF
   `FFFF`; the GSM context gives c2/c3 of it. A laboratory option bit in the key file

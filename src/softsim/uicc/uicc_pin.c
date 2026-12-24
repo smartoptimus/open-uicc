@@ -310,6 +310,19 @@ static int enabled_state(uint8_t key_ref)
 	return on;
 }
 
+int ss_uicc_pin_status(uint8_t key_ref, bool *enabled, uint8_t *tries, uint8_t *puk_tries)
+{
+	struct pin_slot slot;
+
+	if (load(&slot, key_ref) < 0)
+		return -1;
+	*enabled = required(&slot.rec);
+	*tries = tries_left(slot.rec.max_tries, slot.rec.tries);
+	*puk_tries = tries_left(slot.rec.max_unblock_tries, slot.rec.unblock_tries);
+	wipe(&slot);
+	return 0;
+}
+
 #define KEY_UNIVERSAL_PIN 0x11
 #define SE00 0x00
 #define SE01 0x01

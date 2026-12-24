@@ -19,6 +19,7 @@ set(uicc_collection
 	sw.c
 	softsim.c
 	tlv8.c
+	uicc_2g.c
 	uicc_admin.c
 	uicc_btlv_file.c
 	uicc_auth.c

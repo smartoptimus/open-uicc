@@ -93,6 +93,23 @@ int ss_delete_dir(const char *path)
 	return rc;
 }
 
+int ss_list_dir(const char *path, int (*fn)(const char *name, void *arg), void *arg)
+{
+	struct dirent *entry;
+	DIR *dir = opendir(path);
+	int rc = 0;
+
+	if (!dir)
+		return -1;
+	while (rc == 0 && (entry = readdir(dir)) != NULL) {
+		if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
+			continue;
+		rc = fn(entry->d_name, arg);
+	}
+	closedir(dir);
+	return 0;
+}
+
 int ss_access(const char *path, int amode)
 {
 	return access(path, amode);

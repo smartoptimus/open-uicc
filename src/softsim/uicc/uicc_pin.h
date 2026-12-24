@@ -9,6 +9,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 
 struct ss_apdu;
 struct ss_buf;
@@ -30,6 +31,10 @@ int ss_uicc_pin_cmd_unblock_pin(struct ss_apdu *apdu);
 /*! True if the PIN with the key reference holds on the channel: verified
  *  there, or disabled. Unknown key references never hold. */
 bool ss_uicc_pin_verified(enum pin pin_no, const struct ss_lchan *lchan);
+/* The state of the PIN of key_ref for the CHV statuses of GSM (TS 51.011
+ * 9.2.1): enabled, the tries left of the PIN and of its PUK; -1 if the
+ * profile has no such PIN */
+int ss_uicc_pin_status(uint8_t key_ref, bool *enabled, uint8_t *tries, uint8_t *puk_tries);
 
 /*! Set the PS_DO ('90') of a PIN status template (the value of 'C6') from
  *  the PINs it lists: bit b8 of the first byte stands for the first key

@@ -37,6 +37,7 @@
 #include "fs_utils.h"
 #include "proactive.h"
 #include "sw.h"
+#include "uicc_2g.h"
 #include "uicc_admin.h"
 #include <open-uicc/softsim/storage.h>
 #include "uicc_ins.h"
@@ -521,6 +522,28 @@ static int run_command(struct ss_apdu *apdu)
 	return used;
 }
 
+/* A command of the GSM interface (class 'A0', uicc_2g.c) */
+static int run_2g(struct ss_apdu *apdu)
+{
+	const struct ss_command *cmd = ss_uicc_2g_match(apdu);
+	int used, rc;
+
+	if (!cmd) {
+		apdu->lc = 0;
+		return -1;
+	}
+	used = apply_case(apdu, cmd->case_of ? cmd->case_of(apdu) : cmd->case_);
+	if (used == -2)
+		return -1;
+	SS_LOGP(SLCHAN, LDEBUG, "%s: Lc %u, Le %u\n", cmd->name, apdu->lc, apdu->le);
+	apdu->sw = 0;
+	rc = cmd->handler(apdu);
+	if (apdu->sw == 0)
+		apdu->sw = rc < 0 ? SS_SW_ERR_UNKNOWN : rc == 0 ? SS_SW_OK : (uint16_t)rc;
+	apdu->sw = ss_uicc_2g_sw(apdu, apdu->sw);
+	return used;
+}
+
 /* Status word and response length after the command */
 static void complete_sw(struct ss_context *ctx, struct ss_apdu *apdu)
 {
@@ -549,7 +572,8 @@ static void complete_sw(struct ss_context *ctx, struct ss_apdu *apdu)
  * need not undo their selections on errors ('6Cxx' changes nothing) */
 static void restore_path(struct ss_apdu *apdu, const struct ss_list *backup)
 {
-	if (!apdu->lchan || ss_sw_is_successful(apdu->sw) || (apdu->sw >> 8) == 0x6C)
+	/* '9FXX' of the GSM interface is a success with response data */
+	if (!apdu->lchan || ss_sw_is_successful(apdu->sw) || (apdu->sw >> 8) == 0x6C || (apdu->sw >> 8) == 0x9F)
 		return;
 	assert((apdu->sw >> 8) != 0x61);
 	ss_path_reset(&apdu->lchan->fs_path);
@@ -607,6 +631,9 @@ static int apdu_transact(struct ss_context *ctx, struct ss_apdu *apdu)
 		/* no command runs with length fields that cannot be trusted */
 		apdu->sw = SS_SW_ERR_LENGTH;
 		apdu->le = 0;
+	} else if (apdu->hdr.cla == 0xA0) {
+		/* the GSM interface of the R-UIM, on the basic channel */
+		used = run_2g(apdu);
 	} else if ((ss_apdu_cla_strip(apdu->hdr.cla) & 0x70) == 0x00 && apdu->hdr.ins == TS_102_221_INS_GET_RESPONSE) {
 		/* case 2 */
 		used = APDU_HEADER_SIZE + 1;
@@ -746,6 +773,12 @@ size_t ss_application_apdu_transact(struct ss_context *ctx, uint8_t *response_bu
 			apdu->hdr.ins = TS_102_221_INS_GET_RESPONSE;
 			apdu->hdr.p3 = (uint8_t)apdu->le;
 			ss_apdu_toss(prev);
+		} else if (sw1 == 0x9F) {
+			/* the GSM interface: the terminal fetches the data with
+			 * GET RESPONSE of class 'A0' itself (TS 51.011 9.4.1) */
+			out = put_sw(response_buf, 0, apdu->sw);
+			ss_apdu_toss(apdu);
+			return out;
 		} else {
 			apdu->rsp_len = 0;
 			break;

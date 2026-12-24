@@ -121,8 +121,9 @@ void t_errors(void)
 	CHECK_SW(tx("00A4 0004 02 2F99 00"), 0x6A82);
 	/* no current EF */
 	CHECK_SW(tx("00B0 0000 01"), 0x6986);
-	/* wrong class */
-	CHECK_SW(tx("A0A4 0004 02 3F00 00"), 0x6E00);
+	/* wrong class ('A0' is the GSM interface of a card with an R-UIM or
+	 * a SIM, t_ruim.c) */
+	CHECK_SW(tx("B0A4 0004 02 3F00 00"), 0x6E00);
 	/* unknown instruction */
 	CHECK_SW(tx("0050 0000 00"), 0x6D00);
 }

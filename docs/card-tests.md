@@ -75,6 +75,7 @@ and the PUK of the description before `--modify` or `--destructive`.
 | `gp` | SCP03 and SCP02: INITIALIZE UPDATE (card cryptogram), EXTERNAL AUTHENTICATE with C-MAC, a command with C-MAC, a wrong C-MAC; the ARA-M as a device's Access Control Enforcer sees it, read only (feature `aram`): SELECT on a logical channel, GET DATA [Config] right after SELECT only (a card of version 1.0 is noted), [Refresh tag], [All] and [Next] to the end, the coding of each rule, the refresh tag unchanged | GP Card Specification v2.3 Amendment D, v2.3.1 annex E; GP Secure Element Access Control v1.1 4 |
 | `eap` | Feature `eap`. `eap_dir`: an application of EF.DIR with EAP clients (template `73`/`A0` with types, DF_EAPs and label); in each DF_EAP EF.EAPSTATUS and an EAP-Response/Identity; in the ADF an EAP packet is no AUTHENTICATE data. `eap_aka`: a full EAP-AKA authentication with the keys of the description in the DF_EAP of type 23: SQN_MS from AT_AUTS, AT_RES and the AT_MAC of the answer, EAP-Success, MSK and EMSK in EF.EAPKEYS | TS 102 310 5, 6, 7; RFC 4187 |
 | `csim` | Feature `csim`. `csim_files`: the CSIM in EF.DIR, selected by AID, the sizes of EF.IMSI_M, EF.IMSI_T, EF.RUIMID, EF.CSIM_ST, EF.USGIND, EF.ESN_MEID_ME. `csim_cave`: GENERATE KEY/VPM out of sequence after a reset; RUN CAVE with the registers saved and GENERATE KEY/VPM against CAVE with `cave_ssd` (the ESN and IMSI_S1 read from the card's files), a unique challenge. `csim_ssd_order`: the order of BASE STATION CHALLENGE, UPDATE SSD and CONFIRM SSD (`9834`), a wrong AUTHBS. `csim_aka`: 3G ACCESS AKA with `csim_aka_k`: SQN_MS from AUTS, a wrong MAC-A (`9862`), RES, CK and IK, CONFIRM_KEYS and EF.3GCIK, UMAC GENERATION if the card has UAK. `csim_otasp`: CONFIGURATION REQUEST of the NAM blocks and SSPR CONFIGURATION REQUEST (the PRL dimensions, a first segment) in their formats; an MS KEY REQUEST and a KEY GENERATION REQUEST of A_KEY_P_REV 3 (MS_RESULT below the prime, one KEY GENERATION REQUEST per MS KEY REQUEST), without COMMIT; the PUZL dimensions, the home system tag, the MMS URI capabilities and the MMSS air interfaces when the card has them. `csim_services`: BCMCS Retrieve SK of a flow without a BAK (`9404`), the format of a CRAM-MD5 answer, TLS GENERATE VERIFY DATA of an unknown master secret (`6A88`), S-SAFE version 2 (`6985`); nothing changes. `csim_ssd_update` (destructive): an SSD update with `cave_a_key`, then `csim_cave` with the new SSD | 3GPP2 C.S0065 9.4.1, 9.4.2, 9.4.7; C.S0023 4.4, 4.5, 4.12; C.S0016 3.3.1, 5.3; S.S0053 2; S.S0055 2.2.2; S.S0078 2.1.2.3; C.S0065 9.4.5, 9.4.6, 9.4.8; S.S0110 |
+| `ruim` | Feature `ruim`. `ruim_files`: on the GSM interface (class `A0`), SELECT of the MF, DF_CDMA `7F25` and EF.IMSI_M with their responses fetched by GET RESPONSE after `9FXX` (file ID, type, structure and size), VERIFY CHV1 when it is enabled, READ BINARY, STATUS of DF_CDMA, EF.ICCID not found from DF_CDMA (`9404`). `ruim_cave`: RUN CAVE (AUTHENTICATE P1 `00`) and GENERATE KEY/VPM against CAVE with `cave_ssd`, the results by GET RESPONSE | 3GPP2 C.S0023 2.6, 4.4; TS 51.011 9.2, 9.4; S.S0053 2 |
 | `admin` | CREATE FILE, UPDATE and READ BINARY, DELETE FILE with ADM; skipped when the MF does not allow it | TS 102 222 |
 
 The OTA counter is taken from the clock (seconds since 1970), so it is higher
@@ -114,7 +115,7 @@ are skipped or fail. The description of the test profile in `files/` is
 | `create_arr` | EF.ARR file and record (3 bytes) for the EF that `admin` creates |
 | `ta1` | TA1 of the ATR (1 byte); `atr` checks it if given |
 | `cave_a_key` | CSIM: the A-key of CAVE (8 bytes); `csim_ssd_update` needs it |
-| `cave_ssd` | CSIM: SSD_A and SSD_B of CAVE (16 bytes); `csim_cave` needs it |
+| `cave_ssd` | CSIM: SSD_A and SSD_B of CAVE (16 bytes); `csim_cave` and `ruim_cave` need it |
 | `csim_aka_k` | CSIM: the root key of the AKA of 3GPP2 (16 bytes); `csim_aka` needs it |
 | `csim_res_len` | CSIM: the RES length of that AKA (default 8) |
 
@@ -125,7 +126,7 @@ format), `ota_usim` (`ota_tar` bound to ADF.USIM), `chain_reset` (Script Chainin
 `11`: the chained context survives a card reset), `ram` (remote application
 management), `suspend`, `gp`, `aram` (an ARA-M with the AID `A00000015141434C00`
 and a logical channel for it), `eap` (an application with EAP clients, TS 102 310;
-`eap_aka` takes the keys of the description for it), `csim` (a CSIM, 3GPP2 C.S0065).
+`eap_aka` takes the keys of the description for it), `csim` (a CSIM, 3GPP2 C.S0065), `ruim` (an R-UIM on the GSM interface, 3GPP2 C.S0023).
 
 ## Through PC/SC with the softsim program
 

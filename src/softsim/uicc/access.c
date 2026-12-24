@@ -179,10 +179,10 @@ static bool am_byte_covers(enum ss_access_intention intention, uint8_t am)
 	return (intention & am) != 0;
 }
 
-/* AM_DO with a command header: 1 match, 0 no match, -1 malformed */
-static int am_header_covers(const struct ss_apdu *apdu, const struct ber_tlv_hdr *obj)
+/* AM_DO with a command header (CLA without the channel, INS, P1, P2): 1
+ * match, 0 no match, -1 malformed */
+static int header_covers(const uint8_t cmd[4], const struct ber_tlv_hdr *obj)
 {
-	const uint8_t cmd[4] = { ss_apdu_cla_strip(apdu->hdr.cla), apdu->hdr.ins, apdu->hdr.p1, apdu->hdr.p2 };
 	uint8_t present = obj->tag_encoded & 0x0f; /* b4 CLA, b3 INS, b2 P1, b1 P2 */
 	size_t n = 0, i;
 
@@ -203,6 +203,13 @@ static int am_header_covers(const struct ss_apdu *apdu, const struct ber_tlv_hdr
 			return 0;
 	}
 	return 1;
+}
+
+static int am_header_covers(const struct ss_apdu *apdu, const struct ber_tlv_hdr *obj)
+{
+	const uint8_t cmd[4] = { ss_apdu_cla_strip(apdu->hdr.cla), apdu->hdr.ins, apdu->hdr.p1, apdu->hdr.p2 };
+
+	return header_covers(cmd, obj);
 }
 
 /* Key reference of a CRT SC_DO ('83' with one byte and a one-byte '95'), 0 if
@@ -469,4 +476,70 @@ bool ss_access_check_command(struct ss_apdu *apdu, enum ss_access_intention inte
 		return false;
 	}
 	return rule_allows(apdu, file->access, intention);
+}
+
+/* The GSM code of a key reference: application PINs and the universal PIN
+ * CHV1, second PINs CHV2, ADM1.. from '4' */
+static uint8_t gsm_code(uint8_t key)
+{
+	if ((key >= 0x01 && key <= 0x08) || key == 0x11)
+		return 0x1;
+	if (key >= 0x81 && key <= 0x88)
+		return 0x2;
+	if (key >= 0x0A && key <= 0x14)
+		return (uint8_t)(0x4 + key - 0x0A);
+	return 0xF;
+}
+
+static uint8_t gsm_sc(const struct ber_tlv_hdr *obj)
+{
+	struct ss_buf v = { .data = (uint8_t *)obj->value, .len = obj->value_len };
+	struct ber_tlv_hdr inner;
+	size_t pos = 0;
+	uint8_t key;
+
+	switch (obj->tag_encoded) {
+	case SC_ALWAYS:
+		return 0x0;
+	case SC_CRT:
+		key = crt_key_ref(obj);
+		return key ? gsm_code(key) : 0xF;
+	case SC_OR:
+		/* the first condition of the alternatives */
+		if (next_obj(&v, &pos, &inner) == 1)
+			return gsm_sc(&inner);
+		return 0xF;
+	default:
+		return 0xF;
+	}
+}
+
+uint8_t ss_access_gsm_condition(struct ss_lchan *lchan, enum ss_access_intention intention, uint8_t ins)
+{
+	const struct ss_file *file;
+	struct ber_tlv_hdr obj;
+	size_t pos = 0;
+	bool matched = false;
+
+	if (ss_list_empty(&lchan->fs_path))
+		return 0xF;
+	ss_access_populate(lchan);
+	file = ss_get_file_from_path(&lchan->fs_path);
+	if (!file || !file->access)
+		return 0xF;
+	while (next_obj(file->access, &pos, &obj) == 1) {
+		if (matched && is_sc(obj.tag_encoded))
+			return gsm_sc(&obj);
+		if (obj.tag_encoded == AM_BYTE) {
+			matched = obj.value_len == 1 && am_byte_covers(intention, obj.value[0]);
+		} else if (ins && obj.tag_encoded >= AM_HEADER_FIRST && obj.tag_encoded <= AM_HEADER_LAST) {
+			/* a command without an AM bit (INCREASE): its header */
+			const uint8_t cmd[4] = { 0x00, ins, 0x00, 0x00 };
+
+			matched = header_covers(cmd, &obj) == 1;
+		} else {
+			matched = false;
+		}
+	}
+	return 0xF;
 }

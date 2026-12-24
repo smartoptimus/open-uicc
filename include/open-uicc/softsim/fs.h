@@ -39,3 +39,8 @@ int ss_create_dir(const char *path, uint32_t mode) __attribute__((weak));
 /*! Cut a file to len bytes; 0 on success. Optional: without it, the storage
  *  layer cannot shrink a file in place (RESIZE FILE then rewrites it). */
 int ss_truncate(const char *path, size_t len) __attribute__((weak));
+/*! Call fn for the name of every entry of a directory but "." and ".."
+ *  until it returns non-zero; 0 on success. Optional: without it, the
+ *  storage layer cannot count the files of a DF (the SELECT response of the
+ *  GSM interface then gives 0). */
+int ss_list_dir(const char *path, int (*fn)(const char *name, void *arg), void *arg) __attribute__((weak));

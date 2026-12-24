@@ -40,3 +40,11 @@ void ss_access_populate(struct ss_lchan *lchan);
  *  Before the MF reaches the operational state (or while there is no MF),
  *  every command is allowed (personalization). */
 bool ss_access_check_command(struct ss_apdu *apdu, enum ss_access_intention intention);
+
+/*! The access condition of the GSM interface (TS 51.011 9.3 table 10) for
+ *  an operation on the file selected on a channel: '0' ALW, '1' CHV1, '2'
+ *  CHV2, '4'..'E' ADM, 'F' NEV, from the first security condition of the
+ *  access mode that covers it (the first of an OR template). A command
+ *  without a bit in the AM byte (INCREASE) is given by its INS with
+ *  SS_ACCESS_INTENTION_OTHER, ins 0 otherwise. */
+uint8_t ss_access_gsm_condition(struct ss_lchan *lchan, enum ss_access_intention intention, uint8_t ins);

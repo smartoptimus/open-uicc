@@ -981,3 +981,51 @@ int ss_storage_create_dir(const struct ss_list *path)
 	}
 	return 0;
 }
+
+struct child_count {
+	const char *dir;
+	bool adfs;
+	unsigned int dfs, efs;
+};
+
+static int count_child(const char *name, void *arg)
+{
+	struct child_count *cc = arg;
+	char hpath[SS_STORAGE_PATH_MAX];
+	unsigned int fid = 0;
+	int i, n;
+
+	/* a FID of four hex digits; the .def files, the journal and the
+	 * longer names of the internal files are left out */
+	if (strlen(name) != 4)
+		return 0;
+	for (i = 0; i < 4; i++) {
+		const char c = name[i];
+
+		if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
+			return 0;
+		fid = fid << 4 | (unsigned int)(c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10);
+	}
+	n = snprintf(hpath, sizeof(hpath), "%s%s%s", cc->dir, PATH_SEPARATOR, name);
+	if (n < 0 || (size_t)n >= sizeof(hpath))
+		return 0;
+	if (ss_file_size(hpath) >= 0)
+		cc->efs++;
+	else if (cc->adfs || (fid & 0xFFF0) != 0x7FF0)
+		cc->dfs++;
+	return 0;
+}
+
+int ss_storage_count_children(const struct ss_list *path, bool adfs, unsigned int *dfs, unsigned int *efs)
+{
+	char hpath[SS_STORAGE_PATH_MAX];
+	struct child_count cc = { .dir = hpath, .adfs = adfs };
+
+	*dfs = *efs = 0;
+	if (!ss_list_dir || host_path(hpath, sizeof(hpath), path, false) < 0 ||
+	    ss_list_dir(hpath, count_child, &cc) < 0)
+		return -EINVAL;
+	*dfs = cc.dfs;
+	*efs = cc.efs;
+	return 0;
+}
