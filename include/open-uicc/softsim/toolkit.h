@@ -34,7 +34,8 @@
  *  API): -EBUSY a handler is not available, -EPERM a command or resource
  *  the application may not use, -ENOSPC no resource left, -EINVAL bad
  *  arguments, -ENOTSUP an event that this card does not support, -ENOENT
- *  an event for a TAR when the application has none (TAR_NOT_DEFINED).
+ *  an event for a TAR when the application has none (TAR_NOT_DEFINED) or a
+ *  menu entry that is not the application's (MENU_ENTRY_NOT_FOUND).
  *
  *  The (U)SAT events of 3GPP TS 31.130 6.2 are there too: a short message
  *  or Cell Broadcast message secured by TS 31.115 for one of the
@@ -104,6 +105,14 @@ typedef void (*ss_tk_response_cb)(const uint8_t *aid, size_t aid_len, struct ss_
 /*! The event the application is triggered on */
 int ss_tk_event(const struct ss_toolkit *tk);
 
+/*! A handle on the registry of an installed toolkit application outside a
+ *  trigger, for its installation or the commands it processes (TS 102 241:
+ *  the registration may change during the whole life cycle). The system
+ *  handlers are not available with it. NULL when the instance is not a
+ *  toolkit application; ss_tk_close() keeps the changes. */
+struct ss_toolkit *ss_tk_open(const uint8_t *aid, size_t aid_len);
+void ss_tk_close(struct ss_toolkit *tk);
+
 /* -------------------------------------------------- ToolkitRegistry */
 
 int ss_tk_set_event(struct ss_toolkit *tk, int event);
@@ -117,6 +126,7 @@ int ss_tk_init_menu_entry(struct ss_toolkit *tk, const uint8_t *text, size_t len
 int ss_tk_change_menu_entry(struct ss_toolkit *tk, uint8_t id, const uint8_t *text, size_t len, uint8_t next_action,
 			    bool help);
 int ss_tk_enable_menu_entry(struct ss_toolkit *tk, uint8_t id);
+bool ss_tk_has_menu_entry(struct ss_toolkit *tk, uint8_t id);
 int ss_tk_disable_menu_entry(struct ss_toolkit *tk, uint8_t id);
 
 /*! A timer of the terminal (1 to 8); returns its identifier */
@@ -148,10 +158,17 @@ int ss_tk_deregister_file_event(struct ss_toolkit *tk, int event, const uint8_t 
 int ss_tk_allocate_service_identifier(struct ss_toolkit *tk);
 int ss_tk_release_service_identifier(struct ss_toolkit *tk, uint8_t id);
 
+/*! Whether another application with the same or a higher priority is
+ *  registered to SS_TK_EVENT_PROACTIVE_HANDLER_AVAILABLE */
+bool ss_tk_pha_prioritized(const struct ss_toolkit *tk);
+
 /* -------------------------------------------------- system handlers */
 
 /*! EnvelopeHandler: the COMPREHENSION-TLVs */
 int ss_tk_envelope(const struct ss_toolkit *tk, const uint8_t **tlvs, size_t *len);
+/*! The BER tag of the envelope (TS 101 220 7.2), 'D8' (intra-UICC) for the
+ *  file update and deselect events */
+uint8_t ss_tk_envelope_tag(const struct ss_toolkit *tk);
 /*! The secured data of a _FORMATTED_ event, deciphered and without the
  *  padding: the application data of the command packet (TS 31.130
  *  USATEnvelopeHandler getSecuredDataOffset()/getSecuredDataLength());
@@ -162,6 +179,8 @@ int ss_tk_secured_data(const struct ss_toolkit *tk, const uint8_t **data, size_t
  *  always '9000'. For SS_TK_EVENT_FORMATTED_SMS_PP_ENV the data are the
  *  additional response data of the response packet (TS 31.115). */
 int ss_tk_post(struct ss_toolkit *tk, const uint8_t *tlvs, size_t len, bool success);
+/*! Whether the EnvelopeResponseHandler is available */
+bool ss_tk_post_available(const struct ss_toolkit *tk);
 /*! Whether the ProactiveHandler is available */
 bool ss_tk_proactive_available(const struct ss_toolkit *tk);
 /*! ProactiveHandler: send the proactive command made of the

@@ -79,6 +79,9 @@ void ss_applet_deselect(struct ss_lchan *lchan);
 bool ss_applet_routes(const struct ss_apdu *apdu);
 bool ss_applet_accepts_sm(const struct ss_lchan *lchan);
 int ss_applet_dispatch(struct ss_apdu *apdu);
+/* the context of the command being dispatched to an application, NULL
+ * outside one */
+struct ss_context *ss_applet_ctx(void);
 #else
 /* Compiled out: no application is ever selected */
 static inline bool ss_gp_secure_channel_open(struct ss_context *ctx)
@@ -109,6 +112,10 @@ static inline int ss_applet_dispatch(struct ss_apdu *apdu)
 {
 	(void)apdu;
 	return -1;
+}
+static inline struct ss_context *ss_applet_ctx(void)
+{
+	return NULL;
 }
 #endif
 

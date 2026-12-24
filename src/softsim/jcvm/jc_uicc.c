@@ -231,6 +231,23 @@ static struct ss_fileview *fv_get(struct jc_vm *vm, jc_ref obj)
 	return v->fv;
 }
 
+struct ss_fileview *jc_uicc_view(struct jc_vm *vm, jc_ref obj)
+{
+	struct jc_obj *o = jc_obj(vm, obj);
+	struct jc_class *c = o ? jc_obj_class(vm, o) : NULL;
+	struct jc_class *fv = jc_api_class(vm, ACC "FileView");
+
+	if (!o) {
+		jc_throw(vm, JC_EXC_NULL, 0);
+		return NULL;
+	}
+	if (!c || !fv || !jc_class_implements(c, fv) || c->pkg != &vm->pkgs[JC_HIDDEN_SLOT]) {
+		jc_throw(vm, JC_EXC_SECURITY, 0);
+		return NULL;
+	}
+	return fv_get(vm, obj);
+}
+
 static void fv_drop(struct jc_fview *v)
 {
 	ss_fv_close(v->fv);

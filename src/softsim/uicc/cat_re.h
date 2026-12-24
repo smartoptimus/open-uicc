@@ -18,6 +18,7 @@
 struct ss_context;
 struct ss_apdu;
 struct ss_lchan;
+struct ss_list;
 
 /* The toolkit registry: one record per record of the application registry
  * (SS_GP_REGISTRY_FID) */
@@ -85,6 +86,8 @@ struct ss_cat_re {
 	int pha_last;
 	/* applications are being triggered */
 	bool busy;
+	/* the BER tag of the ENVELOPE being processed */
+	uint8_t env_tag;
 	/* remote file updates of the running command string (in the main
 	 * context) */
 	unsigned int remote_count;
@@ -113,6 +116,9 @@ void ss_cat_re_after_apdu(struct ss_context *ctx, struct ss_apdu *apdu, const ui
 			  bool btlv_complete_before);
 /* The AID of the ADF of a channel; 0 when none */
 size_t ss_cat_re_adf_aid(struct ss_lchan *lchan, uint8_t *aid);
+/* the path of the file at the tip of path: FIDs from the MF, or from an ADF
+ * ('7FFF' first) with its AID; false when it is longer than 8 bytes */
+bool ss_cat_re_file_path(const struct ss_list *path, uint8_t *out, size_t *len, uint8_t *aid, size_t *aid_len);
 /* End of a remote command string: EVENT_REMOTE_FILE_UPDATE */
 void ss_cat_re_remote_done(struct ss_context *ctx);
 /* Send system proactive commands and trigger PROACTIVE_HANDLER_AVAILABLE

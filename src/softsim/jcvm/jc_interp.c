@@ -379,16 +379,25 @@ static int call_native(struct jc_vm *vm, const struct jc_target *t, jc_word *arg
 
 	vm->caller_ctx = vm->ctx;
 	vm->ctx = ctx;
+	vm->native_depth++;
 	rc = t->fn(vm, args, ret);
+	vm->native_depth--;
 	vm->caller_ctx = saved;
 	return rc;
+}
+
+bool jc_can_suspend(struct jc_vm *vm)
+{
+	/* the native is called by the byte code of the suspendable call, not
+	 * from inside another native */
+	return vm->suspendable && vm->native_depth == 1 && !vm->susp.on;
 }
 
 static int run(struct jc_vm *vm, int base);
 
 /* invoke target t with nargs words at args (on the operand stack of f):
  * returns 0 when the caller continues (native done or frame pushed), -1 on
- * an exception */
+ * an exception, JC_SUSPEND when the native suspends the thread */
 static int invoke(struct jc_vm *vm, struct jc_frame *f, const struct jc_target *t, uint8_t nargs, uint8_t ctx)
 {
 	jc_word *args = f->sp - nargs;
@@ -400,6 +409,13 @@ static int invoke(struct jc_vm *vm, struct jc_frame *f, const struct jc_target *
 
 		rc = call_native(vm, t, args, ret, ctx);
 		vm->ctx = saved;
+		if (rc == JC_SUSPEND) {
+			/* the arguments are taken; the result comes at the
+			 * resumption */
+			f->sp = args;
+			vm->susp.nret = t->nret;
+			return JC_SUSPEND;
+		}
 		if (rc < 0)
 			return -1;
 		f->sp = args;
@@ -421,6 +437,12 @@ static int run(struct jc_vm *vm, int base)
 reload:
 	f = &vm->frames[vm->n_frames - 1];
 	pc = f->pc;
+	if (vm->resume_ipc) {
+		/* thrown by the native the thread was suspended in */
+		ipc = vm->resume_ipc;
+		vm->resume_ipc = NULL;
+		goto exception;
+	}
 	for (;;) {
 		uint8_t op;
 
@@ -1212,7 +1234,7 @@ reload:
 			const uint8_t *cpe = jc_cp_entry(f->pkg, idx);
 			struct jc_target t;
 			uint8_t ctx = vm->ctx;
-			int nargs;
+			int nargs, rc;
 
 			if (!cpe)
 				THROW(JC_EXC_SECURITY, 0);
@@ -1257,7 +1279,12 @@ reload:
 			} else {
 				THROW(JC_EXC_SECURITY, 0);
 			}
-			if (invoke(vm, f, &t, (uint8_t)nargs, ctx) < 0)
+			rc = invoke(vm, f, &t, (uint8_t)nargs, ctx);
+			if (rc == JC_SUSPEND) {
+				vm->susp.ipc = ipc;
+				return JC_SUSPEND;
+			}
+			if (rc < 0)
 				goto exception;
 			if (!t.fn)
 				goto reload;
@@ -1272,6 +1299,7 @@ reload:
 			struct jc_target t;
 			struct jc_obj *o;
 			uint8_t ctx = vm->ctx;
+			int rc;
 
 			if (!cpe || cpe[0] != 1 || nargs == 0 || f->sp - nargs < f->stack)
 				THROW(JC_EXC_SECURITY, 0);
@@ -1293,7 +1321,12 @@ reload:
 			if (jc_resolve_interface(vm, dyn, iface, token, &t) < 0)
 				THROW(JC_EXC_SECURITY, 0);
 			f->pc = pc + 4;
-			if (invoke(vm, f, &t, nargs, ctx) < 0)
+			rc = invoke(vm, f, &t, nargs, ctx);
+			if (rc == JC_SUSPEND) {
+				vm->susp.ipc = ipc;
+				return JC_SUSPEND;
+			}
+			if (rc < 0)
 				goto exception;
 			if (!t.fn)
 				goto reload;
@@ -1469,6 +1502,13 @@ int jc_invoke(struct jc_vm *vm, const struct jc_target *t, const jc_word *args, 
 		return -1;
 	}
 	n = run(vm, depth);
+	if (n == JC_SUSPEND) {
+		/* the frames stay, from the base of the stack */
+		vm->susp.on = true;
+		vm->susp.depth = depth;
+		vm->ctx = saved;
+		return JC_SUSPEND;
+	}
 	if (depth)
 		vm->frames[depth - 1].sp = base;
 	vm->n_frames = depth;
@@ -1478,6 +1518,45 @@ int jc_invoke(struct jc_vm *vm, const struct jc_target *t, const jc_word *args, 
 	if (ret)
 		memcpy(ret, base, sizeof(jc_word) * (size_t)n);
 	return 0;
+}
+
+int jc_resume(struct jc_vm *vm, const jc_word *v, enum jc_exc exc, int16_t reason)
+{
+	struct jc_frame *f;
+	int n, depth = vm->susp.depth;
+	uint8_t saved = vm->ctx;
+
+	if (!vm->susp.on || vm->n_frames <= depth)
+		return -1;
+	vm->susp.on = false;
+	vm->thrown = 0;
+	f = &vm->frames[vm->n_frames - 1];
+	vm->ctx = f->ctx;
+	if (exc != JC_EXC_NONE) {
+		jc_throw(vm, exc, reason);
+		vm->resume_ipc = vm->susp.ipc;
+	} else {
+		memcpy(f->sp, v, sizeof(jc_word) * vm->susp.nret);
+		f->sp += vm->susp.nret;
+	}
+	n = run(vm, depth);
+	if (n == JC_SUSPEND) {
+		vm->susp.on = true;
+		vm->ctx = saved;
+		return JC_SUSPEND;
+	}
+	vm->n_frames = depth;
+	vm->ctx = saved;
+	return n < 0 ? -1 : 0;
+}
+
+void jc_drop_suspended(struct jc_vm *vm)
+{
+	if (!vm->susp.on)
+		return;
+	vm->susp.on = false;
+	vm->n_frames = vm->susp.depth;
+	vm->resume_ipc = NULL;
 }
 
 int jc_call_virtual(struct jc_vm *vm, jc_ref obj, struct jc_class *c1, uint8_t token, const jc_word *args,

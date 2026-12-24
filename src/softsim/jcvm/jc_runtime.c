@@ -29,6 +29,7 @@
 #include <open-uicc/softsim/log.h>
 #include <open-uicc/softsim/mem.h>
 #include <open-uicc/softsim/storage.h>
+#include <open-uicc/softsim/toolkit.h>
 #include <open-uicc/softsim/utils.h>
 #include "jc_crypto.h"
 #include "jcvm_i.h"
@@ -409,6 +410,7 @@ static void jc_uninstall(const uint8_t *aid, size_t aid_len)
 
 	if (i < 0)
 		return;
+	jc_tk_forget(vm, i);
 	o = jc_obj(vm, vm->applets[i].obj);
 	c = o ? jc_obj_class(vm, o) : NULL;
 	ev = api(vm, "javacard/framework/AppletEvent");
@@ -553,8 +555,48 @@ static uint16_t jc_process(void *priv, struct ss_applet_cmd *cmd)
 	return sw;
 }
 
+/* the end of processToolkit() or of its resumption (TS 102 241 6.7.0): an
+ * uncaught exception is ignored but ISOException '9300' (REPLY BUSY), a
+ * transaction left open is aborted */
+static uint16_t toolkit_end(struct jc_vm *vm, int rc)
+{
+	uint16_t sw = SW_OK;
+
+	if (rc > 0)
+		return (uint16_t)rc;
+	if (rc != JC_SUSPEND) {
+		if (rc < 0 && exception_sw(vm) == SS_TK_REPLY_BUSY)
+			sw = SS_TK_REPLY_BUSY;
+		end_tx(vm);
+		jc_tk_done(vm);
+	}
+	vm->current_applet = -1;
+	done(vm);
+	return sw;
+}
+
+static uint16_t jc_process_toolkit(const uint8_t *aid, size_t aid_len, struct ss_toolkit *tk)
+{
+	struct jc_vm *vm = &jc_vm;
+	int i = jc_applet_find(vm, aid, aid_len);
+
+	if (!vm->ready || i < 0)
+		return SW_OK;
+	return toolkit_end(vm, jc_tk_trigger(vm, i, tk));
+}
+
+void jc_tk_response(const uint8_t *aid, size_t aid_len, struct ss_toolkit *tk)
+{
+	struct jc_vm *vm = &jc_vm;
+
+	if (!vm->ready || vm->tk_wait < 0 || jc_applet_find(vm, aid, aid_len) != vm->tk_wait)
+		return;
+	toolkit_end(vm, jc_tk_resume(vm, tk));
+}
+
 static const struct ss_applet_ops jc_ops = {
 	.process = jc_process,
+	.process_toolkit = jc_process_toolkit,
 	.deselect = jc_deselect,
 	.uninstall = jc_uninstall,
 	.select_cmd = jc_select,
@@ -987,6 +1029,8 @@ static void power_up(void)
 		vm->last_deselected[c] = -1;
 	}
 	vm->current_applet = -1;
+	/* an applet waiting for a TERMINAL RESPONSE does not come back */
+	jc_tk_forget(vm, -1);
 	if (vm->tx_depth)
 		jc_tx_abort(vm);
 	jc_heap_clear_transient(vm, JC_MEM_RESET, -1);
@@ -1041,6 +1085,8 @@ int ss_jcvm_init(void)
 	memset(vm, 0, sizeof(*vm));
 	vm->current_applet = -1;
 	vm->installing_slot = -1;
+	vm->tk_applet = -1;
+	vm->tk_wait = -1;
 	for (c = 0; c < JC_CHANNELS; c++) {
 		vm->active[c] = -1;
 		vm->last_deselected[c] = -1;

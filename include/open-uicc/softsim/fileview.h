@@ -47,6 +47,10 @@ uint16_t ss_fv_select(struct ss_fileview *fv, uint16_t fid, uint8_t *fcp, size_t
 uint16_t ss_fv_select_path(struct ss_fileview *fv, const uint8_t *path, size_t path_len, uint8_t *fcp, size_t *fcp_len);
 /*! The EF with the short file identifier sfi (1 to 30) in the current DF */
 uint16_t ss_fv_select_sfi(struct ss_fileview *fv, uint8_t sfi);
+/*! The current file of the view: its path of FIDs from the MF, or from an
+ *  ADF ('7FFF' first, at most 8 bytes) with the AID of the ADF (at most 16
+ *  bytes); false if there is none */
+bool ss_fv_path(struct ss_fileview *fv, uint8_t *path, size_t *path_len, uint8_t *aid, size_t *aid_len);
 /*! STATUS: the FCP of the current DF */
 uint16_t ss_fv_status(struct ss_fileview *fv, uint8_t *fcp, size_t *fcp_len);
 

@@ -58,6 +58,11 @@ static const struct jc_hidden_def *const hidden[] = {
 	&jc_hidden_adminfileview,
 	&jc_hidden_tkedit,
 	&jc_hidden_tkberedit,
+	&jc_hidden_tkpro,
+	&jc_hidden_tkprsp,
+	&jc_hidden_tkenv,
+	&jc_hidden_tkenvrsp,
+	&jc_hidden_tkreg,
 };
 
 #define N_HIDDEN (sizeof(hidden) / sizeof(hidden[0]))

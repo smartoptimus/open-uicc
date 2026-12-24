@@ -1,0 +1,192 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+# uicc.toolkit of ETSI TS 102 241 (tests/javacard toolkit applet): the
+# registration at the installation (a menu entry and events), the toolkit
+# protocol with the terminal (TERMINAL PROFILE, ENVELOPE, FETCH, TERMINAL
+# RESPONSE), the system handlers in processToolkit(), the applet waiting
+# in ProactiveHandler.send() for the TERMINAL RESPONSE, and the registry.
+# The toolkit parameters give priority 1, one timer, menu texts of 16
+# bytes, one menu entry (first position, any identifier), no channel, no
+# TAR and one service
+load toolkit
+install F05549434370 F0554943437001 F0554943437001 - 800A01011001010000000001
+select 00A4040007F055494343700100
+item 8071120000
+# outside processToolkit() no system handler is available
+no-ph 8073000000
+no-prh 8073010000
+no-eh 8073020000
+no-erh 8073030000
+# the CAT session: PROFILE DOWNLOAD, SET UP MENU, SET UP EVENT LIST
+tp 8010000014ffffffffffffffffffffffffffffffffffffffff
+setup-menu 8012000021
+tr-menu 801400000C810301250082028281830100
+setup-events 801200000E
+tr-events 801400000C810301050082028281830100
+log-profile 8070000000
+# a menu selection: DISPLAY TEXT, the applet waits for the response
+menu 80C2000009D30782020181900180
+display 8012000013
+tr-display 801400000C810301218082028281830100
+log-display 8070000000
+# and then GET INPUT
+mode-input 8072010000
+menu 80C2000009D30782020181900180
+display 8012000013
+tr-display 801400000C810301218082028281830100
+get-input 8012000016
+tr-input 80140000138103032300820282818301008D050431323334
+log-input 8070000000
+# the applet is triggered again while it waits: REPLY BUSY ('9300')
+mode-display 8072000000
+menu 80C2000009D30782020181900180
+menu-busy 80C2000009D30782020181900180
+display 8012000013
+tr-display 801400000C810301218082028281830100
+log-busy 8070000000
+# a TERMINAL RESPONSE without a Result TLV: send() throws UNAVAILABLE_ELEMENT
+menu 80C2000009D30782020181900180
+display 8012000013
+tr-no-result 8014000009810301218082028281
+log-no-result 8070000000
+# a system proactive command, a timer of no applet: COMMAND_NOT_ALLOWED
+mode-system 8072020000
+menu 80C2000009D30782020181900180
+log-system 8070000000
+mode-timer 8072030000
+menu 80C2000009D30782020181900180
+log-timer 8070000000
+# send() aborts a transaction of the applet
+mode-tx 8072040000
+menu 80C2000009D30782020181900180
+display 8012000013
+tr-display 801400000C810301218082028281830100
+log-tx 8070000000
+# an uncaught exception ends processToolkit() (not REPLY BUSY: '9000')
+mode-exc 8072050000
+menu 80C2000009D30782020181900180
+log-exc 8070000000
+mode-display 8072000000
+# an event download: the EnvelopeHandler with its BER tag
+user-activity 80C2000009D60719010482028281
+log-user 8070000000
+# an unrecognized envelope: the EnvelopeResponseHandler, then no more
+unknown 80C2000004DE028101
+log-unknown 8070000000
+# registry: events (TS 102 241 6.3); the ones of the other methods and
+# the ones not supported are refused; the event list of the terminal
+# follows
+set-mt-call 8071000002000C
+is-mt-call 8071020002000C
+event-list 8012000000
+tr-events 801400000C810301050082028281830100
+clear-mt-call 8071010002000C
+is-mt-call 8071020002000C
+event-list 8012000000
+tr-events 801400000C810301050082028281830100
+set-menu 80710000020007
+set-status 80710000020013
+set-timer 8071000002000B
+set-ext-file 8071000002007C
+set-memory-failure 80710000020081
+set-formatted-sms 80710000020002
+set-undefined 80710000020063
+clear-menu 80710100020007
+clear-local-connection 8071010002001B
+clear-undefined 80710100020063
+is-undefined 80710200020063
+set-list 80710F0004000C000D
+is-mt-call 8071020002000C
+is-connected 8071020002000D
+event-list 8012000000
+tr-events 801400000C810301050082028281830100
+# a list with an event refused: none of it is set
+set-list-refused 80710F0006000E000F0007
+is-disconnected 8071020002000E
+is-location 8071020002000F
+set-call-control 80710000020009
+is-call-control 80710200020009
+# the list again, as it was
+event-list 8012000000
+tr-events 801400000C810301050082028281830100
+# menu entries: the one of the installation only; SET UP MENU follows
+disable 807103000180
+remove-menu 8012000000
+tr-menu 801400000C810301250082028281830100
+enable 807104000180
+setup-menu 8012000000
+tr-menu 801400000C810301250082028281830100
+disable-other 807103000181
+change 8071050008804368616E676564
+setup-menu-changed 8012000000
+tr-menu 801400000C810301250082028281830100
+change-too-long 8071050012803031323334353637383941424344454647
+change-other 80710500028158
+init-another 807106000354776F
+attribute 80711000058000000390
+attribute-short 807110000480000003
+attribute-other 80711000058100000390
+# timers: one for the applet; EVENT_TIMER_EXPIRATION comes with it
+is-timer 8071020002000B
+allocate-timer 8071070000
+is-timer 8071020002000B
+allocate-timer-2 8071070000
+timer-expiration 80C200000CD70A82028281A40101A503000010
+log-timer 8070000000
+release-other 807108000102
+release-timer 807108000101
+release-again 807108000101
+is-timer 8071020002000B
+# the poll interval: EVENT_STATUS_COMMAND with it, POLL INTERVAL and
+# POLLING OFF follow
+poll 8071090002001E
+poll-interval 8012000000
+tr-poll 80140000108103010300820282818301008402011E
+get-poll 80710A0000
+is-status 80710200020013
+poll-long 80710900023BC5
+poll-off 80710900020000
+polling-off 8012000000
+tr-polling-off 801400000C810301040082028281830100
+is-status 80710200020013
+get-poll 80710A0000
+# service identifiers: one
+allocate-service 80710B0000
+allocate-service-2 80710B0000
+release-service-other 80710C000105
+release-service 80710C000100
+# file events: a list of files from the MF, then from the ADF of an AID
+register-files 80710D000D0000023F002F053F007F106F3A
+is-ext-file 8071020002007C
+register-files-count 80710D00070000033F002F05
+register-files-adf 80710D0C130001017FFF6F07A0000000871002FFFFFFFF89
+register-files-aid-short 80710D040C0001017FFF6F07A000000087
+deregister-files 80710E000D0000023F002F053F007F106F3A
+clear-ext-file 8071010002007C
+is-ext-file 8071020002007C
+pha-prioritized 8071110000
+# the registration stays after a reset and a restart; the applet waiting
+# for a TERMINAL RESPONSE does not
+menu 80C2000009D30782020181900180
+reset
+select 00A4040007F055494343700100
+is-call-control 80710200020009
+tp 8010000014ffffffffffffffffffffffffffffffffffffffff
+setup-menu 8012000000
+tr-menu 801400000C810301250082028281830100
+setup-events 8012000000
+tr-events 801400000C810301050082028281830100
+log-reset 8070000000
+restart
+select 00A4040007F055494343700100
+is-call-control 80710200020009
+# deleted while it waits: the command is answered for no one
+tp 8010000014ffffffffffffffffffffffffffffffffffffffff
+setup-menu 8012000000
+tr-menu 801400000C810301250082028281830100
+setup-events 8012000000
+tr-events 801400000C810301050082028281830100
+menu 80C2000009D30782020181900180
+mf 00A4000C023F00
+delete F05549434370
+display 8012000013
+tr-display 801400000C810301218082028281830100

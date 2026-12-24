@@ -29,6 +29,8 @@
 #include <open-uicc/softsim/mem.h>
 #include "jc_api.h"
 
+struct ss_toolkit;
+
 #define JC_ALLOC(type, n) ((type *)SS_ALLOC_N(sizeof(type) * (size_t)(n)))
 
 typedef int16_t jc_word;
@@ -445,9 +447,21 @@ enum jc_exc {
 #define JC_PE_ILLEGAL_STATE 2
 
 /* Run a method with args (words, this first for an instance method);
- * returns 0 with the result in ret, or -1 with vm->thrown set */
+ * returns 0 with the result in ret, or -1 with vm->thrown set; JC_SUSPEND
+ * when the thread of the applet waits (vm->suspendable) */
 int jc_invoke(struct jc_vm *vm, const struct jc_target *t, const jc_word *args, uint8_t nargs, jc_word *ret,
 	      uint8_t ctx);
+/* What a native returns to suspend the thread of the applet (TS 102 241
+ * ProactiveHandler.send(): the applet waits for the TERMINAL RESPONSE
+ * while the card goes on); allowed when jc_can_suspend() */
+#define JC_SUSPEND (-2)
+bool jc_can_suspend(struct jc_vm *vm);
+/* Resume the suspended thread: the native returns the words v (as many as
+ * it returns), or throws exc (not JC_EXC_NONE) with reason; then as
+ * jc_invoke() */
+int jc_resume(struct jc_vm *vm, const jc_word *v, enum jc_exc exc, int16_t reason);
+/* Drop the suspended thread (reset, its applet deleted) */
+void jc_drop_suspended(struct jc_vm *vm);
 /* throw a system exception (the JCRE's instance), returns -1 */
 int jc_throw(struct jc_vm *vm, enum jc_exc e, int16_t reason);
 int jc_throw_ref(struct jc_vm *vm, jc_ref exc);
@@ -503,10 +517,28 @@ extern const struct jc_hidden_def jc_hidden_keydes, jc_hidden_keyaes, jc_hidden_
 	jc_hidden_keyecpublic, jc_hidden_keyecprivate, jc_hidden_keyecparams, jc_hidden_keyxecpublic,
 	jc_hidden_keyxecprivate, jc_hidden_keysm4;
 extern const struct jc_hidden_def jc_hidden_fileview, jc_hidden_adminfileview;
-extern const struct jc_hidden_def jc_hidden_tkedit, jc_hidden_tkberedit;
+extern const struct jc_hidden_def jc_hidden_tkedit, jc_hidden_tkberedit, jc_hidden_tkpro, jc_hidden_tkprsp,
+	jc_hidden_tkenv, jc_hidden_tkenvrsp, jc_hidden_tkreg;
 extern const struct jc_native jc_natives_uicc[];
 extern const struct jc_native jc_natives_toolkit[];
 /* the TLV list of a ViewHandler as an FCP template (or BER-TLV) */
+/* the CAT Runtime Environment (jc_toolkit.c): trigger an applet; a status
+ * word to answer with (> 0), 0 when it returned, -1 on an uncaught
+ * exception, JC_SUSPEND when it waits for a TERMINAL RESPONSE */
+int jc_tk_trigger(struct jc_vm *vm, int applet, struct ss_toolkit *tk);
+/* resume the waiting applet with the TERMINAL RESPONSE of tk; as
+ * jc_tk_trigger() */
+int jc_tk_resume(struct jc_vm *vm, struct ss_toolkit *tk);
+/* the callback of ProactiveHandler.send() (jc_runtime.c) */
+void jc_tk_response(const uint8_t *aid, size_t aid_len, struct ss_toolkit *tk);
+/* the end of a trigger or of the waiting applet: no handler available */
+void jc_tk_done(struct jc_vm *vm);
+/* a session ends or an applet is deleted (-1: all) */
+void jc_tk_forget(struct jc_vm *vm, int applet);
+/* the objects of the toolkit for the garbage collection */
+void jc_tk_roots(struct jc_vm *vm, void (*cb)(void *arg, jc_ref r), void *arg);
+/* the C view of a FileView object of the runtime, or an exception */
+struct ss_fileview *jc_uicc_view(struct jc_vm *vm, jc_ref obj);
 int jc_tk_handler_bytes(struct jc_vm *vm, jc_ref h, uint8_t *buf, size_t max, size_t *len);
 void jc_uicc_freed(struct jc_vm *vm, jc_ref r);
 void jc_uicc_clear(struct jc_vm *vm, uint8_t mem, int ctx);
@@ -650,6 +682,32 @@ struct jc_vm {
 	struct jc_fview *fviews;
 	/* the volatile byte array of UICCPlatform (jc_toolkit.c) */
 	jc_ref volatile_buf;
+	/* natives running, one inside the other */
+	uint8_t native_depth;
+	/* the call being run may suspend (an applet triggered by the CAT
+	 * Runtime Environment with no other frames below) */
+	bool suspendable;
+	/* the suspended thread: the frames from depth, the invoke
+	 * instruction, the words the native returns */
+	struct {
+		bool on;
+		int depth;
+		const uint8_t *ipc;
+		uint8_t nret;
+	} susp;
+	/* an exception thrown at the resumption, at this invoke */
+	const uint8_t *resume_ipc;
+	/* uicc.toolkit (jc_toolkit.c): the handle of the trigger, the applet
+	 * triggered or waiting, the system handlers and their availability
+	 * while it waits, the ToolkitInterface objects of the session, the
+	 * number of the next proactive command */
+	struct ss_toolkit *tk;
+	int8_t tk_applet;
+	int8_t tk_wait;
+	jc_ref tk_h[4];
+	uint8_t tk_avail;
+	jc_ref tk_sio[JC_MAX_APPLETS];
+	uint8_t tk_cmd_num;
 	/* heap image: the copy holding the newest one, its sequence number */
 	uint8_t store_copy;
 	uint32_t store_seq;

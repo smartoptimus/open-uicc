@@ -287,7 +287,7 @@ static bool aid_matches(const uint8_t *sel, size_t sel_len, const uint8_t *aid, 
 /*! SELECT by DF name of an application.
  *  \returns -1 if no application matches the AID (the file system is asked
  *  next), otherwise the status word (0 on success). */
-int ss_applet_select(struct ss_apdu *apdu)
+static int applet_select(struct ss_apdu *apdu)
 {
 	struct ss_applet_instance inst;
 	struct ss_applet_session *s;
@@ -440,7 +440,7 @@ bool ss_applet_accepts_sm(const struct ss_lchan *lchan)
 /*! Pass a command to the application selected on its channel.
  *  \returns the number of bytes of the request the command consumed, or -1
  *  if it was rejected before. */
-int ss_applet_dispatch(struct ss_apdu *apdu)
+static int applet_dispatch(struct ss_apdu *apdu)
 {
 	struct ss_applet_session *s = apdu->lchan->applet;
 	struct ss_applet_cmd cmd;
@@ -497,4 +497,35 @@ int ss_applet_dispatch(struct ss_apdu *apdu)
 		apdu->rsp_len = 0;
 	}
 	return processed;
+}
+
+/* The context of the command an application runs for (selection,
+ * command): what ss_tk_open() takes for the toolkit registry */
+static struct ss_context *applet_ctx;
+
+struct ss_context *ss_applet_ctx(void)
+{
+	return applet_ctx;
+}
+
+int ss_applet_select(struct ss_apdu *apdu)
+{
+	struct ss_context *prev = applet_ctx;
+	int rc;
+
+	applet_ctx = apdu->ctx;
+	rc = applet_select(apdu);
+	applet_ctx = prev;
+	return rc;
+}
+
+int ss_applet_dispatch(struct ss_apdu *apdu)
+{
+	struct ss_context *prev = applet_ctx;
+	int rc;
+
+	applet_ctx = apdu->ctx;
+	rc = applet_dispatch(apdu);
+	applet_ctx = prev;
+	return rc;
 }

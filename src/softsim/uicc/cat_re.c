@@ -210,6 +210,10 @@ struct ss_toolkit {
 	/* _FORMATTED_ events: the application data */
 	const uint8_t *secured;
 	size_t secured_len;
+	/* the AID of a handle of ss_tk_open() */
+	uint8_t aid_buf[16];
+	/* the BER tag of an unrecognized envelope */
+	uint8_t env_tag;
 };
 
 /* ------------------------------------------------------------------------
@@ -580,6 +584,7 @@ static int trigger(struct ss_context *ctx, int event, const uint8_t *env, size_t
 		if (avail & AV_ENVELOPE) {
 			tk.env = env;
 			tk.env_len = env_len;
+			tk.env_tag = ctx->cat_re.env_tag;
 		}
 		tk.rsp_apdu = &rsp_apdu;
 		tk.secured = ctx->cat_re.secured;
@@ -631,12 +636,36 @@ static void registration_changed(struct ss_toolkit *tk, int event)
 		ctx->cat_re.poll_dirty = true;
 }
 
+/* The events of TS 102 241 table 1 and TS 31.130 table 1 */
+static bool event_defined(int event)
+{
+	switch (event) {
+	case SS_TK_EVENT_UNRECOGNIZED_ENVELOPE:
+	case SS_TK_EVENT_PROACTIVE_HANDLER_AVAILABLE:
+	case SS_TK_EVENT_EXTERNAL_FILE_UPDATE:
+	case SS_TK_EVENT_REMOTE_FILE_UPDATE:
+	case SS_TK_EVENT_APPLICATION_DESELECT:
+	case SS_TK_EVENT_FIRST_COMMAND_AFTER_ATR:
+	case SS_TK_EVENT_EVENT_DOWNLOAD_ACCESS_TECHNOLOGY_CHANGE_MULTIPLE:
+	case SS_TK_EVENT_MEMORY_FAILURE:
+	case SS_TK_EVENT_TERMINAL_APPLICATIONS:
+	case SS_TK_EVENT_TERMINAL_CAPABILITY:
+		return true;
+	default:
+		/* 30, 31 and 33 are not defined */
+		return event >= SS_TK_EVENT_PROFILE_DOWNLOAD && event <= SS_TK_EVENT_POLL_INTERVAL_NEGOTIATION &&
+		       event != 30 && event != 31 && event != 33;
+	}
+}
+
 int ss_tk_set_event(struct ss_toolkit *tk, int event)
 {
 	unsigned int b = event_bit(event);
 
 	if (!event_valid(event))
 		return -EINVAL;
+	if (!event_defined(event))
+		return -ENOTSUP;
 	/* events registered by the CAT RE itself, or not supported */
 	if (event == SS_TK_EVENT_MEMORY_FAILURE)
 		return -ENOTSUP;
@@ -858,7 +887,7 @@ int ss_tk_change_menu_entry(struct ss_toolkit *tk, uint8_t id, const uint8_t *te
 	struct tk_menu *m = menu_find(tk, id);
 
 	if (!m)
-		return -EINVAL;
+		return -ENOENT;
 	if (len > tk->rec.max_text || len > TK_TEXT_MAX || (len && !text))
 		return -EINVAL;
 	m->text_len = (uint8_t)len;
@@ -876,12 +905,17 @@ static int menu_enable(struct ss_toolkit *tk, uint8_t id, bool on)
 	struct tk_menu *m = menu_find(tk, id);
 
 	if (!m)
-		return -EINVAL;
+		return -ENOENT;
 	if (!!(m->flags & MENU_ENABLED) == on)
 		return 0;
 	m->flags = (uint8_t)(on ? m->flags | MENU_ENABLED : m->flags & ~MENU_ENABLED);
 	menu_changed(tk);
 	return 0;
+}
+
+bool ss_tk_has_menu_entry(struct ss_toolkit *tk, uint8_t id)
+{
+	return menu_find(tk, id) != NULL;
 }
 
 int ss_tk_enable_menu_entry(struct ss_toolkit *tk, uint8_t id)
@@ -1091,6 +1125,40 @@ int ss_tk_envelope(const struct ss_toolkit *tk, const uint8_t **tlvs, size_t *le
 	return 0;
 }
 
+uint8_t ss_tk_envelope_tag(const struct ss_toolkit *tk)
+{
+	switch (tk->event) {
+	case SS_TK_EVENT_MENU_SELECTION:
+	case SS_TK_EVENT_MENU_SELECTION_HELP_REQUEST:
+		return 0xD3;
+	case SS_TK_EVENT_CALL_CONTROL_BY_NAA:
+		return 0xD4;
+	case SS_TK_EVENT_MO_SHORT_MESSAGE_CONTROL_BY_NAA:
+		return 0xD5;
+	case SS_TK_EVENT_TIMER_EXPIRATION:
+		return 0xD7;
+	case SS_TK_EVENT_FORMATTED_SMS_PP_ENV:
+	case SS_TK_EVENT_FORMATTED_SMS_PP_UPD:
+	case SS_TK_EVENT_UNFORMATTED_SMS_PP_ENV:
+	case SS_TK_EVENT_UNFORMATTED_SMS_PP_UPD:
+		return 0xD1;
+	case SS_TK_EVENT_FORMATTED_SMS_CB:
+	case SS_TK_EVENT_UNFORMATTED_SMS_CB:
+		return 0xD2;
+	case SS_TK_EVENT_EXTERNAL_FILE_UPDATE:
+	case SS_TK_EVENT_REMOTE_FILE_UPDATE:
+	case SS_TK_EVENT_APPLICATION_DESELECT:
+		/* intra-UICC communication (TS 101 220 7.2) */
+		return 0xD8;
+	case SS_TK_EVENT_TERMINAL_APPLICATIONS:
+		return 0xDC;
+	case SS_TK_EVENT_UNRECOGNIZED_ENVELOPE:
+		return tk->env_tag;
+	default:
+		return 0xD6;
+	}
+}
+
 int ss_tk_post(struct ss_toolkit *tk, const uint8_t *tlvs, size_t len, bool success)
 {
 	struct ss_apdu *apdu = tk->rsp_apdu ? *tk->rsp_apdu : NULL;
@@ -1118,6 +1186,28 @@ int ss_tk_secured_data(const struct ss_toolkit *tk, const uint8_t **data, size_t
 	*data = tk->secured;
 	*len = tk->secured_len;
 	return 0;
+}
+
+bool ss_tk_pha_prioritized(const struct ss_toolkit *tk)
+{
+	struct ss_applet_instance inst;
+	struct tk_record rec;
+	int i, n = rec_count();
+
+	for (i = 0; i < n; i++) {
+		if (i == tk->idx || !rec_read(i, &rec) || !rec_event(&rec, SS_TK_EVENT_PROACTIVE_HANDLER_AVAILABLE) ||
+		    !app_get(i, &inst))
+			continue;
+		/* a lower value is a higher priority (TS 102 226 8.2.1.3.2.2.1) */
+		if (rec.priority <= tk->rec.priority)
+			return true;
+	}
+	return false;
+}
+
+bool ss_tk_post_available(const struct ss_toolkit *tk)
+{
+	return tk->rsp_apdu && *tk->rsp_apdu;
 }
 
 bool ss_tk_proactive_available(const struct ss_toolkit *tk)
@@ -1754,6 +1844,7 @@ int ss_cat_re_envelope(struct ss_apdu *apdu, uint8_t tag, const uint8_t *value, 
 
 	apdu->rsp_len = 0;
 	apdu->sw = 0;
+	ctx->cat_re.env_tag = tag;
 	switch (tag) {
 	case BTAG_MENU_SELECTION:
 		if (!ss_tk_find_tlv(value, value_len, TAG_ITEM_ID, &v, &l) || l != 1)
@@ -1982,7 +2073,7 @@ size_t ss_cat_re_env_replace(uint8_t *out, size_t size, const uint8_t *env, size
 
 /* Path of the file at the tip of a channel's path: FIDs from the MF, an
  * ADF as '7FFF' with its AID; false for a path that does not fit */
-static bool file_path(const struct ss_list *path, uint8_t *out, size_t *len, uint8_t *aid, size_t *aid_len)
+bool ss_cat_re_file_path(const struct ss_list *path, uint8_t *out, size_t *len, uint8_t *aid, size_t *aid_len)
 {
 	const struct ss_file *file;
 	size_t n = 0;
@@ -2014,7 +2105,8 @@ size_t ss_cat_re_adf_aid(struct ss_lchan *lchan, uint8_t *aid)
 	uint8_t path[8];
 	size_t len, aid_len = 0;
 
-	if (!lchan || ss_list_empty(&lchan->adf_path) || !file_path(&lchan->adf_path, path, &len, aid, &aid_len))
+	if (!lchan || ss_list_empty(&lchan->adf_path) ||
+	    !ss_cat_re_file_path(&lchan->adf_path, path, &len, aid, &aid_len))
 		return 0;
 	return aid_len;
 }
@@ -2133,7 +2225,7 @@ static void external_update(struct ss_context *ctx, struct ss_apdu *apdu, bool b
 
 	memset(&u, 0, sizeof(u));
 	u.fui_len = (uint8_t)update_info(apdu, btlv_complete_before, u.fui);
-	if (!u.fui_len || !file_path(&apdu->lchan->fs_path, u.path, &n, u.aid, &aid_len))
+	if (!u.fui_len || !ss_cat_re_file_path(&apdu->lchan->fs_path, u.path, &n, u.aid, &aid_len))
 		return;
 	u.path_len = (uint8_t)n;
 	u.aid_len = (uint8_t)aid_len;
@@ -2162,7 +2254,7 @@ static void remote_delete(struct ss_context *ctx, struct ss_apdu *apdu)
 	size_t n, aid_len;
 	unsigned int i, j;
 
-	if (apdu->lc != 2 || !file_path(&apdu->lchan->fs_path, path, &n, aid, &aid_len) || n + 2 > 8)
+	if (apdu->lc != 2 || !ss_cat_re_file_path(&apdu->lchan->fs_path, path, &n, aid, &aid_len) || n + 2 > 8)
 		return;
 	path[n] = apdu->cmd[0];
 	path[n + 1] = apdu->cmd[1];
@@ -2265,8 +2357,15 @@ void ss_cat_re_after_apdu(struct ss_context *ctx, struct ss_apdu *apdu, const ui
 	size_t aid_len, n;
 	bool ok = ss_sw_is_successful(apdu->sw);
 
-	if (!apdu->lchan || apdu->lchan->applet)
+	if (!apdu->lchan)
 		return;
+	if (apdu->lchan->applet) {
+		/* the application may have changed its registration (menu
+		 * entries, events, poll interval) */
+		if (!ctx->remote_parent)
+			ss_cat_re_poll(ctx);
+		return;
+	}
 	if (re->first_queued && !ctx->is_suspended) {
 		re->first_queued = false;
 		/* voided by a RESUME that worked */
@@ -2607,4 +2706,45 @@ void ss_cat_re_installed(struct ss_context *ctx, int idx)
 	tk.event = 0;
 	if (rec_read(idx, &tk.rec))
 		call_app(&tk);
+}
+
+struct ss_toolkit *ss_tk_open(const uint8_t *aid, size_t aid_len)
+{
+#ifndef CONFIG_DISABLE_GP
+	struct ss_applet_instance inst;
+	struct ss_toolkit *tk;
+	int idx;
+
+	if (!aid || aid_len > sizeof(inst.aid))
+		return NULL;
+	idx = ss_applet_registry_find(aid, aid_len, &inst);
+	if (idx < 0)
+		return NULL;
+	tk = SS_ALLOC(struct ss_toolkit);
+	if (!tk)
+		return NULL;
+	memset(tk, 0, sizeof(*tk));
+	tk->ctx = ss_applet_ctx();
+	tk->idx = idx;
+	if (!rec_read(idx, &tk->rec)) {
+		SS_FREE(tk);
+		return NULL;
+	}
+	memcpy(tk->aid_buf, aid, aid_len);
+	tk->aid = tk->aid_buf;
+	tk->aid_len = aid_len;
+	return tk;
+#else
+	(void)aid;
+	(void)aid_len;
+	return NULL;
+#endif
+}
+
+void ss_tk_close(struct ss_toolkit *tk)
+{
+	if (!tk)
+		return;
+	tk_finish(tk);
+	SS_FREE(tk);
 }

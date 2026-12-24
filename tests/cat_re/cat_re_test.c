@@ -361,8 +361,10 @@ int main(void)
 
 	printf("== DELETE tk1\n");
 	isd(true);
-	assert(send("DELETE", "80e400000a4f08a00000099910010100") == 0x9000);
-	sw = isd(false);
+	/* the SET UP MENU is announced with the response to DELETE */
+	sw = send("DELETE", "80e400000a4f08a00000099910010100");
+	assert((sw >> 8) == 0x91);
+	isd(false);
 	printf("  SET UP MENU without items, event list and poll interval removed\n");
 	fetch(sw);
 	sw = answer();

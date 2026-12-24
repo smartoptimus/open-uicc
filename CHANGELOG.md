@@ -243,6 +243,32 @@ CC BY-SA 4.0.
   with the CR flag, the current TLV of findTLV()), ToolkitException;
   AdminFileView.createFile() and resizeFile() with the FCP template of a
   handler. Script `uicc_handler` of `jcvm`.
+- The CAT Runtime Environment of TS 102 241 for Java Card applets: ToolkitRegistrySystem
+  and the ToolkitRegistry of an applet (events, menu entries, timers, poll interval
+  in seconds, service identifiers, file events by File List or FileView, the
+  priority query of PROACTIVE_HANDLER_AVAILABLE), available from the applet's
+  install() on; the ProactiveHandler (init, the command helpers, send),
+  ProactiveResponseHandler, EnvelopeHandler (with the BER tag of the envelope,
+  'D8' for the intra-UICC events) and EnvelopeResponseHandler (post,
+  postAsBERTLV) as temporary entry points, available as TS 102 241 6.6 says;
+  applets triggered through their ToolkitInterface, ISOException '9300' as
+  REPLY BUSY. ProactiveHandler.send() suspends the thread of the applet until
+  the TERMINAL RESPONSE: the card goes on with other commands and applets, the
+  applet resumes with the general result (UNAVAILABLE_ELEMENT without one or
+  when the command is given up), a transaction of the applet is aborted; an
+  applet triggered while it waits answers REPLY BUSY; a reset or its deletion
+  drops it. Test applet `org.openuicc.jctest.toolkit` and script `uicc_toolkit`
+  of `jcvm`.
+- INSTALL [for install] registers the instance and its toolkit and file access
+  parameters before the application installs itself (its registry is there for
+  install()), and takes them back if the installation fails. The CAT Runtime
+  Environment sends its system proactive commands (SET UP MENU, SET UP EVENT
+  LIST, POLL INTERVAL) also right after a command of an application that
+  changed its registration. An event not defined by TS 102 241 or TS 31.130 is
+  not supported. New in `toolkit.h`: `ss_tk_open()`, `ss_tk_close()`,
+  `ss_tk_post_available()`, `ss_tk_envelope_tag()`, `ss_tk_has_menu_entry()`,
+  `ss_tk_pha_prioritized()` (a menu entry of another application is now
+  `-ENOENT`); in `fileview.h`: `ss_fv_path()`.
 - RandomData refuses to generate no bytes (ILLEGAL_VALUE, as the reference
   implementation); script `crypto_random`.
 - Fixed: a point multiplied in place on a binary curve (`ss_ec2m_mul()` with the

@@ -24,6 +24,7 @@
 #include <open-uicc/softsim/softsim.h>
 #include <open-uicc/softsim/utils.h>
 #include "applet.h"
+#include "cat_re.h"
 #include "context.h"
 #include "fcp.h"
 #include "fileview_int.h"
@@ -498,6 +499,14 @@ uint16_t ss_fv_select_sfi(struct ss_fileview *fv, uint8_t sfi)
 	if (fid < 0)
 		return SS_SW_ERR_FILE_NOT_FOUND;
 	return ss_fv_select(fv, (uint16_t)fid, NULL, NULL);
+}
+
+bool ss_fv_path(struct ss_fileview *fv, uint8_t *path, size_t *path_len, uint8_t *aid, size_t *aid_len)
+{
+	*path_len = 0;
+	*aid_len = 0;
+	return fv && !ss_list_empty(&view_lchan(fv)->fs_path) &&
+	       ss_cat_re_file_path(&view_lchan(fv)->fs_path, path, path_len, aid, aid_len);
 }
 
 uint16_t ss_fv_status(struct ss_fileview *fv, uint8_t *fcp, size_t *fcp_len)

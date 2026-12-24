@@ -3,7 +3,11 @@
  *
  * The TLV handlers of ETSI TS 102 241 (uicc.toolkit ViewHandler,
  * EditHandler, BERTLVViewHandler, BERTLVEditHandler) and uicc.system
- * (HandlerBuilder, UICCPlatform, UICCSystemException), ToolkitException.
+ * (HandlerBuilder, UICCPlatform, UICCSystemException), ToolkitException,
+ * and the CAT Runtime Environment for applets on the one of the card
+ * (toolkit.h): the ToolkitRegistry of an applet, the system handlers, the
+ * trigger of an applet through its ToolkitInterface and its thread waiting
+ * in ProactiveHandler.send() for the TERMINAL RESPONSE.
  *
  * A handler is a list of COMPREHENSION-TLVs (TS 102 223 7.2: a tag of one
  * byte, or '7F' and two bytes, with the comprehension required flag in b8
@@ -13,7 +17,11 @@
  * an edit handler (EDIT_HANDLER) or one with a BER tag (BER_EDIT_HANDLER).
  */
 
+#include <errno.h>
 #include <string.h>
+#include <open-uicc/softsim/fileview.h>
+#include <open-uicc/softsim/log.h>
+#include <open-uicc/softsim/toolkit.h>
 #include "jcvm_i.h"
 
 #define ARGS struct jc_vm *vm, jc_word *a, jc_word *r
@@ -25,7 +33,19 @@
 #define TE_HANDLER_NOT_AVAILABLE 2
 #define TE_UNAVAILABLE_ELEMENT 3
 #define TE_OUT_OF_TLV_BOUNDARIES 8
+#define TE_MENU_ENTRY_NOT_FOUND 4
+#define TE_REGISTRY_ERROR 5
+#define TE_EVENT_NOT_SUPPORTED 6
+#define TE_EVENT_ALREADY_REGISTERED 7
+#define TE_ALLOWED_LENGTH_EXCEEDED 10
+#define TE_NO_TIMER_AVAILABLE 11
+#define TE_INVALID_TIMER_ID 12
+#define TE_EVENT_NOT_ALLOWED 13
 #define TE_BAD_INPUT_PARAMETER 14
+#define TE_COMMAND_NOT_ALLOWED 15
+#define TE_NO_SERVICE_ID_AVAILABLE 16
+#define TE_INVALID_SERVICE_ID 17
+#define TE_TAR_NOT_DEFINED 18
 
 /* findTLV() */
 #define TLV_NOT_FOUND 0
@@ -739,6 +759,1128 @@ static int up_volatile(ARGS)
 }
 
 /* ------------------------------------------------------------------------
+ * The CAT Runtime Environment for applets (TS 102 241 6)
+ *
+ * The system handlers are JCRE temporary entry points with a transient
+ * buffer of their own (S_KEEP); H_BUF holds it while the handler is
+ * available, 0 otherwise. The registry entry of an applet is a permanent
+ * entry point holding the AID object of the applet.
+ * ---------------------------------------------------------------------- */
+
+enum { SH_PRO, SH_PRSP, SH_ENV, SH_ENVRSP, SH_COUNT };
+#define S_KEEP H_CELLS
+#define S_CELLS (H_CELLS + 1)
+
+/* the status word of a trigger that does not run the applet */
+#define TK_SW_OK 0x9000
+
+/* the cells of a registry entry */
+enum { R_AID, R_CELLS };
+
+static const char *const sh_class[SH_COUNT] = { "jcre/TkPro", "jcre/TkPRsp", "jcre/TkEnv", "jcre/TkEnvRsp" };
+/* a proactive command fits in '91xx' with its BER tag and length (255 - 3) */
+static const uint16_t sh_cap[SH_COUNT] = { 252, 255, 255, 255 };
+
+/* COMPREHENSION-TLV tags (TS 101 220 7.2), CR flag set */
+#define CT_CMD_DETAILS 0x81
+#define CT_DEV_ID 0x82
+#define CT_RESULT 0x03
+#define CT_TEXT 0x0D
+#define CT_ITEM_ID 0x10
+#define CT_RESPONSE_LEN 0x91
+#define CT_CHANNEL_DATA 0x36
+#define CT_CHANNEL_STATUS 0x38
+
+/* devices (TS 102 223 8.7) */
+#define DEV_DISPLAY 0x02
+#define DEV_UICC 0x81
+#define DEV_TERMINAL 0x82
+#define DEV_CHANNEL1 0x21
+
+/* types of command (TS 102 223 9.4) */
+#define TOC_MORE_TIME 0x02
+#define TOC_DISPLAY_TEXT 0x21
+#define TOC_GET_INKEY 0x22
+#define TOC_GET_INPUT 0x23
+#define TOC_CLOSE_CHANNEL 0x41
+
+/* ToolkitConstants */
+#define EV_MENU_SELECTION 7
+#define EV_MENU_SELECTION_HELP_REQUEST 8
+#define EV_TIMER_EXPIRATION 11
+#define EV_STATUS_COMMAND 19
+#define EV_LOCAL_CONNECTION 27
+#define EV_EXTERNAL_FILE_UPDATE 124
+#define EV_REMOTE_FILE_UPDATE 125
+
+/* the longest poll interval, in seconds (255 minutes) */
+#define POLL_MAX 15300
+
+static struct jc_obj *sh_obj(struct jc_vm *vm, int n)
+{
+	return jc_obj(vm, vm->tk_h[n]);
+}
+
+/* the system handler n, made when first needed */
+static bool sh_make(struct jc_vm *vm, int n)
+{
+	struct jc_class *c;
+	jc_ref h, b;
+	uint8_t *s;
+
+	if (sh_obj(vm, n))
+		return true;
+	c = rt_class(vm, sh_class[n]);
+	if (!c)
+		return false;
+	b = jc_new_array(vm, JC_T_BYTE, sh_cap[n], 0, JC_MEM_RESET, JC_CTX_JCRE);
+	if (!b)
+		return false;
+	h = jc_new_instance(vm, c, JC_CTX_JCRE);
+	if (!h)
+		return false;
+	vm->objs[h].flags |= JC_OF_TEMP_ENTRY;
+	s = vm->objs[h].data;
+	jc_put_short(s + 2 * H_CUR, -1);
+	jc_put_short(s + 2 * S_KEEP, (int16_t)b);
+	vm->tk_h[n] = h;
+	return true;
+}
+
+static bool sh_available(struct jc_vm *vm, int n)
+{
+	struct jc_obj *o = sh_obj(vm, n);
+
+	return o && jc_get_short(o->data + 2 * H_BUF) != 0;
+}
+
+static void sh_set_available(struct jc_vm *vm, int n, bool on)
+{
+	struct jc_obj *o = sh_obj(vm, n);
+
+	if (o)
+		jc_put_short(o->data + 2 * H_BUF, on ? jc_get_short(o->data + 2 * S_KEEP) : 0);
+}
+
+/* the list of handler n: empty, or a copy of len bytes */
+static void sh_fill(struct jc_vm *vm, int n, const uint8_t *d, size_t len, uint8_t tag)
+{
+	struct jc_obj *o = sh_obj(vm, n), *b;
+	uint8_t *buf;
+	uint16_t cap;
+
+	if (!o)
+		return;
+	b = jc_obj(vm, (jc_ref)jc_get_short(o->data + 2 * S_KEEP));
+	buf = b ? jc_array_data(vm, b, &cap) : NULL;
+	if (!buf || len > cap)
+		len = 0;
+	if (len)
+		memcpy(buf, d, len);
+	jc_put_short(o->data + 2 * H_LEN, (int16_t)len);
+	jc_put_short(o->data + 2 * H_CUR, -1);
+	jc_put_short(o->data + 2 * H_TAG, tag);
+}
+
+static void sh_none(struct jc_vm *vm)
+{
+	int n;
+
+	for (n = 0; n < SH_COUNT; n++)
+		sh_set_available(vm, n, false);
+}
+
+void jc_tk_done(struct jc_vm *vm)
+{
+	sh_none(vm);
+	vm->tk = NULL;
+	vm->tk_applet = -1;
+}
+
+void jc_tk_forget(struct jc_vm *vm, int applet)
+{
+	int i;
+
+	if (applet < 0 || vm->tk_wait == applet) {
+		jc_drop_suspended(vm);
+		vm->tk_wait = -1;
+		vm->tk_avail = 0;
+	}
+	for (i = 0; i < JC_MAX_APPLETS; i++)
+		if (applet < 0 || i == applet)
+			vm->tk_sio[i] = 0;
+	if (applet < 0)
+		jc_tk_done(vm);
+}
+
+void jc_tk_roots(struct jc_vm *vm, void (*cb)(void *arg, jc_ref r), void *arg)
+{
+	int i;
+
+	for (i = 0; i < SH_COUNT; i++)
+		if (sh_obj(vm, i))
+			cb(arg, vm->tk_h[i]);
+	for (i = 0; i < JC_MAX_APPLETS; i++)
+		if (jc_obj(vm, vm->tk_sio[i]))
+			cb(arg, vm->tk_sio[i]);
+}
+
+/* after the call of processToolkit() or its resumption */
+static int tk_after(struct jc_vm *vm, int rc)
+{
+	int n;
+
+	if (rc != JC_SUSPEND)
+		return rc;
+	/* the applet waits: its handlers are not available to others */
+	vm->tk_avail = 0;
+	for (n = 0; n < SH_COUNT; n++)
+		if (sh_available(vm, n))
+			vm->tk_avail |= (uint8_t)(1u << n);
+	vm->tk_wait = vm->tk_applet;
+	jc_tk_done(vm);
+	return JC_SUSPEND;
+}
+
+/* the ToolkitInterface object of applet (TS 102 241 6.7.0: asked for with
+ * no AID and parameter 1 before the first trigger) and processToolkit() */
+static jc_ref tk_sio(struct jc_vm *vm, int applet, struct jc_target *t, uint8_t *ctx)
+{
+	struct jc_class *ti = jc_api_class(vm, TK "ToolkitInterface"), *c;
+	jc_ref sio = vm->tk_sio[applet];
+	struct jc_obj *o = jc_obj(vm, sio);
+	jc_word r[2] = { 0, 0 };
+
+	if (!o) {
+		vm->ctx = JC_CTX_JCRE;
+		if (jc_applet_shareable(vm, vm->applets[applet].aid_obj, 1, r) < 0) {
+			vm->thrown = 0;
+			return 0;
+		}
+		sio = (jc_ref)r[0];
+		o = jc_obj(vm, sio);
+		if (!o)
+			return 0;
+		vm->tk_sio[applet] = sio;
+	}
+	c = jc_obj_class(vm, o);
+	if (!c || !ti || !jc_class_implements(c, ti) || jc_resolve_interface(vm, c, ti, 0, t) < 0)
+		return 0;
+	*ctx = o->ctx;
+	return sio;
+}
+
+int jc_tk_trigger(struct jc_vm *vm, int applet, struct ss_toolkit *tk)
+{
+	struct jc_target t;
+	const uint8_t *d;
+	size_t len;
+	jc_word a[2];
+	uint8_t ctx = 0;
+	jc_ref sio;
+	int event = ss_tk_event(tk), n, rc;
+	bool pro;
+
+	/* the registration of an applet is made by its install() */
+	if (event == 0)
+		return TK_SW_OK;
+	/* an applet waiting in ProactiveHandler.send() cannot run again */
+	if (vm->tk_wait == applet)
+		return SS_TK_REPLY_BUSY;
+	if (vm->tk || vm->native_depth) {
+		SS_LOGP(SJCVM, LERROR, "toolkit event %d while the runtime is busy\n", event);
+		return TK_SW_OK;
+	}
+	for (n = 0; n < SH_COUNT; n++) {
+		if (!sh_make(vm, n)) {
+			vm->thrown = 0;
+			return TK_SW_OK;
+		}
+	}
+	sio = tk_sio(vm, applet, &t, &ctx);
+	if (!sio)
+		return TK_SW_OK;
+	for (n = 0; n < SH_COUNT; n++)
+		sh_fill(vm, n, NULL, 0, 0);
+	sh_none(vm);
+	if (ss_tk_envelope(tk, &d, &len) == 0) {
+		sh_fill(vm, SH_ENV, d, len, ss_tk_envelope_tag(tk));
+		sh_set_available(vm, SH_ENV, true);
+	}
+	sh_set_available(vm, SH_ENVRSP, ss_tk_post_available(tk));
+	pro = ss_tk_proactive_available(tk);
+	sh_set_available(vm, SH_PRO, pro);
+	sh_set_available(vm, SH_PRSP, pro);
+
+	vm->tk = tk;
+	vm->tk_applet = (int8_t)applet;
+	vm->current_applet = (int8_t)applet;
+	vm->suspendable = vm->n_frames == 0;
+	a[0] = (jc_word)sio;
+	a[1] = (jc_word)event;
+	vm->ctx = JC_CTX_JCRE;
+	rc = jc_invoke(vm, &t, a, 2, NULL, ctx);
+	vm->suspendable = false;
+	return tk_after(vm, rc);
+}
+
+int jc_tk_resume(struct jc_vm *vm, struct ss_toolkit *tk)
+{
+	const uint8_t *d, *v;
+	size_t len, l;
+	jc_word res = 0;
+	enum jc_exc exc = JC_EXC_NONE;
+	int16_t reason = 0;
+	int applet = vm->tk_wait, n, rc;
+
+	if (applet < 0 || !vm->susp.on || vm->tk || vm->native_depth)
+		return TK_SW_OK;
+	for (n = 0; n < SH_COUNT; n++)
+		sh_set_available(vm, n, (vm->tk_avail >> n) & 1);
+	/* the ProactiveResponseHandler: the TERMINAL RESPONSE; send()
+	 * returns the general result (TS 102 241 6.6) */
+	if (ss_tk_response(tk, &d, &len) == 0) {
+		sh_fill(vm, SH_PRSP, d, len, 0);
+		if (!ss_tk_find_tlv(d, len, CT_RESULT, &v, &l)) {
+			exc = JC_EXC_TOOLKIT;
+			reason = TE_UNAVAILABLE_ELEMENT;
+		} else if (l < 1) {
+			exc = JC_EXC_TOOLKIT;
+			reason = TE_OUT_OF_TLV_BOUNDARIES;
+		} else {
+			res = (int8_t)v[0];
+		}
+	} else {
+		/* the command was given up: no TERMINAL RESPONSE */
+		sh_fill(vm, SH_PRSP, NULL, 0, 0);
+		exc = JC_EXC_TOOLKIT;
+		reason = TE_UNAVAILABLE_ELEMENT;
+	}
+	vm->tk_wait = -1;
+	vm->tk_avail = 0;
+	vm->tk = tk;
+	vm->tk_applet = (int8_t)applet;
+	vm->current_applet = (int8_t)applet;
+	vm->suspendable = true;
+	rc = jc_resume(vm, &res, exc, reason);
+	vm->suspendable = false;
+	return tk_after(vm, rc);
+}
+
+/* -------- system handlers */
+
+static int sys_handler(struct jc_vm *vm, int n, jc_word *r)
+{
+	if (!vm->tk || !sh_available(vm, n))
+		return tk_throw(vm, TE_HANDLER_NOT_AVAILABLE);
+	r[0] = (jc_word)vm->tk_h[n];
+	return 0;
+}
+
+static int ph_get(ARGS)
+{
+	(void)a;
+	return sys_handler(vm, SH_PRO, r);
+}
+
+static int prh_get(ARGS)
+{
+	(void)a;
+	return sys_handler(vm, SH_PRSP, r);
+}
+
+static int eh_get(ARGS)
+{
+	(void)a;
+	return sys_handler(vm, SH_ENV, r);
+}
+
+static int erh_get(ARGS)
+{
+	(void)a;
+	return sys_handler(vm, SH_ENVRSP, r);
+}
+
+/* -------- ProactiveHandler */
+
+/* the command details and device identities of a new command */
+static int pro_init(struct jc_vm *vm, jc_ref h, uint8_t type, uint8_t qualifier, uint8_t dst)
+{
+	struct tlv t;
+	uint8_t det[3], dev[2] = { DEV_UICC, dst };
+
+	if (tlv_get(vm, h, &t) < 0)
+		return -1;
+	t.len = 0;
+	t.cur = -1;
+	tlv_put(vm, &t);
+	/* the command number: '01' to 'FE' (TS 102 223 8.6) */
+	if (++vm->tk_cmd_num == 0xFF || vm->tk_cmd_num == 0)
+		vm->tk_cmd_num = 1;
+	det[0] = vm->tk_cmd_num;
+	det[1] = type;
+	det[2] = qualifier;
+	if (put_tlv(vm, h, CT_CMD_DETAILS, det, 3, NULL, 0) < 0 || put_tlv(vm, h, CT_DEV_ID, dev, 2, NULL, 0) < 0)
+		return -1;
+	return 0;
+}
+
+/* init(byte type, byte qualifier, byte dstDevice) */
+static int ph_init(ARGS)
+{
+	(void)r;
+	return pro_init(vm, jc_arg_ref(a, 0), (uint8_t)a[1], (uint8_t)a[2], (uint8_t)a[3]);
+}
+
+/* a command with a text string: DCS and text from the caller's array */
+static int pro_text(struct jc_vm *vm, jc_word *a, uint8_t type, uint8_t dst)
+{
+	const uint8_t *d;
+	uint8_t dcs = (uint8_t)a[2];
+
+	if (in_bytes(vm, jc_arg_ref(a, 3), a[4], a[5], &d) < 0 ||
+	    pro_init(vm, jc_arg_ref(a, 0), type, (uint8_t)a[1], dst) < 0)
+		return -1;
+	return put_tlv(vm, jc_arg_ref(a, 0), 0x80 | CT_TEXT, &dcs, 1, d, (size_t)a[5]);
+}
+
+/* initDisplayText(byte qualifier, byte dcs, byte[] buf, short off, short len) */
+static int ph_display_text(ARGS)
+{
+	(void)r;
+	return pro_text(vm, a, TOC_DISPLAY_TEXT, DEV_DISPLAY);
+}
+
+static int ph_get_inkey(ARGS)
+{
+	(void)r;
+	return pro_text(vm, a, TOC_GET_INKEY, DEV_TERMINAL);
+}
+
+/* initGetInput(..., short minRespLength, short maxRespLength) */
+static int ph_get_input(ARGS)
+{
+	uint8_t len[2] = { (uint8_t)a[6], (uint8_t)a[7] };
+
+	(void)r;
+	if (pro_text(vm, a, TOC_GET_INPUT, DEV_TERMINAL) < 0)
+		return -1;
+	return put_tlv(vm, jc_arg_ref(a, 0), CT_RESPONSE_LEN, len, 2, NULL, 0);
+}
+
+static int ph_close_channel(ARGS)
+{
+	(void)r;
+	return pro_init(vm, jc_arg_ref(a, 0), TOC_CLOSE_CHANNEL, 0, (uint8_t)(0x20 + (uint8_t)a[1]));
+}
+
+static int ph_more_time(ARGS)
+{
+	(void)r;
+	return pro_init(vm, jc_arg_ref(a, 0), TOC_MORE_TIME, 0, DEV_TERMINAL);
+}
+
+/* send(): the applet waits for the TERMINAL RESPONSE (jc_tk_resume()) */
+static int ph_send(ARGS)
+{
+	struct tlv t;
+	int rc;
+
+	(void)r;
+	if (tlv_get(vm, jc_arg_ref(a, 0), &t) < 0)
+		return -1;
+	if (!vm->tk || !jc_can_suspend(vm))
+		return tk_throw(vm, TE_HANDLER_NOT_AVAILABLE);
+	rc = ss_tk_send(vm->tk, t.d, t.len, jc_tk_response);
+	if (rc == -EBUSY)
+		return tk_throw(vm, TE_HANDLER_NOT_AVAILABLE);
+	if (rc < 0)
+		return tk_throw(vm, TE_COMMAND_NOT_ALLOWED);
+	/* a transaction of the applet is aborted (TS 102 241 6.7.0) */
+	if (vm->tx_depth)
+		jc_tx_abort(vm);
+	/* no envelope response after the first command */
+	sh_set_available(vm, SH_ENVRSP, false);
+	return JC_SUSPEND;
+}
+
+/* -------- ProactiveResponseHandler and EnvelopeHandler */
+
+/* the first TLV of tag becomes the current one; UNAVAILABLE_ELEMENT if
+ * there is none */
+static int first_tlv(struct jc_vm *vm, jc_ref h, struct tlv *t, uint8_t tag, uint16_t *voff, uint16_t *vlen)
+{
+	uint8_t found;
+	int off;
+
+	if (tlv_get(vm, h, t) < 0)
+		return -1;
+	off = tlv_find(t, tag, 1, &found);
+	t->cur = (int16_t)off;
+	tlv_put(vm, t);
+	if (off < 0 || !tlv_at(t, (uint16_t)off, &found, vlen, voff))
+		return tk_throw(vm, TE_UNAVAILABLE_ELEMENT);
+	return 0;
+}
+
+/* the first byte of the first TLV of tag */
+static int first_byte(struct jc_vm *vm, jc_word *a, jc_word *r, uint8_t tag, uint8_t mask)
+{
+	struct tlv t;
+	uint16_t voff = 0, vlen = 0;
+
+	if (first_tlv(vm, jc_arg_ref(a, 0), &t, tag, &voff, &vlen) < 0)
+		return -1;
+	if (!vlen)
+		return tk_throw(vm, TE_OUT_OF_TLV_BOUNDARIES);
+	r[0] = (int8_t)(t.d[voff] & mask);
+	return 0;
+}
+
+static int rh_general_result(ARGS)
+{
+	return first_byte(vm, a, r, CT_RESULT, 0xFF);
+}
+
+static int xh_item_id(ARGS)
+{
+	return first_byte(vm, a, r, CT_ITEM_ID, 0xFF);
+}
+
+/* the channel identifier: bits 1 to 3 of the channel status */
+static int xh_channel_id(ARGS)
+{
+	return first_byte(vm, a, r, CT_CHANNEL_STATUS, 0x07);
+}
+
+/* getChannelStatus(byte channelIdentifier) */
+static int xh_channel_status(ARGS)
+{
+	struct tlv t;
+	uint16_t voff, vlen;
+	uint8_t found;
+	int off, occ;
+
+	if (tlv_get(vm, jc_arg_ref(a, 0), &t) < 0)
+		return -1;
+	for (occ = 1;; occ++) {
+		off = tlv_find(&t, CT_CHANNEL_STATUS, occ, &found);
+		if (off < 0 || !tlv_at(&t, (uint16_t)off, &found, &vlen, &voff)) {
+			t.cur = -1;
+			tlv_put(vm, &t);
+			return tk_throw(vm, TE_UNAVAILABLE_ELEMENT);
+		}
+		if (vlen && (t.d[voff] & 0x07) == (uint8_t)a[1])
+			break;
+	}
+	t.cur = (int16_t)off;
+	tlv_put(vm, &t);
+	if (vlen < 2)
+		return tk_throw(vm, TE_OUT_OF_TLV_BOUNDARIES);
+	r[0] = (int16_t)(t.d[voff] << 8 | t.d[voff + 1]);
+	return 0;
+}
+
+static int rh_add_info_length(ARGS)
+{
+	struct tlv t;
+	uint16_t voff = 0, vlen = 0;
+
+	if (first_tlv(vm, jc_arg_ref(a, 0), &t, CT_RESULT, &voff, &vlen) < 0)
+		return -1;
+	r[0] = vlen ? vlen - 1 : 0;
+	return 0;
+}
+
+/* the value of the first TLV of tag from skip, n bytes to the caller */
+static int first_copy(struct jc_vm *vm, jc_word *a, jc_word *r, uint8_t tag, uint16_t skip)
+{
+	struct tlv t;
+	uint16_t voff = 0, vlen = 0;
+	uint8_t *d;
+	uint16_t l;
+
+	if (jc_byte_array(vm, jc_arg_ref(a, 1), JC_ACC_WRITE, &d, &l, NULL) < 0 ||
+	    jc_check_range(vm, a[2], a[3], l) < 0)
+		return -1;
+	if (first_tlv(vm, jc_arg_ref(a, 0), &t, tag, &voff, &vlen) < 0)
+		return -1;
+	if (vlen < skip || a[3] > vlen - skip)
+		return tk_throw(vm, TE_OUT_OF_TLV_BOUNDARIES);
+	if (out_bytes(vm, jc_arg_ref(a, 1), a[2], a[3], t.d + voff + skip) < 0)
+		return -1;
+	r[0] = (jc_word)(a[2] + a[3]);
+	return 0;
+}
+
+static int rh_copy_add_info(ARGS)
+{
+	return first_copy(vm, a, r, CT_RESULT, 1);
+}
+
+static int rh_copy_channel_data(ARGS)
+{
+	return first_copy(vm, a, r, CT_CHANNEL_DATA, 0);
+}
+
+static int rh_text_length(ARGS)
+{
+	struct tlv t;
+	uint16_t voff = 0, vlen = 0;
+
+	if (first_tlv(vm, jc_arg_ref(a, 0), &t, CT_TEXT, &voff, &vlen) < 0)
+		return -1;
+	r[0] = vlen ? vlen - 1 : 0;
+	return 0;
+}
+
+static int rh_text_dcs(ARGS)
+{
+	return first_byte(vm, a, r, CT_TEXT, 0xFF);
+}
+
+/* copyTextString(byte[] dst, short off): the text without the DCS */
+static int rh_copy_text(ARGS)
+{
+	struct tlv t;
+	uint16_t voff = 0, vlen = 0, n;
+
+	if (first_tlv(vm, jc_arg_ref(a, 0), &t, CT_TEXT, &voff, &vlen) < 0)
+		return -1;
+	n = vlen ? vlen - 1 : 0;
+	if (out_bytes(vm, jc_arg_ref(a, 1), a[2], (int16_t)n, t.d + voff + 1) < 0)
+		return -1;
+	r[0] = (jc_word)(a[2] + n);
+	return 0;
+}
+
+/* -------- EnvelopeResponseHandler */
+
+static int erh_post(struct jc_vm *vm, jc_ref h, bool ok, int tag)
+{
+	struct tlv t;
+	uint8_t buf[260];
+	size_t n = 0;
+
+	if (tlv_get(vm, h, &t) < 0)
+		return -1;
+	if (!vm->tk)
+		return tk_throw(vm, TE_HANDLER_NOT_AVAILABLE);
+	if (tag >= 0) {
+		buf[n++] = (uint8_t)tag;
+		if (t.len > 127)
+			buf[n++] = 0x81;
+		buf[n++] = (uint8_t)t.len;
+	}
+	/* no more than 256 bytes that GET RESPONSE would have to give */
+	if (n + t.len > 256)
+		return jc_throw(vm, JC_EXC_APDU, JC_AE_BAD_LENGTH);
+	memcpy(buf + n, t.d, t.len);
+	n += t.len;
+	if (ss_tk_post(vm->tk, buf, n, ok) < 0)
+		return tk_throw(vm, TE_HANDLER_NOT_AVAILABLE);
+	sh_set_available(vm, SH_ENVRSP, false);
+	return 0;
+}
+
+static int erh_post_n(ARGS)
+{
+	(void)r;
+	return erh_post(vm, jc_arg_ref(a, 0), a[1] != 0, -1);
+}
+
+static int erh_post_ber(ARGS)
+{
+	(void)r;
+	return erh_post(vm, jc_arg_ref(a, 0), a[1] != 0, (uint8_t)a[2]);
+}
+
+/* -------- ToolkitRegistry */
+
+static struct jc_class *reg_class(struct jc_vm *vm)
+{
+	return rt_class(vm, "jcre/TkReg");
+}
+
+/* the applet that calls: the one installing itself once registered */
+static int caller_applet(struct jc_vm *vm)
+{
+	if (vm->install_aid && vm->installing_slot >= 0 && vm->caller_ctx == vm->pkgs[vm->installing_slot].ctx)
+		return vm->installed ? jc_applet_find(vm, vm->install_aid, vm->install_aid_len) : -1;
+	return jc_ctx_applet(vm, vm->caller_ctx);
+}
+
+/* ToolkitRegistrySystem.getEntry(): null before Applet.register() and for
+ * an applet that is not a toolkit applet */
+static int reg_entry(ARGS)
+{
+	struct jc_class *c = reg_class(vm);
+	struct ss_toolkit *tk;
+	jc_ref aid, h;
+	unsigned int i;
+	int k = caller_applet(vm);
+
+	(void)a;
+	r[0] = 0;
+	if (k < 0)
+		return 0;
+	if (!c)
+		return tk_throw(vm, TE_REGISTRY_ERROR);
+	tk = ss_tk_open(vm->applets[k].aid, vm->applets[k].aid_len);
+	if (!tk)
+		return 0;
+	ss_tk_close(tk);
+	aid = vm->applets[k].aid_obj;
+	for (i = 1; i < JC_MAX_OBJECTS; i++) {
+		struct jc_obj *o = &vm->objs[i];
+
+		if (o->type == JC_T_INSTANCE && !(o->flags & JC_OF_DEAD) && jc_obj_class(vm, o) == c &&
+		    (jc_ref)jc_get_short(o->data + 2 * R_AID) == aid) {
+			r[0] = (jc_word)i;
+			return 0;
+		}
+	}
+	h = jc_new_instance(vm, c, JC_CTX_JCRE);
+	if (!h)
+		return -1;
+	vm->objs[h].flags |= JC_OF_PERM_ENTRY;
+	jc_put_short(vm->objs[h].data + 2 * R_AID, (int16_t)aid);
+	jc_heap_dirty(vm);
+	r[0] = (jc_word)h;
+	return 0;
+}
+
+/* the handle on the registry of the applet of entry h: the one of its
+ * trigger, or one of its own (*opened, to be closed) */
+static struct ss_toolkit *reg_tk(struct jc_vm *vm, jc_ref h, bool *opened)
+{
+	struct jc_obj *o = jc_obj(vm, h);
+	struct ss_toolkit *tk;
+	jc_ref aid;
+	int k;
+
+	*opened = false;
+	if (!o) {
+		jc_throw(vm, JC_EXC_NULL, 0);
+		return NULL;
+	}
+	aid = (jc_ref)jc_get_short(o->data + 2 * R_AID);
+	for (k = 0; k < JC_MAX_APPLETS; k++)
+		if (vm->applets[k].used && vm->applets[k].aid_obj == aid)
+			break;
+	if (k == JC_MAX_APPLETS) {
+		tk_throw(vm, TE_REGISTRY_ERROR);
+		return NULL;
+	}
+	if (vm->tk && vm->tk_applet == k)
+		return vm->tk;
+	tk = ss_tk_open(vm->applets[k].aid, vm->applets[k].aid_len);
+	if (!tk) {
+		tk_throw(vm, TE_REGISTRY_ERROR);
+		return NULL;
+	}
+	*opened = true;
+	return tk;
+}
+
+static int reg_done(struct ss_toolkit *tk, bool opened, int rc)
+{
+	if (opened)
+		ss_tk_close(tk);
+	return rc;
+}
+
+#define REG_TK(tk, opened)                                             \
+	bool opened;                                                   \
+	struct ss_toolkit *tk = reg_tk(vm, jc_arg_ref(a, 0), &opened); \
+	if (!tk)                                                       \
+	return -1
+
+/* setEvent(): the events set only by the other methods are refused */
+static int ev_set(struct jc_vm *vm, struct ss_toolkit *tk, int16_t ev)
+{
+	int rc;
+
+	if (ev == EV_STATUS_COMMAND)
+		return tk_throw(vm, TE_EVENT_NOT_ALLOWED);
+	rc = ss_tk_set_event(tk, ev);
+	if (rc == 0)
+		return 0;
+	if (rc == -EPERM)
+		return tk_throw(vm, TE_EVENT_NOT_ALLOWED);
+	if (rc == -EBUSY)
+		return tk_throw(vm, TE_EVENT_ALREADY_REGISTERED);
+	if (rc == -ENOENT)
+		return tk_throw(vm, TE_TAR_NOT_DEFINED);
+	return tk_throw(vm, TE_EVENT_NOT_SUPPORTED);
+}
+
+static int reg_set_event(ARGS)
+{
+	REG_TK(tk, opened);
+
+	(void)r;
+	return reg_done(tk, opened, ev_set(vm, tk, a[1]));
+}
+
+/* setEventList(short[] list, short off, short len): all or none */
+static int reg_set_event_list(ARGS)
+{
+	struct jc_obj *o = jc_obj(vm, jc_arg_ref(a, 1));
+	uint8_t *d;
+	uint16_t l;
+	bool before[64];
+	int16_t i, n = a[3];
+	int rc = 0;
+
+	(void)r;
+	if (!o)
+		return jc_throw(vm, JC_EXC_NULL, 0);
+	if (o->type != JC_T_SHORT)
+		return jc_throw(vm, JC_EXC_SECURITY, 0);
+	if (jc_any_array(vm, jc_arg_ref(a, 1), JC_ACC_READ, &d, &l, NULL) < 0 || jc_check_range(vm, a[2], n, l) < 0)
+		return -1;
+	{
+		REG_TK(tk, opened);
+
+		for (i = 0; i < n && rc == 0; i++) {
+			int16_t ev = jc_get_short(d + 2 * (a[2] + i));
+
+			if (i < (int16_t)sizeof(before))
+				before[i] = ss_tk_is_event_set(tk, ev);
+			rc = ev_set(vm, tk, ev);
+		}
+		/* the events set before the one refused are cleared again */
+		if (rc < 0) {
+			int16_t k;
+
+			for (k = 0; k < i - 1 && k < (int16_t)sizeof(before); k++)
+				if (!before[k])
+					ss_tk_clear_event(tk, jc_get_short(d + 2 * (a[2] + k)));
+		}
+		return reg_done(tk, opened, rc);
+	}
+}
+
+static int reg_clear_event(ARGS)
+{
+	int16_t ev = a[1];
+	REG_TK(tk, opened);
+
+	(void)r;
+	if (ev == EV_MENU_SELECTION || ev == EV_MENU_SELECTION_HELP_REQUEST || ev == EV_TIMER_EXPIRATION ||
+	    ev == EV_STATUS_COMMAND || ev == EV_LOCAL_CONNECTION)
+		return reg_done(tk, opened, tk_throw(vm, TE_EVENT_NOT_ALLOWED));
+	ss_tk_clear_event(tk, ev);
+	return reg_done(tk, opened, 0);
+}
+
+static int reg_is_event_set(ARGS)
+{
+	REG_TK(tk, opened);
+
+	r[0] = ss_tk_is_event_set(tk, a[1]);
+	return reg_done(tk, opened, 0);
+}
+
+static int menu_err(struct jc_vm *vm, int rc)
+{
+	if (rc >= 0)
+		return 0;
+	if (rc == -ENOENT)
+		return tk_throw(vm, TE_MENU_ENTRY_NOT_FOUND);
+	if (rc == -EINVAL)
+		return tk_throw(vm, TE_ALLOWED_LENGTH_EXCEEDED);
+	return tk_throw(vm, TE_REGISTRY_ERROR);
+}
+
+static int reg_disable_menu(ARGS)
+{
+	REG_TK(tk, opened);
+
+	(void)r;
+	return reg_done(tk, opened, menu_err(vm, ss_tk_disable_menu_entry(tk, (uint8_t)a[1])));
+}
+
+static int reg_enable_menu(ARGS)
+{
+	REG_TK(tk, opened);
+
+	(void)r;
+	return reg_done(tk, opened, menu_err(vm, ss_tk_enable_menu_entry(tk, (uint8_t)a[1])));
+}
+
+/* initMenuEntry(byte[] text, short off, short len, byte nextAction,
+ * boolean help, byte iconQualifier, short iconIdentifier) */
+static int reg_init_menu(ARGS)
+{
+	const uint8_t *d;
+	int rc;
+
+	if (in_bytes(vm, jc_arg_ref(a, 1), a[2], a[3], &d) < 0)
+		return -1;
+	{
+		REG_TK(tk, opened);
+
+		rc = ss_tk_init_menu_entry(tk, d, (size_t)a[3], (uint8_t)a[4], a[5] != 0);
+		if (rc > 0)
+			r[0] = (int8_t)rc;
+		return reg_done(tk, opened, menu_err(vm, rc));
+	}
+}
+
+/* changeMenuEntry(byte id, byte[] text, short off, short len, ...) */
+static int reg_change_menu(ARGS)
+{
+	const uint8_t *d;
+
+	(void)r;
+	if (in_bytes(vm, jc_arg_ref(a, 2), a[3], a[4], &d) < 0)
+		return -1;
+	{
+		REG_TK(tk, opened);
+
+		return reg_done(tk, opened,
+				menu_err(vm, ss_tk_change_menu_entry(tk, (uint8_t)a[1], d, (size_t)a[4], (uint8_t)a[5],
+								     a[6] != 0)));
+	}
+}
+
+/* setMenuEntryTextAttribute(byte id, byte[] attr, short off, short len) */
+static int reg_menu_attribute(ARGS)
+{
+	const uint8_t *d;
+
+	(void)r;
+	if (in_bytes(vm, jc_arg_ref(a, 2), a[3], a[4], &d) < 0)
+		return -1;
+	{
+		REG_TK(tk, opened);
+
+		(void)d;
+		if (!ss_tk_has_menu_entry(tk, (uint8_t)a[1]))
+			return reg_done(tk, opened, tk_throw(vm, TE_MENU_ENTRY_NOT_FOUND));
+		if (a[4] != 4)
+			return reg_done(tk, opened, tk_throw(vm, TE_BAD_INPUT_PARAMETER));
+		return reg_done(tk, opened, 0);
+	}
+}
+
+static int reg_allocate_timer(ARGS)
+{
+	int rc;
+	REG_TK(tk, opened);
+
+	rc = ss_tk_allocate_timer(tk);
+	if (rc < 0)
+		return reg_done(tk, opened, tk_throw(vm, TE_NO_TIMER_AVAILABLE));
+	r[0] = (jc_word)rc;
+	return reg_done(tk, opened, 0);
+}
+
+static int reg_release_timer(ARGS)
+{
+	REG_TK(tk, opened);
+
+	(void)r;
+	if (ss_tk_release_timer(tk, (uint8_t)a[1]) < 0)
+		return reg_done(tk, opened, tk_throw(vm, TE_INVALID_TIMER_ID));
+	return reg_done(tk, opened, 0);
+}
+
+/* requestPollInterval(short duration): seconds; POLL_NO_DURATION (0)
+ * deregisters from EVENT_STATUS_COMMAND, POLL_SYSTEM_DURATION (-1)
+ * registers and lets the runtime choose */
+static int reg_request_poll(ARGS)
+{
+	int16_t d = a[1];
+	uint8_t unit = 1, interval = 0;
+	REG_TK(tk, opened);
+
+	(void)r;
+	if (d < -1 || d > POLL_MAX)
+		return reg_done(tk, opened, tk_throw(vm, TE_REGISTRY_ERROR));
+	if (d > 255) {
+		/* in minutes (TS 102 223 8.8), the nearest */
+		unit = 0;
+		interval = (uint8_t)((d + 30) / 60);
+	} else if (d > 0) {
+		interval = (uint8_t)d;
+	}
+	ss_tk_request_poll_interval(tk, unit, interval);
+	if (d == 0)
+		ss_tk_clear_event(tk, EV_STATUS_COMMAND);
+	else
+		ss_tk_set_event(tk, EV_STATUS_COMMAND);
+	return reg_done(tk, opened, 0);
+}
+
+/* getPollInterval(): the seconds of the system poll interval */
+static int reg_get_poll(ARGS)
+{
+	uint8_t unit, interval;
+	REG_TK(tk, opened);
+
+	r[0] = 0;
+	if (ss_tk_is_event_set(tk, EV_STATUS_COMMAND) && ss_tk_get_poll_interval(tk, &unit, &interval) == 0)
+		r[0] = (jc_word)(unit == 0 ? interval * 60 : unit == 1 ? interval : (interval + 9) / 10);
+	return reg_done(tk, opened, 0);
+}
+
+static int reg_allocate_service(ARGS)
+{
+	int rc;
+	REG_TK(tk, opened);
+
+	rc = ss_tk_allocate_service_identifier(tk);
+	if (rc < 0)
+		return reg_done(tk, opened, tk_throw(vm, TE_NO_SERVICE_ID_AVAILABLE));
+	r[0] = (jc_word)rc;
+	return reg_done(tk, opened, 0);
+}
+
+static int reg_release_service(ARGS)
+{
+	REG_TK(tk, opened);
+
+	(void)r;
+	if (ss_tk_release_service_identifier(tk, (uint8_t)a[1]) < 0)
+		return reg_done(tk, opened, tk_throw(vm, TE_INVALID_SERVICE_ID));
+	return reg_done(tk, opened, 0);
+}
+
+static int file_event_check(struct jc_vm *vm, int16_t ev)
+{
+	if (ev == EV_MENU_SELECTION || ev == EV_MENU_SELECTION_HELP_REQUEST || ev == EV_TIMER_EXPIRATION ||
+	    ev == EV_STATUS_COMMAND)
+		return tk_throw(vm, TE_EVENT_NOT_ALLOWED);
+	if (ev != EV_EXTERNAL_FILE_UPDATE && ev != EV_REMOTE_FILE_UPDATE)
+		return tk_throw(vm, TE_EVENT_NOT_SUPPORTED);
+	return 0;
+}
+
+/* (de)registerFileEvent(short event, byte[] fileList, short off, short len,
+ * byte[] aid, short aidOff, byte aidLen): the value of a File List
+ * (TS 102 223 8.18), the number of files and their paths, each from the
+ * MF ('3F00') or from the ADF ('7FFF') */
+static int reg_file_list(struct jc_vm *vm, jc_word *a, bool reg)
+{
+	const uint8_t *list, *aid = NULL;
+	size_t aid_len = 0;
+	uint16_t p, start, files = 0;
+	int rc = 0;
+
+	if (file_event_check(vm, a[1]) < 0 || in_bytes(vm, jc_arg_ref(a, 2), a[3], a[4], &list) < 0)
+		return -1;
+	if (jc_obj(vm, jc_arg_ref(a, 5))) {
+		if ((int8_t)a[7] < 5 || (int8_t)a[7] > 16)
+			return jc_throw(vm, JC_EXC_SYSTEM, JC_SE_ILLEGAL_VALUE);
+		if (in_bytes(vm, jc_arg_ref(a, 5), a[6], (int8_t)a[7], &aid) < 0)
+			return -1;
+		aid_len = (size_t)(int8_t)a[7];
+	}
+	if (a[4] < 3 || (a[4] - 1) % 2)
+		return tk_throw(vm, TE_BAD_INPUT_PARAMETER);
+	{
+		REG_TK(tk, opened);
+
+		/* each path ends where the next one starts */
+		for (start = p = 1; p <= a[4] && rc == 0; p += 2) {
+			bool root = p + 1 < a[4] && ((list[p] == 0x3F && list[p + 1] == 0x00) ||
+						     (list[p] == 0x7F && list[p + 1] == 0xFF));
+
+			if (p == a[4] || (root && p > start)) {
+				rc = reg ? ss_tk_register_file_event(tk, a[1], aid, aid_len, list + start,
+								     (size_t)(p - start)) :
+					   ss_tk_deregister_file_event(tk, a[1], aid, aid_len, list + start,
+								       (size_t)(p - start));
+				files++;
+				start = p;
+			}
+		}
+		if (rc == -ENOSPC)
+			rc = tk_throw(vm, TE_REGISTRY_ERROR);
+		else if (rc < 0 || files != list[0])
+			rc = tk_throw(vm, TE_BAD_INPUT_PARAMETER);
+		return reg_done(tk, opened, rc);
+	}
+}
+
+static int reg_register_files(ARGS)
+{
+	(void)r;
+	return reg_file_list(vm, a, true);
+}
+
+static int reg_deregister_files(ARGS)
+{
+	(void)r;
+	return reg_file_list(vm, a, false);
+}
+
+/* (de)registerFileEvent(short event, FileView view): its current file */
+static int reg_file_view(struct jc_vm *vm, jc_word *a, bool reg)
+{
+	struct ss_fileview *fv;
+	uint8_t path[8], aid[16];
+	size_t path_len, aid_len;
+	int rc;
+
+	if (file_event_check(vm, a[1]) < 0)
+		return -1;
+	fv = jc_uicc_view(vm, jc_arg_ref(a, 2));
+	if (!fv)
+		return -1;
+	if (!ss_fv_path(fv, path, &path_len, aid, &aid_len))
+		return tk_throw(vm, TE_BAD_INPUT_PARAMETER);
+	{
+		REG_TK(tk, opened);
+
+		rc = reg ? ss_tk_register_file_event(tk, a[1], aid, aid_len, path, path_len) :
+			   ss_tk_deregister_file_event(tk, a[1], aid, aid_len, path, path_len);
+		if (rc == -ENOSPC)
+			rc = tk_throw(vm, TE_REGISTRY_ERROR);
+		else if (rc < 0)
+			rc = tk_throw(vm, TE_BAD_INPUT_PARAMETER);
+		return reg_done(tk, opened, rc);
+	}
+}
+
+static int reg_register_view(ARGS)
+{
+	(void)r;
+	return reg_file_view(vm, a, true);
+}
+
+static int reg_deregister_view(ARGS)
+{
+	(void)r;
+	return reg_file_view(vm, a, false);
+}
+
+/* ToolkitRegistrySystem.isPrioritizedProactiveHandlerAvailableEventSet() */
+static int reg_pha_prioritized(ARGS)
+{
+	struct ss_toolkit *tk;
+	int k = caller_applet(vm);
+
+	(void)a;
+	r[0] = 0;
+	if (k < 0)
+		return 0;
+	if (vm->tk && vm->tk_applet == k) {
+		r[0] = ss_tk_pha_prioritized(vm->tk);
+		return 0;
+	}
+	tk = ss_tk_open(vm->applets[k].aid, vm->applets[k].aid_len);
+	if (tk) {
+		r[0] = ss_tk_pha_prioritized(tk);
+		ss_tk_close(tk);
+	}
+	return 0;
+}
+
+/* ------------------------------------------------------------------------
  * Classes and table
  * ---------------------------------------------------------------------- */
 
@@ -775,6 +1917,89 @@ const struct jc_hidden_def jc_hidden_tkberedit = { "jcre/TkBerEdit",
 						   26,
 						   m_beredit };
 
+static const struct jc_api_method m_pro[] = {
+	VIEW_METHODS,
+	EDIT_METHODS,
+	{ 24, 0, "init(BBB)V" },
+	{ 25, 0, "send()B" },
+	{ 26, 0, "initDisplayText(BB[BSS)V" },
+	{ 27, 0, "initGetInkey(BB[BSS)V" },
+	{ 28, 0, "initGetInput(BB[BSSSS)V" },
+	{ 29, 0, "initCloseChannel(B)V" },
+	{ 30, 0, "initMoreTime()V" },
+};
+const struct jc_hidden_def jc_hidden_tkpro = {
+	"jcre/TkPro", "java/lang/Object", { TK "ViewHandler", TK "EditHandler", TK "ProactiveHandler" }, 31, 30, m_pro
+};
+
+static const struct jc_api_method m_prsp[] = {
+	VIEW_METHODS,
+	{ 14, 0, "getGeneralResult()B" },
+	{ 15, 0, "getAdditionalInformationLength()S" },
+	{ 16, 0, "copyAdditionalInformation([BSS)S" },
+	{ 17, 0, "getItemIdentifier()B" },
+	{ 18, 0, "getTextStringLength()S" },
+	{ 19, 0, "getTextStringCodingScheme()B" },
+	{ 20, 0, "copyTextString([BS)S" },
+	{ 21, 0, "getChannelIdentifier()B" },
+	{ 22, 0, "getChannelStatus(B)S" },
+	{ 23, 0, "copyChannelData([BSS)S" },
+};
+const struct jc_hidden_def jc_hidden_tkprsp = {
+	"jcre/TkPRsp", "java/lang/Object", { TK "ViewHandler", TK "ProactiveResponseHandler" }, 24, 23, m_prsp
+};
+
+static const struct jc_api_method m_env[] = {
+	VIEW_METHODS,
+	{ 14, 0, "getTag()B" },
+	{ 15, 0, "getSize()S" },
+	{ 16, 0, "getItemIdentifier()B" },
+	{ 17, 0, "getChannelIdentifier()B" },
+	{ 18, 0, "getChannelStatus(B)S" },
+};
+const struct jc_hidden_def jc_hidden_tkenv = {
+	"jcre/TkEnv", "java/lang/Object", { TK "ViewHandler", TK "BERTLVViewHandler", TK "EnvelopeHandler" }, 19, 18,
+	m_env
+};
+
+static const struct jc_api_method m_envrsp[] = {
+	VIEW_METHODS,
+	EDIT_METHODS,
+	{ 24, 0, "post(Z)V" },
+	{ 25, 0, "postAsBERTLV(ZB)V" },
+};
+const struct jc_hidden_def jc_hidden_tkenvrsp = { "jcre/TkEnvRsp",
+						  "java/lang/Object",
+						  { TK "ViewHandler", TK "EditHandler", TK "EnvelopeResponseHandler" },
+						  26,
+						  25,
+						  m_envrsp };
+
+static const struct jc_api_method m_reg[] = {
+	{ 1, 0, "setEvent(S)V" },
+	{ 2, 0, "setEventList([SSS)V" },
+	{ 3, 0, "clearEvent(S)V" },
+	{ 4, 0, "isEventSet(S)Z" },
+	{ 5, 0, "disableMenuEntry(B)V" },
+	{ 6, 0, "enableMenuEntry(B)V" },
+	{ 7, 0, "initMenuEntry([BSSBZBS)B" },
+	{ 8, 0, "changeMenuEntry(B[BSSBZBS)V" },
+	{ 9, 0, "allocateTimer()B" },
+	{ 10, 0, "releaseTimer(B)V" },
+	{ 11, 0, "requestPollInterval(S)V" },
+	{ 12, 0, "getPollInterval()S" },
+	{ 13, 0, "allocateServiceIdentifier()B" },
+	{ 14, 0, "releaseServiceIdentifier(B)V" },
+	{ 15, 0, "registerFileEvent(S[BSS[BSB)V" },
+	{ 16, 0, "deregisterFileEvent(S[BSS[BSB)V" },
+	{ 17, 0, "registerFileEvent(SLuicc/access/FileView;)V" },
+	{ 18, 0, "deregisterFileEvent(SLuicc/access/FileView;)V" },
+	{ 19, 0, "setMenuEntryTextAttribute(B[BSS)V" },
+};
+const struct jc_hidden_def jc_hidden_tkreg = {
+	"jcre/TkReg", "java/lang/Object", { TK "ToolkitRegistry" }, 20, 19, m_reg
+};
+
 #define N(c, s, f)               \
 	{                        \
 		c, s, f, 0, 0, 0 \
@@ -794,6 +2019,55 @@ const struct jc_native jc_natives_toolkit[] = {
 	N(SYS "UICCPlatform", "getTheVolatileByteArray()[B", up_volatile),
 	{ "jcre/TkEdit", NULL, jc_no_new, H_CELLS, H_BUF, 1 },
 	{ "jcre/TkBerEdit", NULL, jc_no_new, H_CELLS, H_BUF, 1 },
+	{ "jcre/TkPro", NULL, jc_no_new, S_CELLS, H_BUF, 2 },
+	{ "jcre/TkPRsp", NULL, jc_no_new, S_CELLS, H_BUF, 2 },
+	{ "jcre/TkEnv", NULL, jc_no_new, S_CELLS, H_BUF, 2 },
+	{ "jcre/TkEnvRsp", NULL, jc_no_new, S_CELLS, H_BUF, 2 },
+	{ "jcre/TkReg", NULL, jc_no_new, R_CELLS, R_AID, 1 },
+	N(TK "ToolkitRegistrySystem", "getEntry()Luicc/toolkit/ToolkitRegistry;", reg_entry),
+	N(TK "ToolkitRegistrySystem", "isPrioritizedProactiveHandlerAvailableEventSet()Z", reg_pha_prioritized),
+	N(TK "ProactiveHandlerSystem", "getTheHandler()Luicc/toolkit/ProactiveHandler;", ph_get),
+	N(TK "ProactiveResponseHandlerSystem", "getTheHandler()Luicc/toolkit/ProactiveResponseHandler;", prh_get),
+	N(TK "EnvelopeHandlerSystem", "getTheHandler()Luicc/toolkit/EnvelopeHandler;", eh_get),
+	N(TK "EnvelopeResponseHandlerSystem", "getTheHandler()Luicc/toolkit/EnvelopeResponseHandler;", erh_get),
+	N("jcre/TkPro", "init(BBB)V", ph_init),
+	N("jcre/TkPro", "send()B", ph_send),
+	N("jcre/TkPro", "initDisplayText(BB[BSS)V", ph_display_text),
+	N("jcre/TkPro", "initGetInkey(BB[BSS)V", ph_get_inkey),
+	N("jcre/TkPro", "initGetInput(BB[BSSSS)V", ph_get_input),
+	N("jcre/TkPro", "initCloseChannel(B)V", ph_close_channel),
+	N("jcre/TkPro", "initMoreTime()V", ph_more_time),
+	N("jcre/TkPRsp", "getGeneralResult()B", rh_general_result),
+	N("jcre/TkPRsp", "getAdditionalInformationLength()S", rh_add_info_length),
+	N("jcre/TkPRsp", "copyAdditionalInformation([BSS)S", rh_copy_add_info),
+	N("jcre/TkPRsp", "getTextStringLength()S", rh_text_length),
+	N("jcre/TkPRsp", "getTextStringCodingScheme()B", rh_text_dcs),
+	N("jcre/TkPRsp", "copyTextString([BS)S", rh_copy_text),
+	N("jcre/TkPRsp", "copyChannelData([BSS)S", rh_copy_channel_data),
+	H("getItemIdentifier()B", xh_item_id),
+	H("getChannelIdentifier()B", xh_channel_id),
+	H("getChannelStatus(B)S", xh_channel_status),
+	N("jcre/TkEnvRsp", "post(Z)V", erh_post_n),
+	N("jcre/TkEnvRsp", "postAsBERTLV(ZB)V", erh_post_ber),
+	N("jcre/TkReg", "setEvent(S)V", reg_set_event),
+	N("jcre/TkReg", "setEventList([SSS)V", reg_set_event_list),
+	N("jcre/TkReg", "clearEvent(S)V", reg_clear_event),
+	N("jcre/TkReg", "isEventSet(S)Z", reg_is_event_set),
+	N("jcre/TkReg", "disableMenuEntry(B)V", reg_disable_menu),
+	N("jcre/TkReg", "enableMenuEntry(B)V", reg_enable_menu),
+	N("jcre/TkReg", "initMenuEntry([BSSBZBS)B", reg_init_menu),
+	N("jcre/TkReg", "changeMenuEntry(B[BSSBZBS)V", reg_change_menu),
+	N("jcre/TkReg", "allocateTimer()B", reg_allocate_timer),
+	N("jcre/TkReg", "releaseTimer(B)V", reg_release_timer),
+	N("jcre/TkReg", "requestPollInterval(S)V", reg_request_poll),
+	N("jcre/TkReg", "getPollInterval()S", reg_get_poll),
+	N("jcre/TkReg", "allocateServiceIdentifier()B", reg_allocate_service),
+	N("jcre/TkReg", "releaseServiceIdentifier(B)V", reg_release_service),
+	N("jcre/TkReg", "registerFileEvent(S[BSS[BSB)V", reg_register_files),
+	N("jcre/TkReg", "deregisterFileEvent(S[BSS[BSB)V", reg_deregister_files),
+	N("jcre/TkReg", "registerFileEvent(SLuicc/access/FileView;)V", reg_register_view),
+	N("jcre/TkReg", "deregisterFileEvent(SLuicc/access/FileView;)V", reg_deregister_view),
+	N("jcre/TkReg", "setMenuEntryTextAttribute(B[BSS)V", reg_menu_attribute),
 	H("getLength()S", vh_length),
 	H("copy([BSS)S", vh_copy),
 	H("findTLV(BB)B", vh_find),

@@ -441,6 +441,8 @@ static void gc_roots(struct gc *g)
 	gc_root(g, vm->thrown);
 	/* the keys the engines were initialized with */
 	jc_crypto_roots(vm, gc_root_cb, g);
+	/* the system handlers and toolkit interfaces */
+	jc_tk_roots(vm, gc_root_cb, g);
 }
 
 /* Whether an object of context ctx is reachable from the static fields of

@@ -2,7 +2,7 @@
 # Test applets for the Java Card virtual machine
 
 Java sources of the applets that `tests/jcvm` (the virtual machine) and the card
-test `javacard` run. The uicc applet also needs the files of ETSI TS 102 241
+test `javacard` run. The uicc and toolkit applets also need the files of ETSI TS 102 241
 (`UICC_API`: the jar of its Annex A and the export files of its Annex B). `build.sh` compiles them with a JDK and converts them with the
 converter of the Java Card Development Kit Tools into CAP files, and writes their load
 file data blocks into `tests/jcvm/caps.h`, which is part of the repository, so the
@@ -16,6 +16,7 @@ tests need no development kit.
 | `org.openuicc.jctest.client` | `F05549434322` | `F055494343220001` | The firewall from the client side |
 | `org.openuicc.jctest.ints` | `F05549434330` | `F0554943433001` | The int type (converted with `-i`) |
 | `org.openuicc.jctest.uicc` | `F05549434360` | `F0554943436001` | The file access API of ETSI TS 102 241 (`uicc.access`, converted with the export files of TS 102 241 Annex B): views in numbered slots, one operation per command (INS '50' to '61'); status words `64xx` UICCException, `65xx` AdminException |
+| `org.openuicc.jctest.toolkit` | `F05549434370` | `F0554943437001` | The toolkit of ETSI TS 102 241 (`uicc.toolkit`): registration at its installation, a log of the events it is triggered on with what their handlers give, the registry and the handlers in commands (INS '70' to '73'); status words `66xx` ToolkitException |
 | `org.openuicc.jctest.crypto` | `F05549434350` | `F0554943435001` | `javacard.security` and `javacardx.crypto` (API 3.2, converted with `-target 3.2.0`): keys, key pairs, Signature, Cipher, AEADCipher, MessageDigest, KeyAgreement, RandomData, Checksum and the one-shot objects in numbered slots, one operation per command; status words `6Axx` CryptoException (`xx` the reason), `6Bxx` another CardRuntimeException, `6F01`..`6FFF` other exceptions |
 
 The expected answers of `tests/jcvm/*.script` (`jcvm_test.ok`) come from the

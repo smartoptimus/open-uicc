@@ -1470,16 +1470,10 @@ static uint16_t install_for_install(struct ss_context *ctx, struct ss_applet_cmd
 	if (sw != SS_SW_OK)
 		return sw;
 	install_params(val[4], len[4], &c9, &c9_len);
-	if (m->ops->install_full) {
-		sw = m->ops->install_full(val[1], len[1], val[2], len[2], val[3], len[3], val[4], len[4]);
-		if (sw != SS_SW_OK)
-			return sw ? sw : SS_SW_ERR_UNKNOWN;
-	} else if (m->ops->install) {
-		sw = m->ops->install(val[2], len[2], c9, c9_len);
-		if (sw != SS_SW_OK)
-			return sw ? sw : SS_SW_ERR_UNKNOWN;
-	}
 
+	/* the instance and its toolkit and file access parameters are
+	 * registered first: the application may use them while it installs
+	 * itself (the toolkit registry, TS 102 241 6.3) */
 	memset(&inst, 0, sizeof(inst));
 	inst.aid_len = len[2];
 	memcpy(inst.aid, val[2], len[2]);
@@ -1490,10 +1484,15 @@ static uint16_t install_for_install(struct ss_context *ctx, struct ss_applet_cmd
 	sw = ss_applet_registry_write(i, &inst) < 0 ? SS_SW_ERR_MEMORY : ss_cat_re_install(i, val[4], len[4]);
 	if (sw == SS_SW_OK)
 		sw = ss_fv_install(i, val[4], len[4]);
+	if (sw == SS_SW_OK && m->ops->install_full)
+		sw = m->ops->install_full(val[1], len[1], val[2], len[2], val[3], len[3], val[4], len[4]);
+	else if (sw == SS_SW_OK && m->ops->install)
+		sw = m->ops->install(val[2], len[2], c9, c9_len);
 	if (sw != SS_SW_OK) {
-		if (m->ops->uninstall)
-			m->ops->uninstall(val[2], len[2]);
-		return sw;
+		ss_cat_re_uninstall(ctx, i);
+		ss_fv_uninstall(i);
+		ss_applet_registry_write(i, NULL);
+		return sw ? sw : SS_SW_ERR_UNKNOWN;
 	}
 	SS_LOGP(SADMIN, LINFO, "application %s installed\n", ss_hexdump(inst.aid, inst.aid_len));
 	/* a toolkit application registers to its events */
