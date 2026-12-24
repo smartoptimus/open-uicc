@@ -3548,6 +3548,9 @@ reset
 select: 9000
 cvm-pin1: 01000000029000
 cvm-update-back: 0101000000039000
+ch1: 019000
+pin-disable: 9000
+ch1: 9000
 cvm-pin2: 01000000039000
 cvm-adm: 6a88
 cvm-universal: 6a88

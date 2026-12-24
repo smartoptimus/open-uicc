@@ -20,6 +20,7 @@ add_library(jcvm STATIC
 	jc_uicc.c
 	jc_toolkit.c
 	jc_gp.c
+	jc_usim.c
 	jc_store.c
 )
 

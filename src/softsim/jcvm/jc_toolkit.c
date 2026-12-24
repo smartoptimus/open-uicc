@@ -910,6 +910,7 @@ void jc_tk_forget(struct jc_vm *vm, int applet)
 		jc_drop_suspended(vm);
 		vm->tk_wait = -1;
 		vm->tk_avail = 0;
+		vm->geo_wait = false;
 	}
 	for (i = 0; i < JC_MAX_APPLETS; i++)
 		if (applet < 0 || i == applet)
@@ -1043,8 +1044,21 @@ int jc_tk_resume(struct jc_vm *vm, struct ss_toolkit *tk)
 	for (n = 0; n < SH_COUNT; n++)
 		sh_set_available(vm, n, (vm->tk_avail >> n) & 1);
 	/* the ProactiveResponseHandler: the TERMINAL RESPONSE; send()
-	 * returns the general result (TS 102 241 6.6) */
-	if (ss_tk_response(tk, &d, &len) == 0) {
+	 * returns the general result (TS 102 241 6.6), a Geographical
+	 * Location Request succeeds or throws (TS 31.130) */
+	if (vm->geo_wait) {
+		int result = -1;
+
+		if (ss_tk_response(tk, &d, &len) == 0) {
+			sh_fill(vm, SH_PRSP, d, len, 0);
+			if (ss_tk_find_tlv(d, len, CT_RESULT, &v, &l) && l >= 1)
+				result = v[0];
+		} else {
+			sh_fill(vm, SH_PRSP, NULL, 0, 0);
+		}
+		vm->geo_wait = false;
+		exc = jc_usim_geo_result(vm, result, &reason);
+	} else if (ss_tk_response(tk, &d, &len) == 0) {
 		sh_fill(vm, SH_PRSP, d, len, 0);
 		if (!ss_tk_find_tlv(d, len, CT_RESULT, &v, &l)) {
 			exc = JC_EXC_TOOLKIT;
@@ -1104,6 +1118,259 @@ static int erh_get(ARGS)
 {
 	(void)a;
 	return sys_handler(vm, SH_ENVRSP, r);
+}
+
+/* -------- USATEnvelopeHandler (3GPP TS 31.130): the EnvelopeHandler with
+ * the fields of the short message, Cell Broadcast message or USSD string
+ * of a (U)SAT event; offsets in the value of the object, which becomes
+ * the selected TLV */
+
+#define TAG_USSD_STRING 0x0A
+#define TAG_SMS_TPDU 0x0B
+#define TAG_CB_PAGE 0x0C
+/* Cell Broadcast page: SN, MID, DCS, PP, then the content (TS 23.041
+ * 9.4.1.2); message identifiers of a command packet (TS 31.115 5.2) */
+#define CB_HDR_LEN 6
+#define CB_MID_SECURED_FIRST 0x1080
+#define CB_MID_SECURED_LAST 0x109F
+/* the CPI of a USSD string and its PFI (TS 31.115 6.1, annex A) */
+#define USSD_CPI 0x03
+#define USSD_PFI_CCF 0x04
+/* the UDH information element of a command packet (TS 31.115 4.2) */
+#define IEI_CPI 0x70
+/* command header: CHL, then SPI(2) KIc KID TAR(3) CNTR(5) PCNTR */
+#define CHL_MIN 13
+#define CH_PCNTR 12
+
+static int usat_handler(struct jc_vm *vm, jc_word *a, struct tlv *t)
+{
+	return tlv_get(vm, jc_arg_ref(a, 0), t);
+}
+
+/* the first object of tag, selected: the offset of its value in the list
+ * and its length; -1 if there is none */
+static int usat_object(struct jc_vm *vm, struct tlv *t, uint8_t tag, uint16_t *voff, uint16_t *vlen)
+{
+	uint8_t found, tg;
+	int off = tlv_find(t, tag, 1, &found);
+
+	if (off < 0 || !tlv_at(t, (uint16_t)off, &tg, vlen, voff))
+		return -1;
+	t->cur = (int16_t)off;
+	tlv_put(vm, t);
+	return 0;
+}
+
+/* an SMS TPDU (TS 23.040 9.2.2): the offset of TP-UDL, TP-DCS, TP-UDHI;
+ * false if it is no SMS-DELIVER or SMS-SUBMIT or too short */
+static bool tpdu_fields(const uint8_t *v, uint16_t n, uint16_t *udl, uint8_t *dcs, bool *udhi)
+{
+	uint16_t p;
+
+	if (n < 3)
+		return false;
+	*udhi = (v[0] & 0x40) != 0;
+	if ((v[0] & 0x03) == 0x00) {
+		/* SMS-DELIVER: TP-OA (digits, TON/NPI, BCD), PID, DCS, SCTS */
+		p = (uint16_t)(1 + 2 + (v[1] + 1) / 2);
+		if (p + 2 > n)
+			return false;
+		*dcs = v[p + 1];
+		p += 2 + 7;
+	} else if ((v[0] & 0x03) == 0x01) {
+		/* SMS-SUBMIT: MR, TP-DA, PID, DCS, VP of TP-VPF */
+		uint8_t vpf = (v[0] >> 3) & 0x03;
+
+		p = (uint16_t)(2 + 2 + (v[2] + 1) / 2);
+		if (p + 2 > n)
+			return false;
+		*dcs = v[p + 1];
+		p += 2 + (vpf == 2 ? 1 : vpf ? 7 : 0);
+	} else {
+		return false;
+	}
+	if (p >= n)
+		return false;
+	*udl = p;
+	return true;
+}
+
+/* the default alphabet of 7 bit characters (TS 23.038 4) */
+static bool dcs_gsm7(uint8_t dcs)
+{
+	if ((dcs & 0x80) == 0x00)
+		return (dcs & 0x0C) == 0x00;
+	if ((dcs & 0xF0) == 0xF0)
+		return !(dcs & 0x04);
+	return dcs >= 0xC0 && dcs <= 0xDF;
+}
+
+/* the user data of an SMS TPDU: offset after the UDH, length without it
+ * (septets for 7 bit data) */
+static bool sms_user_data(const uint8_t *v, uint16_t n, uint16_t *off, uint16_t *len)
+{
+	uint16_t udl, h = 0;
+	uint8_t dcs;
+	bool udhi;
+
+	if (!tpdu_fields(v, n, &udl, &dcs, &udhi))
+		return false;
+	if (udhi) {
+		if (udl + 1 >= n)
+			return false;
+		h = (uint16_t)(1 + v[udl + 1]);
+		if (udl + 1 + h > n)
+			return false;
+	}
+	*off = (uint16_t)(udl + 1 + h);
+	if (dcs_gsm7(dcs))
+		h = (uint16_t)((h * 8 + 6) / 7);
+	*len = v[udl] > h ? (uint16_t)(v[udl] - h) : 0;
+	return true;
+}
+
+/* the Cell Broadcast message after its UDH (DCS group '1001', TS 23.038
+ * 5) */
+static bool cb_content(const uint8_t *v, uint16_t n, uint16_t *off, uint16_t *len)
+{
+	uint16_t h = 0;
+
+	if (n < CB_HDR_LEN)
+		return false;
+	if ((v[4] & 0xF0) == 0x90) {
+		if (n <= CB_HDR_LEN || CB_HDR_LEN + 1 + v[CB_HDR_LEN] > n)
+			return false;
+		h = (uint16_t)(1 + v[CB_HDR_LEN]);
+	}
+	*off = (uint16_t)(CB_HDR_LEN + h);
+	*len = (uint16_t)(n - *off);
+	return true;
+}
+
+/* the TP-UDL of the first SMS TPDU */
+static int usat_tpudl(ARGS)
+{
+	struct tlv t;
+	uint16_t voff, vlen, udl;
+	uint8_t dcs;
+	bool udhi;
+
+	if (usat_handler(vm, a, &t) < 0)
+		return -1;
+	if (usat_object(vm, &t, TAG_SMS_TPDU, &voff, &vlen) < 0 || !tpdu_fields(t.d + voff, vlen, &udl, &dcs, &udhi))
+		return tk_throw(vm, TE_UNAVAILABLE_ELEMENT);
+	r[0] = (jc_word)udl;
+	return 0;
+}
+
+static int usat_ud_length(ARGS)
+{
+	struct tlv t;
+	uint16_t voff, vlen, udl;
+	uint8_t dcs;
+	bool udhi;
+
+	if (usat_handler(vm, a, &t) < 0)
+		return -1;
+	if (usat_object(vm, &t, TAG_SMS_TPDU, &voff, &vlen) < 0 || !tpdu_fields(t.d + voff, vlen, &udl, &dcs, &udhi))
+		return tk_throw(vm, TE_UNAVAILABLE_ELEMENT);
+	r[0] = t.d[voff + udl];
+	return 0;
+}
+
+/* the short message of the first SMS TPDU, else of the first Cell
+ * Broadcast page: offset (want_len false) or length */
+static int usat_message(struct jc_vm *vm, jc_word *a, jc_word *r, bool want_len)
+{
+	struct tlv t;
+	uint16_t voff, vlen, off, len;
+	bool ok;
+
+	if (usat_handler(vm, a, &t) < 0)
+		return -1;
+	if (usat_object(vm, &t, TAG_SMS_TPDU, &voff, &vlen) == 0)
+		ok = sms_user_data(t.d + voff, vlen, &off, &len);
+	else if (usat_object(vm, &t, TAG_CB_PAGE, &voff, &vlen) == 0)
+		ok = cb_content(t.d + voff, vlen, &off, &len);
+	else
+		ok = false;
+	if (!ok)
+		return tk_throw(vm, TE_UNAVAILABLE_ELEMENT);
+	r[0] = (jc_word)(want_len ? len : off);
+	return 0;
+}
+
+static int usat_sm_offset(ARGS)
+{
+	return usat_message(vm, a, r, false);
+}
+
+static int usat_sm_length(ARGS)
+{
+	return usat_message(vm, a, r, true);
+}
+
+/* the command packet (CPL first) of TS 31.115 in the first SMS TPDU, Cell
+ * Broadcast page or USSD string: the offset of the secured data and its
+ * length without the padding */
+static int usat_secured(struct jc_vm *vm, jc_word *a, jc_word *r, bool want_len)
+{
+	struct tlv t;
+	uint16_t voff, vlen, cp = 0, len, i;
+	const uint8_t *v;
+	bool ok = false;
+
+	if (usat_handler(vm, a, &t) < 0)
+		return -1;
+	if (usat_object(vm, &t, TAG_SMS_TPDU, &voff, &vlen) == 0) {
+		uint16_t udl;
+		uint8_t dcs;
+		bool udhi;
+
+		v = t.d + voff;
+		/* the UDH holds the CPI */
+		if (tpdu_fields(v, vlen, &udl, &dcs, &udhi) && udhi && sms_user_data(v, vlen, &cp, &len)) {
+			for (i = (uint16_t)(udl + 2); i + 1 < cp; i = (uint16_t)(i + 2 + v[i + 1]))
+				ok |= v[i] == IEI_CPI;
+		}
+	} else if (usat_object(vm, &t, TAG_CB_PAGE, &voff, &vlen) == 0) {
+		uint16_t mid;
+
+		v = t.d + voff;
+		mid = vlen >= CB_HDR_LEN ? (uint16_t)(v[2] << 8 | v[3]) : 0;
+		ok = mid >= CB_MID_SECURED_FIRST && mid <= CB_MID_SECURED_LAST;
+		cp = CB_HDR_LEN;
+	} else if (usat_object(vm, &t, TAG_USSD_STRING, &voff, &vlen) == 0) {
+		/* DCS, PFI, CCF, the CPI */
+		v = t.d + voff;
+		i = vlen >= 2 && (v[1] & USSD_PFI_CCF) ? 5 : 2;
+		ok = vlen > i && v[i] == USSD_CPI;
+		cp = (uint16_t)(i + 1);
+	} else {
+		v = NULL;
+	}
+	/* CPL(2) CHL(1), the header of CHL bytes, the secured data */
+	if (ok && (cp + 3 > vlen || v[cp + 2] < CHL_MIN || cp + 3 + v[cp + 2] > vlen))
+		ok = false;
+	if (ok) {
+		uint16_t cpl = (uint16_t)(v[cp] << 8 | v[cp + 1]), chl = v[cp + 2], pcntr = v[cp + 3 + CH_PCNTR];
+
+		if (cpl < 1 + chl + pcntr)
+			ok = false;
+		len = (uint16_t)(cpl - 1 - chl - pcntr);
+		r[0] = (jc_word)(want_len ? len : cp + 3 + chl);
+	}
+	return ok ? 0 : tk_throw(vm, TE_UNAVAILABLE_ELEMENT);
+}
+
+static int usat_secured_offset(ARGS)
+{
+	return usat_secured(vm, a, r, false);
+}
+
+static int usat_secured_length(ARGS)
+{
+	return usat_secured(vm, a, r, true);
 }
 
 /* -------- ProactiveHandler */
@@ -1189,14 +1456,20 @@ static int ph_more_time(ARGS)
 static int ph_send(ARGS)
 {
 	struct tlv t;
-	int rc;
 
 	(void)r;
 	if (tlv_get(vm, jc_arg_ref(a, 0), &t) < 0)
 		return -1;
+	return jc_tk_send(vm, t.d, t.len);
+}
+
+int jc_tk_send(struct jc_vm *vm, const uint8_t *tlvs, size_t len)
+{
+	int rc;
+
 	if (!vm->tk || !jc_can_suspend(vm))
 		return tk_throw(vm, TE_HANDLER_NOT_AVAILABLE);
-	rc = ss_tk_send(vm->tk, t.d, t.len, jc_tk_response);
+	rc = ss_tk_send(vm->tk, tlvs, len, jc_tk_response);
 	if (rc == -EBUSY)
 		return tk_throw(vm, TE_HANDLER_NOT_AVAILABLE);
 	if (rc < 0)
@@ -2193,11 +2466,20 @@ static const struct jc_api_method m_env[] = {
 	{ 16, 0, "getItemIdentifier()B" },
 	{ 17, 0, "getChannelIdentifier()B" },
 	{ 18, 0, "getChannelStatus(B)S" },
+	{ 19, 0, "getTPUDLOffset()S" },
+	{ 20, 0, "getSecuredDataOffset()S" },
+	{ 21, 0, "getSecuredDataLength()S" },
+	{ 22, 0, "getUserDataLength()S" },
+	{ 23, 0, "getShortMessageOffset()S" },
+	{ 24, 0, "getShortMessageLength()S" },
 };
-const struct jc_hidden_def jc_hidden_tkenv = {
-	"jcre/TkEnv", "java/lang/Object", { TK "ViewHandler", TK "BERTLVViewHandler", TK "EnvelopeHandler" }, 19, 18,
-	m_env
-};
+const struct jc_hidden_def jc_hidden_tkenv = { "jcre/TkEnv",
+					       "java/lang/Object",
+					       { TK "ViewHandler", TK "BERTLVViewHandler", TK "EnvelopeHandler",
+						 "uicc/usim/toolkit/USATEnvelopeHandler" },
+					       25,
+					       24,
+					       m_env };
 
 static const struct jc_api_method m_envrsp[] = {
 	VIEW_METHODS,
@@ -2288,6 +2570,14 @@ const struct jc_native jc_natives_toolkit[] = {
 	N(TK "ProactiveResponseHandlerSystem", "getTheHandler()Luicc/toolkit/ProactiveResponseHandler;", prh_get),
 	N(TK "EnvelopeHandlerSystem", "getTheHandler()Luicc/toolkit/EnvelopeHandler;", eh_get),
 	N(TK "EnvelopeResponseHandlerSystem", "getTheHandler()Luicc/toolkit/EnvelopeResponseHandler;", erh_get),
+	N("uicc/usim/toolkit/USATEnvelopeHandlerSystem", "getTheHandler()Luicc/usim/toolkit/USATEnvelopeHandler;",
+	  eh_get),
+	N("jcre/TkEnv", "getTPUDLOffset()S", usat_tpudl),
+	N("jcre/TkEnv", "getSecuredDataOffset()S", usat_secured_offset),
+	N("jcre/TkEnv", "getSecuredDataLength()S", usat_secured_length),
+	N("jcre/TkEnv", "getUserDataLength()S", usat_ud_length),
+	N("jcre/TkEnv", "getShortMessageOffset()S", usat_sm_offset),
+	N("jcre/TkEnv", "getShortMessageLength()S", usat_sm_length),
 	N("jcre/TkPro", "init(BBB)V", ph_init),
 	N("jcre/TkPro", "send()B", ph_send),
 	N("jcre/TkPro", "initDisplayText(BB[BSS)V", ph_display_text),

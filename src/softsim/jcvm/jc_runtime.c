@@ -195,6 +195,12 @@ static void done(struct jc_vm *vm)
 		jc_store_save(vm);
 }
 
+void jc_runtime_end(struct jc_vm *vm)
+{
+	end_tx(vm);
+	done(vm);
+}
+
 static bool is_multiselectable(struct jc_vm *vm, int applet)
 {
 	struct jc_obj *o = jc_obj(vm, vm->applets[applet].obj);
@@ -430,7 +436,12 @@ static void jc_uninstall(const uint8_t *aid, size_t aid_len)
 		end_tx(vm);
 		vm->current_applet = -1;
 	}
-	memset(&vm->applets[i], 0, sizeof(vm->applets[i]));
+	{
+		uint8_t ctx = jc_applet_ctx(vm, i);
+
+		memset(&vm->applets[i], 0, sizeof(vm->applets[i]));
+		jc_usim_forget(vm, ctx);
+	}
 	vm->gc_requested = true;
 	jc_heap_dirty(vm);
 	done(vm);
@@ -1137,6 +1148,7 @@ static void power_up(void)
 	}
 	jc_heap_clear_transient(vm, JC_MEM_RESET, -1);
 	jc_heap_clear_transient(vm, JC_MEM_DESELECT, -1);
+	jc_usim_reset(vm);
 }
 
 /* ------------------------------------------------------------------------
@@ -1308,6 +1320,7 @@ int ss_jcvm_init(void)
 	vm->installing_slot = -1;
 	vm->tk_applet = -1;
 	vm->tk_wait = -1;
+	vm->geo_applet = -1;
 	for (c = 0; c < JC_CHANNELS; c++) {
 		vm->active[c] = -1;
 		vm->last_deselected[c] = -1;
@@ -1327,6 +1340,8 @@ int ss_jcvm_init(void)
 		goto fail;
 	vm->next_seq = 1;
 	rc = jc_store_load(vm);
+	if (rc == 0)
+		jc_usim_load(vm);
 	if (rc && rc != -ENOENT) {
 		/* a heap that cannot be read: start empty, keep nothing of it */
 		SS_LOGP(SJCVM, LERROR, "starting with an empty heap\n");
@@ -1347,6 +1362,7 @@ int ss_jcvm_init(void)
 			SS_LOGP(SJCVM, LERROR, "applets of package %s not available\n",
 				ss_hexdump(vm->pkgs[s].aid, vm->pkgs[s].aid_len));
 	ss_applet_register_loader(&jc_loader);
+	jc_usim_start(vm, true);
 	vm->dirty = false;
 	vm->ready = true;
 	return 0;
@@ -1364,6 +1380,7 @@ void ss_jcvm_exit(void)
 	unsigned int s;
 
 	ss_applet_register_loader(NULL);
+	jc_usim_start(vm, false);
 	for (s = 0; s < JC_MAX_PACKAGES; s++) {
 		struct jc_pkg *p = &vm->pkgs[s];
 

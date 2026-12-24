@@ -437,6 +437,11 @@ static void gc_roots(struct gc *g)
 	for (i = 0; i < JC_GP_CVMS; i++)
 		if (vm->gp_cvm[i])
 			gc_root(g, vm->gp_cvm[i]);
+	for (i = 0; i < JC_SUCI_MAX; i++)
+		if (vm->suci[i].calc)
+			gc_root(g, vm->suci[i].calc);
+	if (vm->geo_listener)
+		gc_root(g, vm->geo_listener);
 	for (i = 0; i < JC_EXC_COUNT; i++)
 		gc_root(g, vm->sys_exc[i]);
 	/* the operand stacks and locals of running frames */

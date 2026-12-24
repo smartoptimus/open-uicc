@@ -18,6 +18,10 @@
  * secured as SPI2 asks; the checksum covers UDHL to RSC and the data with
  * its padding, CNTR is a copy of the command's.
  *
+ * In a USSD string (TS 31.115 6) the command packet starts with the CPI
+ * '03', the response packet with the RPI '04' in place of the user data
+ * header; both identifiers are covered by the checksum.
+ *
  * Supported, in any combination: ciphering with AES-CBC (KIc '.2'), Triple
  * DES in outer-CBC mode with two or three keys (KIc '.5', '.9') and, from
  * earlier releases, DES-CBC and DES-ECB (KIc '.1', '.D'); a cryptographic
@@ -117,6 +121,7 @@
 #define RSC_CNTR_BLOCKED 0x04
 #define RSC_INSUFFICIENT_SECURITY 0x0A
 #define RSC_WILL_SMS_SUBMIT 0x0B
+#define RSC_WILL_SEND_USSD 0x0C
 
 /* SPI1 (TS 102 225 5.1.1) */
 #define SPI1_INTEGRITY 0x03
@@ -223,6 +228,8 @@ struct packet {
 	const uint8_t *cntr_raw;
 	uint64_t cntr;
 	uint8_t pcntr;
+	/* in a USSD string: CPI before CPL, RPI before RPL */
+	bool ussd;
 };
 
 struct keys {
@@ -325,7 +332,12 @@ static int parse_clear_header(struct packet *p, const uint8_t *pkt, size_t len)
 	SS_LOGP(SREMOTECMD, LDEBUG, "CHL %02x SPI %02x%02x KIc %02x KID %02x TAR %s\n", pkt[CMD_CHL], spi1, spi2,
 		pkt[CMD_KIC], pkt[CMD_KID], ss_hexdump(pkt + CMD_TAR, TAR_LEN));
 
-	memset(p, 0, sizeof(*p));
+	{
+		bool ussd = p->ussd;
+
+		memset(p, 0, sizeof(*p));
+		p->ussd = ussd;
+	}
 	p->spi1 = spi1;
 	p->in_int = (enum integrity)(spi1 & SPI1_INTEGRITY);
 	p->in_cipher = spi1 & SPI1_CIPHER;
@@ -1689,10 +1701,20 @@ static struct script_result run_script(struct ss_context *main_ctx, const uint8_
 	return run_compact(main_ctx, tar, script, script_len, out, out_size);
 }
 
+/* The command packet identifier of a USSD string, the response packet
+ * identifier (TS 31.115 6.1, 6.3) */
+#define USSD_CPI 0x03
+#define USSD_RPI 0x04
+/* PFI: data formatted by TS 31.115 without CCF (annex A) */
+#define USSD_PFI 0x01
+#define USSD_RSP_MAX 182
+
 static size_t build_response(uint8_t *buf, size_t buf_size, size_t data_len, uint8_t rsc, const struct packet *p,
 			     const struct keys *keys)
 {
-	size_t cc_len = out_cc_len(p), data_at = RSP_HDR_LEN + cc_len, len;
+	/* a USSD response has the RPI in place of UDHL, IEIa and IEIDLa */
+	size_t d = p->ussd ? 2 : 0, hdr = RSP_HDR_LEN - d;
+	size_t cc_len = out_cc_len(p), data_at = hdr + cc_len, len;
 	uint8_t pcntr = 0, cc[OTA_INTEGRITY_LEN];
 
 	if (p->out_cipher)
@@ -1700,29 +1722,35 @@ static size_t build_response(uint8_t *buf, size_t buf_size, size_t data_len, uin
 					       CNTR_LEN + 2 + cc_len + data_len);
 	len = data_at + data_len + pcntr;
 	assert(len <= buf_size);
+	if (data_len && d)
+		memmove(buf + data_at, buf + data_at + d, data_len);
 	if (pcntr) {
 		buf[data_at + data_len] = 0x80;
 		memset(buf + data_at + data_len + 1, 0, pcntr - 1u);
 	}
 
-	buf[0] = 0x02;
-	buf[1] = IEI_RPI;
-	buf[2] = 0x00;
-	buf[RSP_RPL] = (uint8_t)((len - RSP_RPL - 2) >> 8);
-	buf[RSP_RPL + 1] = (uint8_t)(len - RSP_RPL - 2);
-	buf[RSP_RHL] = (uint8_t)(CHL_BASE - 3 + cc_len);
-	memcpy(buf + RSP_TAR, p->tar, TAR_LEN);
-	memcpy(buf + RSP_CNTR, p->cntr_raw, CNTR_LEN);
-	buf[RSP_PCNTR] = pcntr;
-	buf[RSP_RSC] = rsc;
+	if (p->ussd) {
+		buf[0] = USSD_RPI;
+	} else {
+		buf[0] = 0x02;
+		buf[1] = IEI_RPI;
+		buf[2] = 0x00;
+	}
+	buf[RSP_RPL - d] = (uint8_t)((len - (RSP_RPL - d) - 2) >> 8);
+	buf[RSP_RPL - d + 1] = (uint8_t)(len - (RSP_RPL - d) - 2);
+	buf[RSP_RHL - d] = (uint8_t)(CHL_BASE - 3 + cc_len);
+	memcpy(buf + RSP_TAR - d, p->tar, TAR_LEN);
+	memcpy(buf + RSP_CNTR - d, p->cntr_raw, CNTR_LEN);
+	buf[RSP_PCNTR - d] = pcntr;
+	buf[RSP_RSC - d] = rsc;
 
 	if (p->out_int != INT_NONE) {
-		if (integrity(p->out_int, p, keys, cc, buf, RSP_HDR_LEN, buf + data_at, data_len + pcntr) < 0)
+		if (integrity(p->out_int, p, keys, cc, buf, hdr, buf + data_at, data_len + pcntr) < 0)
 			goto fail;
-		memcpy(buf + RSP_HDR_LEN, cc, cc_len);
+		memcpy(buf + hdr, cc, cc_len);
 	}
 	/* CNTR to the end */
-	if (p->out_cipher && cipher(keys, buf + RSP_CNTR, len - RSP_CNTR, false) < 0)
+	if (p->out_cipher && cipher(keys, buf + RSP_CNTR - d, len - (RSP_CNTR - d), false) < 0)
 		goto fail;
 	return len;
 
@@ -1741,6 +1769,31 @@ static int deliver_response(struct ss_buf *msg, const struct packet *p, const st
 	uint8_t notice[RSP_HDR_LEN + OTA_INTEGRITY_LEN + AES_BLOCKSIZE];
 	size_t len;
 
+	if (p->ussd) {
+		/* the USSD string of the answer: PFI, the response packet (TS
+		 * 31.115 annex A); up to 182 bytes (TS 31.111 7.6.2) */
+		if (1 + msg->len <= *response_len && 1 + msg->len <= USSD_RSP_MAX) {
+			response[0] = USSD_PFI;
+			memcpy(response + 1, msg->data, msg->len);
+			*response_len = 1 + msg->len;
+			ss_buf_free(msg);
+			return 0;
+		}
+		/* the packet would go by SEND USSD (TS 31.115 6.4), which
+		 * the card does not issue: only the notice */
+		SS_LOGP(SREMOTECMD, LERROR, "USSD response packet of %zu bytes not sent\n", msg->len);
+		ss_buf_free(msg);
+		len = build_response(notice, sizeof(notice), 0, RSC_WILL_SEND_USSD, p, keys);
+		if (len + 1 > *response_len)
+			len = 0;
+		if (len) {
+			response[0] = USSD_PFI;
+			memcpy(response + 1, notice, len);
+			len++;
+		}
+		*response_len = len;
+		return 0;
+	}
 	if (!p->por_by_submit && msg->len <= *response_len) {
 		memcpy(response, msg->data, msg->len);
 		*response_len = msg->len;
@@ -1818,8 +1871,11 @@ static int open_packet(struct packet *p, struct keys *keys, uint8_t *pkt, size_t
 
 	if (p->in_int != INT_NONE) {
 		/* CPL to PCNTR (16 bytes, now in clear), then data and padding */
-		if (integrity(p->in_int, p, keys, cc, pkt, CMD_CLEAR_LEN + CMD_SECURED_HDR_LEN, *script, *script_len) <
-			    0 ||
+		size_t cpi = p->ussd ? 1 : 0;
+
+		/* (the CPI of a USSD string before CPL) */
+		if (integrity(p->in_int, p, keys, cc, pkt - cpi, cpi + CMD_CLEAR_LEN + CMD_SECURED_HDR_LEN, *script,
+			      *script_len) < 0 ||
 		    ss_ct_memcmp(cc, sec + CMD_SECURED_HDR_LEN, cc_len) != 0) {
 			SS_LOGP(SREMOTECMD, LERROR, "%s wrong\n",
 				p->in_int == INT_CC ? "cryptographic checksum" : "redundancy check");
@@ -1842,7 +1898,14 @@ enum transport {
 	T_SMS_PP,
 	T_SMS_UPD,
 	T_CB,
+	T_USSD,
 };
+
+/* a response packet goes back */
+static bool answered(enum transport t)
+{
+	return t == T_SMS_PP || t == T_USSD;
+}
 
 /* The ENVELOPE of a formatted event (TS 31.130 6.2): the one being
  * processed, with the SMS TPDU (TP-UDL on one octet, the command packet
@@ -1851,15 +1914,44 @@ enum transport {
 static uint8_t *formatted_env(struct ss_context *main_ctx, enum transport t, const uint8_t *pkt, size_t pkt_len,
 			      size_t *env_len)
 {
-	bool cb = t == T_CB;
+	bool cb = t == T_CB, ussd = t == T_USSD;
+	uint8_t tag = cb ? 0x0C : ussd ? 0x0A : 0x0B;
 	const uint8_t *env = main_ctx ? main_ctx->cat_re.env : NULL, *v;
 	size_t len = main_ctx ? main_ctx->cat_re.env_len : 0, l, size, obj_len;
 	uint8_t *obj, *out;
 	struct ss_sm_hdr hdr;
 	int hl;
 
-	if (!env || !ss_tk_find_tlv(env, len, cb ? 0x0C : 0x0B, &v, &l))
+	if (!env || !ss_tk_find_tlv(env, len, tag, &v, &l))
 		return NULL;
+	if (ussd) {
+		/* DCS, PFI and the CCF of the last string, then the CPI and
+		 * the packet in clear */
+		if (l < 2)
+			return NULL;
+		hl = (v[1] & 0x04) ? 5 : 2;
+		if ((size_t)hl > l)
+			return NULL;
+		obj_len = (size_t)hl + 1 + pkt_len;
+		obj = SS_ALLOC_N(obj_len);
+		size = len + obj_len + 4;
+		out = obj ? SS_ALLOC_N(size) : NULL;
+		if (!out) {
+			SS_FREE(obj);
+			return NULL;
+		}
+		memcpy(obj, v, (size_t)hl);
+		obj[hl] = USSD_CPI;
+		memcpy(obj + hl + 1, pkt, pkt_len);
+		*env_len = ss_cat_re_env_replace(out, size, env, len, tag, obj, obj_len);
+		ss_memzero(obj, obj_len);
+		SS_FREE(obj);
+		if (!*env_len) {
+			SS_FREE(out);
+			return NULL;
+		}
+		return out;
+	}
 	if (cb) {
 		if (l < 6)
 			return NULL;
@@ -1911,6 +2003,7 @@ static struct script_result run_app(struct ss_context *main_ctx, enum transport 
 	uint8_t *env = formatted_env(main_ctx, t, pkt, pkt_len, &env_len);
 	int event = t == T_CB	   ? SS_TK_EVENT_FORMATTED_SMS_CB :
 		    t == T_SMS_UPD ? SS_TK_EVENT_FORMATTED_SMS_PP_UPD :
+		    t == T_USSD	   ? SS_TK_EVENT_FORMATTED_USSD :
 				     SS_TK_EVENT_FORMATTED_SMS_PP_ENV;
 
 	if (main_ctx)
@@ -1932,7 +2025,7 @@ static int receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_
 	struct keys keys;
 	struct ss_list cntr_path;
 	struct ss_buf *msg;
-	struct script_result res;
+	struct script_result res = { .len = 0, .error = false };
 	uint8_t *script = NULL, rsc, app_msl;
 	size_t script_len = 0, cntr_record, data_at;
 	uint64_t cntr = 0;
@@ -1942,6 +2035,7 @@ static int receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_
 	memset(&keys, 0, sizeof(keys));
 	ss_fs_init(&cntr_path);
 
+	p.ussd = t == T_USSD;
 	rc = open_packet(&p, &keys, cmd_packet, cmd_packet_len, &script, &script_len, &rsc);
 	if (rc)
 		goto out;
@@ -1950,7 +2044,7 @@ static int receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_
 	if (rsc == RSC_POR_OK && tar_is_ram(p.tar) && p.in_int != INT_CC)
 		rsc = RSC_INSUFFICIENT_SECURITY;
 	if (rsc != RSC_POR_OK) {
-		rc = t != T_SMS_PP ? 0 : answer_error(rsc, &p, &keys, response_len, response, sms_response);
+		rc = !answered(t) ? 0 : answer_error(rsc, &p, &keys, response_len, response, sms_response);
 		goto out;
 	}
 
@@ -1961,7 +2055,7 @@ static int receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_
 	}
 	rsc = check_cntr(&p, &cntr);
 	if (rsc != RSC_POR_OK) {
-		rc = p.in_int == INT_CC && t == T_SMS_PP ?
+		rc = p.in_int == INT_CC && answered(t) ?
 			     answer_error(rsc, &p, &keys, response_len, response, sms_response) :
 			     SS_SW_WARN_UNCHANGED;
 		goto out;
@@ -1996,7 +2090,7 @@ static int receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_
 	}
 	/* no response packet for a Cell Broadcast message (TS 31.115 5.3)
 	 * or a message stored in EF.SMS */
-	if (t != T_SMS_PP) {
+	if (!answered(t)) {
 		ss_buf_free(msg);
 		*response_len = 0;
 		rc = 0;
@@ -2034,6 +2128,16 @@ int ss_uicc_remote_cmd_receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_
 			       struct ss_buf **sms_response, struct ss_context *main_ctx)
 {
 	return receive(cmd_packet_len, cmd_packet, response_len, response, sms_response, main_ctx, T_SMS_PP);
+}
+
+int ss_uicc_remote_cmd_receive_ussd(size_t um_len, uint8_t *um, size_t *response_len, uint8_t *response,
+				    struct ss_context *main_ctx)
+{
+	if (um_len < 1 || um[0] != USSD_CPI) {
+		*response_len = 0;
+		return SS_SW_ERR_DATA;
+	}
+	return receive(um_len - 1, um + 1, response_len, response, NULL, main_ctx, T_USSD);
 }
 
 void ss_uicc_remote_cmd_receive_cb(size_t cmd_packet_len, uint8_t *cmd_packet, struct ss_context *main_ctx)

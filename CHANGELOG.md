@@ -330,6 +330,37 @@ CC BY-SA 4.0.
   comparisons, kept over SUSPEND UICC (state version 2). The `jcvm_test`
   script command `install` takes the system specific parameters. Test
   applets GpApp (a Global Services Application), GpCvm and Echo.
+- USSD download (3GPP TS 31.111 7.6) and the remaining (U)SAT events of TS
+  31.130: a USSD string of TS 31.115 6 (DCS '96', PFI, CCF of concatenated
+  strings, the CPI '03') carries a command packet for remote management or for
+  the TAR of a toolkit application (EVENT_FORMATTED_USSD, data deciphered); the
+  response packet (RPI '04') goes back after the PFI in the answer. Other strings
+  go to EVENT_UNFORMATTED_USSD. The 3GPP event downloads (I-WLAN access status,
+  network rejection, CSG and CAG cell selection, IMS registration, incoming IMS
+  data, data connection status change) trigger their events and are in SET UP
+  EVENT LIST. New: `ss_uicc_remote_cmd_receive_ussd()`, the event constants in
+  `toolkit.h`.
+- `uicc.usim.toolkit` of TS 31.130 for Java Card applets: the
+  USATEnvelopeHandler (USATEnvelopeHandlerSystem) with the TP-UDL, user data,
+  short message and secured data of short messages, Cell Broadcast messages and
+  USSD strings; `uicc.usim.suci`: SUCIRegistry keeps one SUCICalculator per
+  USIM (kept over a restart, gone with the applet's package), whose getSUCI()
+  answers GET IDENTITY in SUCI context ('6F00' after an exception);
+  `uicc.usim.access` (constants). The API tables have the packages of TS
+  31.130. New: `ss_suci_calculator_set()`, `ss_suci_usim_aid()`, `jc_usim.c`.
+- `uicc.usim.geolocation` of TS 31.130: GeoLocationBuilder and GeoLocation with
+  the Geographical Location Parameters of TS 31.111 8.94 (checked ranges, alpha
+  and icon identifiers); performGeoLocationRequest() sends GEOGRAPHICAL LOCATION
+  REQUEST ('16') to a terminal with class "n" and waits for its TERMINAL
+  RESPONSE (FUNCTION_DISABLED, UNABLE_TO_PROCESS_COMMAND, one request at a
+  time); the ENVELOPE (Geographical Location Reporting, 'DD') goes to the
+  listener with a GeoLocationInfo: latitude and longitude in degrees, minutes
+  and seconds (a point of TS 23.032 or the centroid of a polygon; $--RMC,
+  $--GGA, $--GLL, $--GNS), altitude, the velocity fields, the buffer of the
+  location. New: `ss_uicc_cat_geo_set()`.
+- Test applet `org.openuicc.jctest.usat` for the three packages (built with the
+  sources of TS 31.130 Annex A, `USIM_API` of `tests/javacard/build.sh`) and
+  script `usat_toolkit` (test `jcvm_usat`) from `tests/jcvm/gen_usat.py`.
 - Fixed: the PC/SC tests waited for a pcscd stopped by the test before them.
 - RandomData refuses to generate no bytes (ILLEGAL_VALUE, as the reference
   implementation); script `crypto_random`.

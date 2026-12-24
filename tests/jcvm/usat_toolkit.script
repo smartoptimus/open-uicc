@@ -1,0 +1,182 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+# uicc.usim.toolkit of 3GPP TS 31.130 (tests/javacard usat applet), made by
+# gen_usat.py: the (U)SAT events (TS 31.130 6.2) and the USATEnvelopeHandler.
+# The log of an event ('30'): event, BER tag, getTPUDLOffset,
+# getUserDataLength, getShortMessageOffset, getShortMessageLength,
+# getSecuredDataOffset, getSecuredDataLength ('80xx': ToolkitException xx),
+# then 8 bytes of the secured data or of the short message. The toolkit
+# parameters give priority 1, menu texts of 16 bytes, MSL '06' and TAR
+# 'C00021'
+load usat
+install F05549434390 F0554943439001 F0554943439001 - 800C0100100000010603C0002100
+select 00A4040007F055494343900100
+# outside processToolkit(): HANDLER_NOT_AVAILABLE
+no-handler 8031000000
+# the CAT session: SET UP EVENT LIST with the 3GPP events
+tp 8010000014ffffffffffffffffffffffffffffffffffffffff
+setup-events 8012000013
+tr-events 801400000C810301050082028281830100
+# EVENT_FORMATTED_SMS_PP_ENV: the data deciphered; 'BEEF' in the
+# response packet
+# 027100001c12c00021246d0e327d6b25bbabbc6dc25ed65bc4615020249cc9e8209000
+formatted-sms 80c2000044d142820283818b3c40039121437ff6624080119342802d02700000281516196565c00021c1c1e8f106dfb3de020b8d2e2ab0ddd8d39287af49b93669bd6b84e122444e10
+log 8030000000
+# EVENT_UNFORMATTED_SMS_PP_ENV: 8-bit data, then 7-bit data with a user
+# data header (7 septets for it)
+# beef9000
+unformatted-sms 80c2000021d11f820283818b1904039121430004624080119342800a706c61696e2074657874
+log 8030000000
+# beef9000
+unformatted-sms-7bit 80c2000022d120820283818b1a44039121430000624080119342800c050a03000000d0329bfd06
+log 8030000000
+# EVENT_FORMATTED_SMS_CB (message identifier '1080'): no response
+formatted-cb 80c2000060d25e820283818c5840101080041100281516196565c00021b6e01aaa3f25aad6ff5c4b66778979740fd7175482f1608e3538c1da1ea714c42b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b
+log 8030000000
+# EVENT_UNFORMATTED_SMS_CB
+unformatted-cb 80c2000060d25e820283818c584010123404116e6577732b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b
+log 8030000000
+# EVENT_FORMATTED_USSD: DCS '96', PFI '01', CPI '03'; the answer is the
+# PFI and the response packet with 'BEEF'
+# 0104001c12c00021e2ee95019380e83e45efdda936d93c6f3f214db42417d15b9000
+formatted-ussd 80c200002dd92b820283818a2596010300201516196565c00021b7b38be62c2bf8baed0af8210f58f6b0daeb402a18d6eaa9
+log 8030000000
+# EVENT_UNFORMATTED_USSD
+# beef9000
+unformatted-ussd 80c200000ed90c820283818a060f2a31303023
+log 8030000000
+# EVENT_EVENT_DOWNLOAD_NETWORK_REJECTION: no short message
+network-rejection 80c200000fd60d990112820282813f0108f50103
+log 8030000000
+# uicc.usim.suci: the applet as the SUCI calculator of the USIM; GET
+# IDENTITY (SUCI context) on channel 1 in the USIM. First the SUCI of the
+# USIM itself (profile A, a random ephemeral key: the length)
+open ch1
+select-usim 01a4040c10a0000000871002ffffffff8907090000
+suci-usim~ 8178000100
+# registered, again ('6902' ALREADY_REGISTERED), with the AID of the USIM,
+# with the AID of the ISIM (SystemException ILLEGAL_VALUE)
+register 8032000000
+register-again 8032000000
+register-usim 8032000007a0000000871002
+register-isim 8032000007a0000000871004
+# the SUCI of the applet; an exception in getSUCI(), a length past the
+# buffer: '6F00'
+suci-applet 8178000100
+mode-exception 8034010000
+suci-exception 8178000100
+mode-length 8034020000
+suci-length 8178000100
+mode-suci 8034000000
+# the registration stays over a restart
+restart
+select 00A4040007F055494343900100
+open ch1
+select-usim 01a4040c10a0000000871002ffffffff8907090000
+suci-restart 8178000100
+# deregistered: with the AID of the ISIM, then with that of the USIM, then
+# again ('6903' NOT_REGISTERED); the USIM calculates again
+deregister-isim 8033000007a0000000871004
+deregister-usim 8033000010a0000000871002ffffffff8907090000
+deregister-again 8033000000
+suci-usim-again~ 8178000100
+# uicc.usim.geolocation: GEOGRAPHICAL LOCATION REQUEST from processToolkit()
+# (EVENT_DOWNLOAD_USER_ACTIVITY). The terminal profile of 20 bytes has no
+# class 'n': UNABLE_TO_PROCESS_COMMAND ('6A03')
+select 00A4040007F055494343900100
+geo-no-class-n 80c2000009d60799010482028281
+# 00106a039000
+log 8030000000
+# a terminal with class 'n' (byte 30, b6): a new CAT session
+tp-geo 8010000020ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+setup-events 8012000014
+tr-events 801400000C810301050082028281830100
+# the parameters, and those out of range ('6A01' INCORRECT_PARAMETERS)
+geo-hacc 8035001000
+geo-vert 8035018100
+geo-vel 8035020100
+geo-gad 8035030300
+geo-nmea 8035040100
+geo-time 8035050400
+geo-icon 80350600020101
+geo-alpha 803507000785055768657265
+# 6a01
+geo-hacc-bad 8035008000
+# 6a01
+geo-time-bad 8035050800
+# 6a01
+geo-icon-bad 80350600020201
+# 6a01
+geo-vel-bad 8035020200
+# the request: the command, its TERMINAL RESPONSE; another request while
+# the location is awaited ('6A06' LOCATION_REQUEST_PROCESSING)
+# 911e
+geo-request 80c2000009d60799010482028281
+# d01c810301160082028182850557686572659e020101f6061081010301049000
+fetch-geo 801200001E
+tr-geo 801400000c810301160082028281830100
+# 001000009000
+log 8030000000
+geo-again 80c2000009d60799010482028281
+# 00106a069000
+log 8030000000
+# Geographical Location Reporting: ellipsoid point with altitude (500 m)
+# and horizontal with vertical velocity (bearing 300, 50 km/h, up 10 km/h)
+geo-report-gad 80c2000018dd168202828177100980457c2501ac3401f405112c00320a
+# 00000030331700021507000001f4112c00321400000aeeee0003eeee000300100980457c9000
+log 8030000000
+# ME currently unable ('20'): FUNCTION_DISABLED ('6A02'); a reporting
+# without a request is an unrecognized envelope
+# 911e
+geo-request 80c2000009d60799010482028281
+# d01c810301160082028182850557686572659e020101f6061081010301049000
+fetch-geo 801200001E
+tr-geo-unable 801400000d81030116008202828183022000
+# 00106a029000
+log 8030000000
+geo-report-none 80c2000013dd1182028281770b0980457c2501ac3401f400
+# $GPGGA: latitude, longitude, altitude (545.4 + 46.9 m), no velocity
+# 911e
+geo-request 80c2000009d60799010482028281
+# d01c810301160082028182850557686572659e020101f6061081010301049000
+fetch-geo 801200001E
+tr-geo 801400000c810301160082028281830100
+geo-report-gga 80c200004bdd498202828178432447504747412c3132333531392c343830372e3033382c4e2c30313133312e3030302c452c312c30382c302e392c3534352e342c4d2c34362e392c4d2c2c2a34370d0a
+# 000000300702000b1f0000000250eeee0003eeee0003eeee0003eeee00030040244750479000
+log 8030000000
+# $GPRMC after another sentence: speed (22.4 knots: 41 km/h) and course
+# (84.4), western longitude, no altitude
+# 911e
+geo-request 80c2000009d60799010482028281
+# d01c810301160082028182850557686572659e020101f6061081010301049000
+fetch-geo 801200001E
+tr-geo 801400000c810301160082028281830100
+geo-report-rmc 80c2000074dd7282028281786c2447505a44412c3230313533302e30302c30342c30372c323030322c30302c30302a36300d0a244750524d432c3132333531392c412c343830372e3033382c4e2c30313133312e3030302c572c3032322e342c3038342e342c3233303339342c3030332e312c572a36410d0a
+# 000000300702800b1f00eeee000380540029eeee0003eeee0003eeee00030040244750529000
+log 8030000000
+# a polygon of three points (the centroid), velocity with uncertainty
+# 911e
+geo-request 80c2000009d60799010482028281
+# d01c810301160082028182850557686572659e020101f6061081010301049000
+fetch-geo 801200001E
+tr-geo 801400000c810301160082028281830100
+geo-report-polygon 80c2000024dd2282028281771c1353b0369d6b851eb012346b9753b05b056b72ea07325a0078050703
+# 00008021353b00970b3beeee0003305a007836000005380000073c000003001c1353b0369000
+log 8030000000
+# a reporting without location: INCORRECT_INFORMATION ('EEEE0005'), an
+# empty buffer
+# 911e
+geo-request 80c2000009d60799010482028281
+# d01c810301160082028182850557686572659e020101f6061081010301049000
+fetch-geo 801200001E
+tr-geo 801400000c810301160082028281830100
+geo-report-empty 80c2000006dd0482028281
+# 0000eeee0005eeee0005eeee0005eeee0005eeee0005eeee0005eeee000500009000
+log 8030000000
+# a card reset drops the request
+# 911e
+geo-request 80c2000009d60799010482028281
+# d01c810301160082028182850557686572659e020101f6061081010301049000
+fetch-geo 801200001E
+tr-geo 801400000c810301160082028281830100
+reset
+geo-report-after-reset 80c2000011dd0f8202828177090700457c2501ac3400

@@ -14,6 +14,14 @@ TAR, on the test profile (profile/perso.apdu):
   and of two pages (EVENT_UNFORMATTED_SMS_CB), a secured one with message
   identifier '1080' for TAR 'C00001' (EVENT_FORMATTED_SMS_CB, TS 31.115 5);
 - MO short message control (EVENT_MO_SHORT_MESSAGE_CONTROL_BY_NAA);
+- USSD download (TS 31.111 7.6): a USSD string of TS 31.115 6 (DCS '96',
+  PFI, the CPI '03' before the command packet) for TAR 'C00001', single and
+  in two strings with a CCF (EVENT_FORMATTED_USSD), with the response packet
+  (RPI '04') after the PFI in the answer; an unformatted one
+  (EVENT_UNFORMATTED_USSD); one for a TAR nobody has;
+- the event downloads of 3GPP TS 31.111 8.25 for application B: network
+  rejection, CSG cell selection, IMS registration, incoming IMS data, data
+  connection status change, CAG cell selection;
 - short messages stored by UPDATE RECORD of EF.SMS of the USIM: a secured one for TAR 'C00001' (EVENT_FORMATTED_SMS_PP_UPD) and an
   unformatted one (EVENT_UNFORMATTED_SMS_PP_UPD), only with the record
   status '03' (to be read).
@@ -65,9 +73,10 @@ def tlv(tag, value):
     return bytes([tag]) + ber(len(value)) + value
 
 
-def packet(tar, cntr, data, spi1=0x16, spi2=0x19):
+def packet(tar, cntr, data, spi1=0x16, spi2=0x19, cpi=b""):
     """the command packet from CPL on (TS 102 225 5.1.1): checksum, then
-    ciphering of the part after TAR"""
+    ciphering of the part after TAR; the checksum covers a CPI before CPL
+    (USSD, TS 31.115 6.1)"""
     use_cc = (spi1 & 3) == 2
     ilen = 8 if use_cc else 0
     cipher = spi1 & 0x04
@@ -75,27 +84,31 @@ def packet(tar, cntr, data, spi1=0x16, spi2=0x19):
     sec_len = 6 + ilen + len(data) + pad
     hdr = bytes([0, 8 + sec_len, 13 + ilen, spi1, spi2, KX, KX]) + hx(tar) + cntr.to_bytes(5, "big") + bytes([pad])
     body = data + b"\0" * pad
-    chk = mac(KID, hdr + body) if use_cc else b""
+    chk = mac(KID, cpi + hdr + body) if use_cc else b""
     sec = hdr[10:] + chk + body
     if cipher:
         sec = tdes(KIC, sec)
     return hdr[:10] + sec
 
 
-def response(tar, cntr, rsc, data, spi2=0x19):
-    """the response packet (TS 102 225 5.2, padding '80' then '00')"""
+def response(tar, cntr, rsc, data, spi2=0x19, ussd=False):
+    """the response packet (TS 102 225 5.2, padding '80' then '00'): after
+    the UDH '027100' of a short message, or after the RPI '04' of a USSD
+    string (TS 31.115 6.3)"""
     use_cc = ((spi2 >> 2) & 3) == 2
     ilen = 8 if use_cc else 0
     cipher = spi2 & 0x10
     pad = (8 - (5 + 2 + ilen + len(data)) % 8) % 8 if cipher else 0
     padding = (b"\x80" + b"\0" * (pad - 1)) if pad else b""
-    total = 16 + ilen + len(data) + pad
-    hdr = (hx("027100") + (total - 5).to_bytes(2, "big") + bytes([10 + ilen]) + hx(tar) +
+    rpi = hx("04") if ussd else hx("027100")
+    total = len(rpi) + 13 + ilen + len(data) + pad
+    hdr = (rpi + (total - len(rpi) - 2).to_bytes(2, "big") + bytes([10 + ilen]) + hx(tar) +
            cntr.to_bytes(5, "big") + bytes([pad, rsc]))
     chk = mac(KID, hdr + data + padding) if use_cc else b""
     pkt = hdr + chk + data + padding
     if cipher:
-        pkt = pkt[:9] + tdes(KIC, pkt[9:])
+        n = len(rpi) + 6
+        pkt = pkt[:n] + tdes(KIC, pkt[n:])
     return pkt
 
 
@@ -193,6 +206,40 @@ step("UPDATE RECORD EF.SMS: formatted, to be read",
 step("UPDATE RECORD EF.SMS: unformatted, to be read", hx("00dc0204b0") + sms_record(0x03, deliver(b"stored text")),
      0x9000)
 step("UPDATE RECORD EF.SMS: read already", hx("00dc0104b0") + sms_record(0x01, deliver(b"old")), 0x9000)
+
+# USSD download (TS 31.111 7.6, 9.1 'D9'): device identities (network to
+# UICC), the USSD string (DCS, then the string)
+def ussd(dcs, string):
+    return apdu(tlv(0xD9, hx("82028381") + tlv(0x8A, bytes([dcs]) + string)))
+
+
+# EVENT_FORMATTED_USSD: PFI '01' (TS 31.115 annex A), CPI '03', the packet;
+# A posts 'CAFE', the answer is the PFI and the response packet
+um = hx("03") + packet(TAR_A, 6, b"USSD for A", cpi=hx("03"))
+step("formatted USSD for TAR C00001", ussd(0x96, hx("01") + um), 0x9000,
+     hx("01") + response(TAR_A, 6, 0x00, hx("cafe"), ussd=True))
+# in two strings: PFI '05' with a CCF (reference, number, sequence number)
+um = hx("03") + packet(TAR_A, 7, b"a longer USSD message for A in two strings", cpi=hx("03"))
+step("formatted USSD, string 1 of 2", ussd(0x96, hx("05" "4402" "01") + um[:30]), 0x9000)
+step("formatted USSD, string 2 of 2", ussd(0x96, hx("05" "4402" "02") + um[30:]), 0x9000,
+     hx("01") + response(TAR_A, 7, 0x00, hx("cafe"), ussd=True))
+step("formatted USSD for a TAR nobody has", ussd(0x96, hx("0103") + packet("c00002", 8, b"nobody", cpi=hx("03"))),
+     0x6200)
+# EVENT_UNFORMATTED_USSD: A first, it posts '0102'
+step("unformatted USSD", ussd(0x0f, b"*100#"), 0x9000, hx("0102"))
+
+
+# event downloads (TS 31.111 7.5) of the 3GPP events for B
+def event(value, objects):
+    return apdu(tlv(0xD6, tlv(0x99, bytes([value])) + hx("82028281") + objects))
+
+
+step("EVENT DOWNLOAD network rejection", event(0x12, hx("3f0108" "f50103")), 0x9000)
+step("EVENT DOWNLOAD CSG cell selection", event(0x15, hx("d50101")), 0x9000)
+step("EVENT DOWNLOAD IMS registration", event(0x17, hx("f80100")), 0x9000)
+step("EVENT DOWNLOAD incoming IMS data", event(0x18, hx("f603616263")), 0x9000)
+step("EVENT DOWNLOAD data connection status change", event(0x1D, hx("9d0100")), 0x9000)
+step("EVENT DOWNLOAD CAG cell selection", event(0x1E, hx("aa0100")), 0x9000)
 
 print("/* SPDX-License-Identifier: CC-BY-SA-4.0 */")
 print("/* generated by gen_vectors.py */")

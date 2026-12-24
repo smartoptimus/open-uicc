@@ -62,6 +62,18 @@ struct ss_cb_rx {
 	uint8_t *content;
 };
 
+/* USSD strings of a concatenated USSD message (TS 31.115 annex A, TS
+ * 31.130 6.2): DCS, PFI and CCF of the last string, the UM of each */
+#define SS_USSD_PARTS 8
+#define SS_USSD_HDR_LEN 5
+struct ss_ussd_rx {
+	uint8_t hdr[SS_USSD_HDR_LEN];
+	uint8_t total;
+	uint8_t received;
+	uint8_t *um[SS_USSD_PARTS];
+	uint8_t um_len[SS_USSD_PARTS];
+};
+
 /* State of the CAT Runtime Environment in a card session */
 struct ss_cat_re {
 	/* TERMINAL PROFILE received: a CAT session */
@@ -98,10 +110,12 @@ struct ss_cat_re {
 	/* the secured data of a _FORMATTED_ event being triggered */
 	const uint8_t *secured;
 	size_t secured_len;
-	/* the SMS-PP or Cell Broadcast download ENVELOPE being processed */
+	/* the SMS-PP, Cell Broadcast or USSD download ENVELOPE being
+	 * processed */
 	const uint8_t *env;
 	size_t env_len;
 	struct ss_cb_rx cb;
+	struct ss_ussd_rx ussd;
 };
 
 void ss_cat_re_reset(struct ss_context *ctx);

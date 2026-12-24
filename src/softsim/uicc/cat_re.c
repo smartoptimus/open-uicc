@@ -180,10 +180,18 @@ static const struct {
 	{ 0x0E, SS_TK_EVENT_EVENT_DOWNLOAD_NETWORK_SEARCH_MODE_CHANGE },
 	{ 0x0F, SS_TK_EVENT_EVENT_DOWNLOAD_BROWSING_STATUS },
 	{ 0x10, SS_TK_EVENT_EVENT_DOWNLOAD_FRAMES_INFORMATION_CHANGED },
+	/* 3GPP TS 31.111 8.25 */
+	{ 0x11, SS_TK_EVENT_EVENT_DOWNLOAD_IWLAN_ACCESS_STATUS },
+	{ 0x12, SS_TK_EVENT_EVENT_DOWNLOAD_NETWORK_REJECTION },
 	{ 0x13, SS_TK_EVENT_EVENT_DOWNLOAD_HCI_CONNECTIVITY },
 	{ 0x14, SS_TK_EVENT_EVENT_DOWNLOAD_ACCESS_TECHNOLOGY_CHANGE_MULTIPLE },
+	{ 0x15, SS_TK_EVENT_EVENT_DOWNLOAD_CSG_CELL_SELECTION },
 	{ 0x16, SS_TK_EVENT_EVENT_DOWNLOAD_CONTACTLESS_STATE_REQUEST },
+	{ 0x17, SS_TK_EVENT_EVENT_DOWNLOAD_IMS_REGISTRATION },
+	{ 0x18, SS_TK_EVENT_EVENT_DOWNLOAD_INCOMING_IMS_DATA },
 	{ 0x1C, SS_TK_EVENT_POLL_INTERVAL_NEGOTIATION },
+	{ 0x1D, SS_TK_EVENT_EVENT_DOWNLOAD_DATA_CONNECTION_STATUS_CHANGE },
+	{ 0x1E, SS_TK_EVENT_EVENT_DOWNLOAD_CAG_CELL_SELECTION },
 };
 
 /* Handler availability */
@@ -752,9 +760,12 @@ static bool event_defined(int event)
 	case SS_TK_EVENT_TERMINAL_CAPABILITY:
 		return true;
 	default:
-		/* 30, 31 and 33 are not defined */
-		return event >= SS_TK_EVENT_PROFILE_DOWNLOAD && event <= SS_TK_EVENT_POLL_INTERVAL_NEGOTIATION &&
-		       event != 30 && event != 31 && event != 33;
+		/* 1 to 37 (TS 102 241 table 1, TS 31.130 table 1), the 3GPP
+		 * events 118 to 122 */
+		return (event >= SS_TK_EVENT_PROFILE_DOWNLOAD &&
+			event <= SS_TK_EVENT_EVENT_DOWNLOAD_DATA_CONNECTION_STATUS_CHANGE) ||
+		       (event >= SS_TK_EVENT_EVENT_DOWNLOAD_CAG_CELL_SELECTION &&
+			event <= SS_TK_EVENT_UNFORMATTED_USSD);
 	}
 }
 
@@ -777,7 +788,7 @@ int ss_tk_set_event(struct ss_toolkit *tk, int event)
 		return -EPERM;
 	/* the formatted events need a TAR (TS 31.130 6.3) */
 	if ((event == SS_TK_EVENT_FORMATTED_SMS_PP_ENV || event == SS_TK_EVENT_FORMATTED_SMS_PP_UPD ||
-	     event == SS_TK_EVENT_FORMATTED_SMS_CB) &&
+	     event == SS_TK_EVENT_FORMATTED_SMS_CB || event == SS_TK_EVENT_FORMATTED_USSD) &&
 	    tk->rec.tar_count == 0)
 		return -ENOENT;
 	/* only one application for call control (TS 102 241 6.2) and MO
@@ -1267,6 +1278,10 @@ uint8_t ss_tk_envelope_tag(const struct ss_toolkit *tk)
 	case SS_TK_EVENT_FORMATTED_SMS_CB:
 	case SS_TK_EVENT_UNFORMATTED_SMS_CB:
 		return 0xD2;
+	case SS_TK_EVENT_FORMATTED_USSD:
+	case SS_TK_EVENT_UNFORMATTED_USSD:
+		/* USSD download (TS 31.111 9.1) */
+		return 0xD9;
 	case SS_TK_EVENT_EXTERNAL_FILE_UPDATE:
 	case SS_TK_EVENT_REMOTE_FILE_UPDATE:
 	case SS_TK_EVENT_APPLICATION_DESELECT:
@@ -1853,8 +1868,14 @@ void ss_cat_re_poll(struct ss_context *ctx)
 
 void ss_cat_re_free(struct ss_context *ctx)
 {
+	unsigned int i;
+
 	SS_FREE(ctx->cat_re.cb.content);
 	ctx->cat_re.cb.content = NULL;
+	for (i = 0; i < SS_USSD_PARTS; i++) {
+		SS_FREE(ctx->cat_re.ussd.um[i]);
+		ctx->cat_re.ussd.um[i] = NULL;
+	}
 }
 
 void ss_cat_re_reset(struct ss_context *ctx)
@@ -2141,7 +2162,7 @@ int ss_cat_re_formatted(struct ss_context *ctx, int event, const uint8_t *tar, c
 
 	/* the envelope response becomes the additional response data of
 	 * the response packet */
-	if (rsp && event == SS_TK_EVENT_FORMATTED_SMS_PP_ENV) {
+	if (rsp && (event == SS_TK_EVENT_FORMATTED_SMS_PP_ENV || event == SS_TK_EVENT_FORMATTED_USSD)) {
 		apdu = SS_ALLOC(struct ss_apdu);
 		if (!apdu)
 			return -ENOMEM;
@@ -2178,7 +2199,7 @@ int ss_cat_re_unformatted(struct ss_apdu *apdu, int event, const uint8_t *env, s
 	apdu->rsp_len = 0;
 	apdu->sw = 0;
 	/* only the first application can post a response (TS 31.130 6.2) */
-	if (event == SS_TK_EVENT_UNFORMATTED_SMS_PP_ENV)
+	if (event == SS_TK_EVENT_UNFORMATTED_SMS_PP_ENV || event == SS_TK_EVENT_UNFORMATTED_USSD)
 		avail |= AV_ENV_RESPONSE;
 	n = trigger(apdu->ctx, event, env, env_len, avail, NULL, NULL, apdu, &busy);
 	SS_LOGP(SPROACT, LDEBUG, "unformatted event %d: %d applications triggered\n", event, n);

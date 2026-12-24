@@ -23,6 +23,7 @@
 #include "uicc_cat.h"
 #include "uicc_remote_cmd.h"
 #include "uicc_sms_rx.h"
+#include "utils.h"
 
 /* The template of an ENVELOPE: tag, then a length of one byte or '81' xx;
  * false when malformed */
@@ -210,6 +211,136 @@ static int cb_download(struct ss_apdu *apdu, const uint8_t *value, size_t value_
 	return rc;
 }
 
+/* USSD download (TS 31.111 7.6) and the USSD string object (8.17): the
+ * DCS, then the string; DCS '96' with a PFI of TS 31.115 annex A ('x01')
+ * carries data of TS 31.115, in parts when the PFI has a CCF */
+#define BTAG_USSD_DOWNLOAD 0xD9
+#define TAG_USSD_STRING 0x0A
+#define USSD_DCS_DATA 0x96
+#define USSD_PFI_FORMAT 0x03
+#define USSD_PFI_31115 0x01
+#define USSD_PFI_CCF 0x04
+#define USSD_CPI 0x03
+#define USSD_RSP_MAX 182
+
+static void ussd_clear(struct ss_ussd_rx *u)
+{
+	unsigned int i;
+
+	for (i = 0; i < SS_USSD_PARTS; i++)
+		SS_FREE(u->um[i]);
+	memset(u, 0, sizeof(*u));
+}
+
+/* A part of a concatenated message (CCF: reference, number of strings,
+ * sequence number); the message (header of the last string, the UMs) when
+ * it is complete, NULL else; *bad for a string to ignore */
+static uint8_t *ussd_collect(struct ss_ussd_rx *u, const uint8_t *s, size_t len, size_t *msg_len, bool *bad)
+{
+	uint8_t ref = s[2], total = s[3], seq = s[4], *msg;
+	size_t n = len - SS_USSD_HDR_LEN, pos;
+	unsigned int i;
+
+	*bad = false;
+	if (!total || !seq || seq > total || total > SS_USSD_PARTS) {
+		SS_LOGP(SPROACT, LERROR, "USSD CCF %02x%02x%02x, string ignored\n", ref, total, seq);
+		*bad = true;
+		return NULL;
+	}
+	if (!u->total || u->hdr[2] != ref || u->total != total)
+		ussd_clear(u);
+	u->total = total;
+	memcpy(u->hdr, s, SS_USSD_HDR_LEN);
+	SS_FREE(u->um[seq - 1]);
+	u->um[seq - 1] = SS_ALLOC_N(n ? n : 1);
+	if (!u->um[seq - 1]) {
+		ussd_clear(u);
+		*bad = true;
+		return NULL;
+	}
+	memcpy(u->um[seq - 1], s + SS_USSD_HDR_LEN, n);
+	u->um_len[seq - 1] = (uint8_t)n;
+	u->received |= (uint8_t)(1u << (seq - 1));
+	if (u->received != (uint8_t)((1u << total) - 1))
+		return NULL;
+	*msg_len = SS_USSD_HDR_LEN;
+	for (i = 0; i < total; i++)
+		*msg_len += u->um_len[i];
+	msg = SS_ALLOC_N(*msg_len);
+	if (msg) {
+		memcpy(msg, u->hdr, SS_USSD_HDR_LEN);
+		for (pos = SS_USSD_HDR_LEN, i = 0; i < total; pos += u->um_len[i], i++)
+			memcpy(msg + pos, u->um[i], u->um_len[i]);
+	}
+	ussd_clear(u);
+	return msg;
+}
+
+/* USSD download: a message of TS 31.115 for its TAR (a command packet)
+ * with the answer in the response, else to the applications registered to
+ * EVENT_UNFORMATTED_USSD (TS 31.130 6.2) */
+static int ussd_download(struct ss_apdu *apdu, const uint8_t *value, size_t value_len)
+{
+	const uint8_t *s;
+	uint8_t *msg = NULL, *env;
+	size_t len, msg_len = 0, hdr, size, env_len;
+	bool bad;
+	int rc;
+
+	if (!ss_tk_find_tlv(value, value_len, TAG_USSD_STRING, &s, &len) || len < 1)
+		return SS_SW_ERR_DATA;
+	if (s[0] != USSD_DCS_DATA || len < 2 || (s[1] & USSD_PFI_FORMAT) != USSD_PFI_31115) {
+		rc = unformatted_event(apdu, SS_TK_EVENT_UNFORMATTED_USSD, value, value_len, TAG_USSD_STRING, s, len);
+		return rc == -ENOENT ? 0 : rc;
+	}
+	hdr = (s[1] & USSD_PFI_CCF) ? SS_USSD_HDR_LEN : 2;
+	if (len < hdr)
+		return SS_SW_ERR_DATA;
+	if (hdr == SS_USSD_HDR_LEN) {
+		msg = ussd_collect(&apdu->ctx->cat_re.ussd, s, len, &msg_len, &bad);
+		if (!msg)
+			return 0; /* a string ignored, or more to come */
+	} else {
+		msg = SS_ALLOC_N(len);
+		if (!msg)
+			return SS_SW_ERR_MEMORY;
+		memcpy(msg, s, len);
+		msg_len = len;
+	}
+	/* the ENVELOPE with the whole message */
+	size = value_len + msg_len + 4;
+	env = SS_ALLOC_N(size);
+	env_len = env ? ss_cat_re_env_replace(env, size, value, value_len, TAG_USSD_STRING, msg, msg_len) : 0;
+	if (!env_len) {
+		SS_FREE(env);
+		SS_FREE(msg);
+		return SS_SW_ERR_MEMORY;
+	}
+	if (msg_len > hdr && msg[hdr] == USSD_CPI) {
+#ifdef CONFIG_DISABLE_SMS
+		rc = 0;
+#else
+		apdu->ctx->cat_re.env = env;
+		apdu->ctx->cat_re.env_len = env_len;
+		apdu->rsp_len = sizeof(apdu->rsp) < USSD_RSP_MAX ? sizeof(apdu->rsp) : USSD_RSP_MAX;
+		rc = ss_uicc_remote_cmd_receive_ussd(msg_len - hdr, msg + hdr, &apdu->rsp_len, apdu->rsp, apdu->ctx);
+		apdu->ctx->cat_re.env = NULL;
+		apdu->ctx->cat_re.env_len = 0;
+		if (rc != 0)
+			apdu->rsp_len = 0;
+#endif
+	} else {
+		rc = ss_cat_re_unformatted(apdu, SS_TK_EVENT_UNFORMATTED_USSD, env, env_len);
+		if (rc == -ENOENT)
+			rc = 0;
+	}
+	ss_memzero(msg, msg_len);
+	ss_memzero(env, env_len);
+	SS_FREE(msg);
+	SS_FREE(env);
+	return rc;
+}
+
 int ss_uicc_cat_cmd_term_profile(struct ss_apdu *apdu)
 {
 	struct ss_proactive_ctx *pc = &apdu->ctx->proactive;
@@ -222,6 +353,15 @@ int ss_uicc_cat_cmd_term_profile(struct ss_apdu *apdu)
 	/* a CAT session: EVENT_PROFILE_DOWNLOAD, SET UP MENU and others */
 	ss_cat_re_profile(apdu->ctx);
 	return 0;
+}
+
+#define BTAG_GEO_REPORTING 0xDD
+
+static ss_uicc_cat_geo_fn geo_fn;
+
+void ss_uicc_cat_geo_set(ss_uicc_cat_geo_fn fn)
+{
+	geo_fn = fn;
 }
 
 int ss_uicc_cat_cmd_envelope(struct ss_apdu *apdu)
@@ -240,6 +380,14 @@ int ss_uicc_cat_cmd_envelope(struct ss_apdu *apdu)
 		return sms_pp_download(apdu, value, value_len);
 	if (tag == BTAG_CB_DOWNLOAD)
 		return cb_download(apdu, value, value_len);
+	if (tag == BTAG_USSD_DOWNLOAD)
+		return ussd_download(apdu, value, value_len);
+	if (tag == BTAG_GEO_REPORTING && geo_fn) {
+		int rc = geo_fn(apdu->ctx, value, value_len);
+
+		if (rc != -ENOENT)
+			return rc == SS_SW_OK ? 0 : rc;
+	}
 	/* the other templates go to the toolkit applications */
 	return ss_cat_re_envelope(apdu, tag, value, value_len);
 }

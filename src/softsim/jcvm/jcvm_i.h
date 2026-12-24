@@ -71,6 +71,8 @@ typedef uint16_t jc_ref;
 #define JC_GP_CVMS 17
 #define JC_GP_UNDO 4
 #define JC_GP_CVM_SAVE_LEN 23
+/* SUCI calculators, one per USIM (jc_usim.c) */
+#define JC_SUCI_MAX 4
 /* bytes of persistent data a transaction can change (commit capacity) */
 #ifndef JC_COMMIT_CAPACITY
 #define JC_COMMIT_CAPACITY 4096
@@ -379,6 +381,8 @@ void jc_put_short(uint8_t *p, int16_t v);
 #define JC_BLOB_LOAD 0xCA000003u
 /* the Global Services of the GlobalPlatform registry (jc_gp.c) */
 #define JC_BLOB_GP_SERVICES 0xCA000004u
+/* the SUCI calculators of uicc.usim.suci (jc_usim.c) */
+#define JC_BLOB_SUCI 0xCA000005u
 #define JC_BLOB_PKG(slot) (0xCA000100u + (slot))
 
 int jc_store_load(struct jc_vm *vm);
@@ -430,6 +434,8 @@ enum jc_exc {
 	JC_EXC_TOOLKIT,
 	JC_EXC_UICC_SYSTEM,
 	JC_EXC_SUSPEND,
+	JC_EXC_SUCI,
+	JC_EXC_GEOLOCATION,
 	JC_EXC_COUNT
 };
 
@@ -528,10 +534,11 @@ extern const struct jc_hidden_def jc_hidden_keydes, jc_hidden_keyaes, jc_hidden_
 extern const struct jc_hidden_def jc_hidden_fileview, jc_hidden_adminfileview;
 extern const struct jc_hidden_def jc_hidden_tkedit, jc_hidden_tkberedit, jc_hidden_tkpro, jc_hidden_tkprsp,
 	jc_hidden_tkenv, jc_hidden_tkenvrsp, jc_hidden_tkreg, jc_hidden_tktcap, jc_hidden_gpreg, jc_hidden_gpsc,
-	jc_hidden_gpcvm, jc_hidden_gpopen;
+	jc_hidden_gpcvm, jc_hidden_gpopen, jc_hidden_geoloc, jc_hidden_geoinfo;
 extern const struct jc_native jc_natives_uicc[];
 extern const struct jc_native jc_natives_toolkit[];
 extern const struct jc_native jc_natives_gp[];
+extern const struct jc_native jc_natives_usim[];
 /* the TLV list of a ViewHandler as an FCP template (or BER-TLV) */
 /* the CAT Runtime Environment (jc_toolkit.c): trigger an applet; a status
  * word to answer with (> 0), 0 when it returned, -1 on an uncaught
@@ -542,6 +549,10 @@ int jc_tk_trigger(struct jc_vm *vm, int applet, struct ss_toolkit *tk);
 int jc_tk_resume(struct jc_vm *vm, struct ss_toolkit *tk);
 /* the callback of ProactiveHandler.send() (jc_runtime.c) */
 void jc_tk_response(const uint8_t *aid, size_t aid_len, struct ss_toolkit *tk);
+/* ProactiveHandler.send() of a proactive command (COMPREHENSION-TLVs,
+ * command details first) by the triggered applet: JC_SUSPEND, or -1 with
+ * a ToolkitException */
+int jc_tk_send(struct jc_vm *vm, const uint8_t *tlvs, size_t len);
 /* the end of a trigger or of the waiting applet: no handler available */
 void jc_tk_done(struct jc_vm *vm);
 /* a session ends or an applet is deleted (-1: all) */
@@ -739,6 +750,18 @@ struct jc_vm {
 		uint8_t key_ref;
 		uint8_t saved[JC_GP_CVM_SAVE_LEN];
 	} gp_undo[JC_GP_UNDO];
+	/* uicc.usim.geolocation (jc_usim.c): the waiting applet sent a
+	 * Geographical Location Request; the listener of the request that
+	 * waits for the Geographical Location Reporting, and its applet */
+	bool geo_wait;
+	jc_ref geo_listener;
+	int8_t geo_applet;
+	/* the SUCI calculator of each USIM (jc_usim.c) */
+	struct {
+		uint8_t aid_len;
+		uint8_t aid[16];
+		jc_ref calc;
+	} suci[JC_SUCI_MAX];
 	/* heap image: the copy holding the newest one, its sequence number */
 	uint8_t store_copy;
 	uint32_t store_seq;
@@ -773,6 +796,20 @@ uint16_t jc_gp_install_check(const uint8_t *params, size_t len);
 int jc_gp_install_record(const uint8_t *aid, size_t aid_len, const uint8_t *params, size_t len);
 void jc_gp_forget(const uint8_t *aid, size_t aid_len);
 void jc_gp_tx_end(struct jc_vm *vm, bool abort);
+/* uicc.usim (jc_usim.c): the SUCI calculators from storage, the start and
+ * the end of GET IDENTITY calling them, those of a context without applets
+ * dropped */
+void jc_usim_load(struct jc_vm *vm);
+void jc_usim_start(struct jc_vm *vm, bool on);
+void jc_usim_forget(struct jc_vm *vm, uint8_t ctx);
+/* the TERMINAL RESPONSE of a Geographical Location Request: its general
+ * result, -1 for none; the exception to resume the applet with */
+enum jc_exc jc_usim_geo_result(struct jc_vm *vm, int result, int16_t *reason);
+/* a new card session: no request waits */
+void jc_usim_reset(struct jc_vm *vm);
+/* the end of an entry of the runtime (jc_runtime.c): a transaction left
+ * open aborted, garbage collected, the heap saved */
+void jc_runtime_end(struct jc_vm *vm);
 /* javacard.framework.Resources */
 int jc_resources(struct jc_vm *vm, jc_word *r);
 int jc_resource_size(struct jc_vm *vm, jc_ref res, int16_t id, jc_word *r);

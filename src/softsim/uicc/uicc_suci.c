@@ -18,6 +18,9 @@
  * 9.11.3.4 from the type octet on: '01' (SUCI, IMSI), MCC and MNC (3
  * octets), routing indicator (2), protection scheme (1), home network
  * public key identifier (1), scheme output.
+ *
+ * A SUCI calculator registered by an application for the USIM (3GPP TS
+ * 31.130 9, ss_suci_calculator_set()) gives the SUCI in its place.
  */
 
 #include <errno.h>
@@ -300,6 +303,52 @@ static void choose_scheme(const struct ss_buf *info, uint8_t *scheme, uint8_t *k
 	}
 }
 
+static ss_suci_calculator_fn calculator;
+
+void ss_suci_calculator_set(ss_suci_calculator_fn fn)
+{
+	calculator = fn;
+}
+
+#define FID_DIR 0x2F00
+#define TAG_APP_TEMPLATE 0x61
+#define TAG_AID 0x4F
+
+size_t ss_suci_usim_aid(const uint8_t *aid, size_t aid_len, uint8_t *out)
+{
+	struct ss_list path;
+	struct ss_file *file;
+	size_t n = 0, no, records = 0;
+
+	if (aid && (aid_len < sizeof(aid_usim) || aid_len > 16 || memcmp(aid, aid_usim, sizeof(aid_usim)) != 0))
+		return 0;
+	ss_fs_init(&path);
+	if (ss_fs_select(&path, FID_DIR) == 0 && (file = ss_get_file_from_path(&path)) && file->fcp_file_descr)
+		records = file->fcp_file_descr->number_of_records;
+	/* application templates of EF.DIR: '61' L '4F' L AID ... */
+	for (no = 1; no <= records && !n; no++) {
+		struct ss_buf *r = ss_fs_read_file_record(&path, no);
+		const uint8_t *a;
+		size_t l;
+
+		if (!r)
+			break;
+		if (r->len >= 4 && r->data[0] == TAG_APP_TEMPLATE && r->data[2] == TAG_AID) {
+			a = r->data + 4;
+			l = r->data[3];
+			if (l <= 16 && 4 + l <= r->len && l >= sizeof(aid_usim) &&
+			    !memcmp(a, aid_usim, sizeof(aid_usim)) &&
+			    (!aid || (aid_len <= l && !memcmp(a, aid, aid_len)))) {
+				memcpy(out, a, l);
+				n = l;
+			}
+		}
+		ss_buf_free(r);
+	}
+	ss_path_reset(&path);
+	return n;
+}
+
 /* USIM active, current directory inside it, PIN1 verified: 0 or a SW */
 static int check_usim(const struct ss_lchan *lchan)
 {
@@ -341,6 +390,25 @@ int ss_uicc_suci_cmd_get_identity(struct ss_apdu *apdu)
 	    apdu->hdr.p2 == CONTEXT_SUCI_NSWO) {
 		sw = SS_SW_ERR_CONDITIONS;
 		goto out;
+	}
+
+	/* the SUCI calculator of an application for this USIM (TS 31.130 9) */
+	if (calculator) {
+		struct ss_file *f = ss_get_file_from_path(adf);
+		struct ss_buf aid;
+
+		if (f && ss_fcp_get_tag_min_len(f->fci, TS_102_221_IEI_FCP_DF_NAME, sizeof(aid_usim), &aid) == 0) {
+			n = calculator(aid.data, aid.len, apdu->rsp, sizeof(apdu->rsp));
+			if (n > 0) {
+				apdu->rsp_len = (size_t)n;
+				goto out;
+			}
+			/* an exception in getSUCI() (implementation specific) */
+			if (n != -ENOENT) {
+				sw = SS_SW_ERR_UNKNOWN;
+				goto out;
+			}
+		}
 	}
 
 	imsi = read_file(adf, imsi_fid, 1);

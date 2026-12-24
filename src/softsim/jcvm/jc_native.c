@@ -22,7 +22,7 @@
 static const struct jc_native *const tables[] = { jc_natives_lang, jc_natives_framework, jc_natives_apdu,
 						  jc_natives_keys, jc_natives_engines,	 jc_natives_cipher,
 						  jc_natives_sign, jc_natives_uicc,	 jc_natives_toolkit,
-						  jc_natives_gp };
+						  jc_natives_gp,   jc_natives_usim };
 
 /* the classes of the runtime: append only (their ids are in storage) */
 static const struct jc_hidden_def *const hidden[] = {
@@ -69,6 +69,8 @@ static const struct jc_hidden_def *const hidden[] = {
 	&jc_hidden_gpsc,
 	&jc_hidden_gpcvm,
 	&jc_hidden_gpopen,
+	&jc_hidden_geoloc,
+	&jc_hidden_geoinfo,
 };
 
 #define N_HIDDEN (sizeof(hidden) / sizeof(hidden[0]))

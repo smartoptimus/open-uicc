@@ -7,8 +7,9 @@
  * application for MO short message control), then the ENVELOPEs of
  * gen_vectors.py: formatted and unformatted SMS-PP, Cell Broadcast of one
  * and two pages, a secured Cell Broadcast message, MO SHORT MESSAGE
- * CONTROL, and short messages stored in EF.SMS of the USIM by UPDATE
- * RECORD. Service identifiers: allocation within the maximum of INSTALL,
+ * CONTROL, USSD download (formatted for A, single and concatenated, and
+ * unformatted), the 3GPP event downloads for B, and short messages stored
+ * in EF.SMS of the USIM by UPDATE RECORD. Service identifiers: allocation within the maximum of INSTALL,
  * DECLARE SERVICE only for an allocated one, the local connection event for
  * the application that declared the service, SET UP EVENT LIST with it
  * (TS 102 241 6.2, 6.4). What the applications get is printed and compared with the
@@ -120,6 +121,8 @@ static uint16_t a_process(const uint8_t *aid, size_t aid_len, struct ss_toolkit 
 		       ss_tk_set_event(tk, SS_TK_EVENT_FORMATTED_SMS_CB),
 		       ss_tk_set_event(tk, SS_TK_EVENT_MO_SHORT_MESSAGE_CONTROL_BY_NAA),
 		       ss_tk_set_event(tk, SS_TK_EVENT_FORMATTED_SMS_PP_UPD));
+		printf("    A: register USSD %d %d\n", ss_tk_set_event(tk, SS_TK_EVENT_FORMATTED_USSD),
+		       ss_tk_set_event(tk, SS_TK_EVENT_UNFORMATTED_USSD));
 		/* two services at most (INSTALL) */
 		s0 = ss_tk_allocate_service_identifier(tk);
 		s1 = ss_tk_allocate_service_identifier(tk);
@@ -131,15 +134,18 @@ static uint16_t a_process(const uint8_t *aid, size_t aid_len, struct ss_toolkit 
 	case SS_TK_EVENT_FORMATTED_SMS_PP_ENV:
 	case SS_TK_EVENT_FORMATTED_SMS_PP_UPD:
 	case SS_TK_EVENT_FORMATTED_SMS_CB:
+	case SS_TK_EVENT_FORMATTED_USSD:
 		assert(ss_tk_secured_data(tk, &data, &len) == 0);
 		hex("A: secured data", data, len);
 		show_env("A", tk);
-		if (ss_tk_event(tk) == SS_TK_EVENT_FORMATTED_SMS_PP_ENV)
+		if (ss_tk_event(tk) == SS_TK_EVENT_FORMATTED_SMS_PP_ENV ||
+		    ss_tk_event(tk) == SS_TK_EVENT_FORMATTED_USSD)
 			assert(ss_tk_post(tk, cafe, sizeof(cafe), true) == 0);
 		else
 			assert(ss_tk_post(tk, cafe, sizeof(cafe), true) == -EBUSY);
 		break;
 	case SS_TK_EVENT_UNFORMATTED_SMS_PP_ENV:
+	case SS_TK_EVENT_UNFORMATTED_USSD:
 		assert(ss_tk_secured_data(tk, &data, &len) == -EBUSY);
 		show_env("A", tk);
 		assert(ss_tk_post(tk, ack, sizeof(ack), true) == 0);
@@ -184,8 +190,19 @@ static uint16_t b_process(const uint8_t *aid, size_t aid_len, struct ss_toolkit 
 		assert(ss_tk_set_event(tk, SS_TK_EVENT_FORMATTED_SMS_CB) == -ENOENT);
 		assert(ss_tk_set_event(tk, SS_TK_EVENT_MO_SHORT_MESSAGE_CONTROL_BY_NAA) == -EBUSY);
 		assert(ss_tk_set_event(tk, SS_TK_EVENT_FORMATTED_SMS_PP_UPD) == -ENOENT);
+		assert(ss_tk_set_event(tk, SS_TK_EVENT_FORMATTED_USSD) == -ENOENT);
 		assert(ss_tk_set_event(tk, SS_TK_EVENT_UNFORMATTED_SMS_PP_ENV) == 0);
 		assert(ss_tk_set_event(tk, SS_TK_EVENT_UNFORMATTED_SMS_PP_UPD) == 0);
+		assert(ss_tk_set_event(tk, SS_TK_EVENT_UNFORMATTED_USSD) == 0);
+		/* the event downloads of TS 31.130 table 1; 113 to 117 are
+		 * reserved */
+		assert(ss_tk_set_event(tk, SS_TK_EVENT_EVENT_DOWNLOAD_NETWORK_REJECTION) == 0);
+		assert(ss_tk_set_event(tk, SS_TK_EVENT_EVENT_DOWNLOAD_CSG_CELL_SELECTION) == 0);
+		assert(ss_tk_set_event(tk, SS_TK_EVENT_EVENT_DOWNLOAD_IMS_REGISTRATION) == 0);
+		assert(ss_tk_set_event(tk, SS_TK_EVENT_EVENT_DOWNLOAD_INCOMING_IMS_DATA) == 0);
+		assert(ss_tk_set_event(tk, SS_TK_EVENT_EVENT_DOWNLOAD_DATA_CONNECTION_STATUS_CHANGE) == 0);
+		assert(ss_tk_set_event(tk, SS_TK_EVENT_EVENT_DOWNLOAD_CAG_CELL_SELECTION) == 0);
+		assert(ss_tk_set_event(tk, 113) == -ENOTSUP);
 		/* no services at installation */
 		assert(ss_tk_allocate_service_identifier(tk) == -ENOSPC);
 		break;
@@ -195,8 +212,17 @@ static uint16_t b_process(const uint8_t *aid, size_t aid_len, struct ss_toolkit 
 		printf("    B: post %d\n", ss_tk_post(tk, ack, sizeof(ack), true));
 		break;
 	case SS_TK_EVENT_UNFORMATTED_SMS_PP_ENV:
+	case SS_TK_EVENT_UNFORMATTED_USSD:
 		/* A answered already */
 		printf("    B: post %d\n", ss_tk_post(tk, ack, sizeof(ack), true));
+		break;
+	case SS_TK_EVENT_EVENT_DOWNLOAD_NETWORK_REJECTION:
+	case SS_TK_EVENT_EVENT_DOWNLOAD_CSG_CELL_SELECTION:
+	case SS_TK_EVENT_EVENT_DOWNLOAD_IMS_REGISTRATION:
+	case SS_TK_EVENT_EVENT_DOWNLOAD_INCOMING_IMS_DATA:
+	case SS_TK_EVENT_EVENT_DOWNLOAD_DATA_CONNECTION_STATUS_CHANGE:
+	case SS_TK_EVENT_EVENT_DOWNLOAD_CAG_CELL_SELECTION:
+		show_env("B", tk);
 		break;
 	default:
 		break;

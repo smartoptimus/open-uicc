@@ -30,5 +30,16 @@ struct ss_apdu;
 int ss_suci_scheme_output(uint8_t scheme, const uint8_t *hn_key, size_t hn_key_len, const uint8_t *eph_priv,
 			  const uint8_t *in, size_t in_len, uint8_t *out, size_t out_size);
 
+/* The SUCI calculator of an application (3GPP TS 31.130 9): GET IDENTITY
+ * in SUCI context of the USIM aid (the AID of its ADF) asks for the SUCI
+ * data object ('A1', length, value) into out (max bytes). Returns its
+ * length, -ENOENT when no calculator is registered for the USIM (the USIM
+ * calculates the SUCI itself), another error when the calculator failed. */
+typedef int (*ss_suci_calculator_fn)(const uint8_t *aid, size_t aid_len, uint8_t *out, size_t max);
+void ss_suci_calculator_set(ss_suci_calculator_fn fn);
+/* The AID of a USIM of EF.DIR into out (16 bytes): the first one, or the
+ * one aid (NULL for the first) starts with; its length, 0 for none */
+size_t ss_suci_usim_aid(const uint8_t *aid, size_t aid_len, uint8_t *out);
+
 /* GET IDENTITY ('78'), TS 31.102 7.5 */
 int ss_uicc_suci_cmd_get_identity(struct ss_apdu *apdu);

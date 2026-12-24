@@ -37,12 +37,12 @@
  *  an event for a TAR when the application has none (TAR_NOT_DEFINED) or a
  *  menu entry that is not the application's (MENU_ENTRY_NOT_FOUND).
  *
- *  The (U)SAT events of 3GPP TS 31.130 6.2 are there too: a short message
- *  or Cell Broadcast message secured by TS 31.115 for one of the
- *  application's TARs (the _FORMATTED_ events, with the data deciphered,
- *  see ss_tk_secured_data()), the other ones for every application
- *  registered (_UNFORMATTED_), and MO short message control for one
- *  application. */
+ *  The (U)SAT events of 3GPP TS 31.130 6.2 are there too: a short message,
+ *  Cell Broadcast message or USSD string secured by TS 31.115 for one of
+ *  the application's TARs (the _FORMATTED_ events, with the data
+ *  deciphered, see ss_tk_secured_data()), the other ones for every
+ *  application registered (_UNFORMATTED_), MO short message control for
+ *  one application, and the event downloads of TS 31.111. */
 
 /*! Events (TS 102 241 table 1, TS 31.130 table 1) */
 enum ss_tk_event {
@@ -75,10 +75,19 @@ enum ss_tk_event {
 	SS_TK_EVENT_EVENT_DOWNLOAD_LOCAL_CONNECTION = 27,
 	SS_TK_EVENT_EVENT_DOWNLOAD_NETWORK_SEARCH_MODE_CHANGE = 28,
 	SS_TK_EVENT_EVENT_DOWNLOAD_BROWSING_STATUS = 29,
+	SS_TK_EVENT_EVENT_DOWNLOAD_IWLAN_ACCESS_STATUS = 30,
+	SS_TK_EVENT_EVENT_DOWNLOAD_NETWORK_REJECTION = 31,
 	SS_TK_EVENT_EVENT_DOWNLOAD_HCI_CONNECTIVITY = 32,
+	SS_TK_EVENT_EVENT_DOWNLOAD_CSG_CELL_SELECTION = 33,
 	SS_TK_EVENT_EVENT_DOWNLOAD_FRAMES_INFORMATION_CHANGED = 34,
 	SS_TK_EVENT_EVENT_DOWNLOAD_CONTACTLESS_STATE_REQUEST = 35,
 	SS_TK_EVENT_POLL_INTERVAL_NEGOTIATION = 36,
+	SS_TK_EVENT_EVENT_DOWNLOAD_DATA_CONNECTION_STATUS_CHANGE = 37,
+	SS_TK_EVENT_EVENT_DOWNLOAD_CAG_CELL_SELECTION = 118,
+	SS_TK_EVENT_EVENT_DOWNLOAD_IMS_REGISTRATION = 119,
+	SS_TK_EVENT_EVENT_DOWNLOAD_INCOMING_IMS_DATA = 120,
+	SS_TK_EVENT_FORMATTED_USSD = 121,
+	SS_TK_EVENT_UNFORMATTED_USSD = 122,
 	SS_TK_EVENT_PROACTIVE_HANDLER_AVAILABLE = 123,
 	SS_TK_EVENT_EXTERNAL_FILE_UPDATE = 124,
 	SS_TK_EVENT_REMOTE_FILE_UPDATE = 125,

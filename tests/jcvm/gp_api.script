@@ -133,6 +133,10 @@ reset
 select 00A4040007F055494343800100
 cvm-pin1 8040010000
 cvm-update-back 804201010431323334
+# PIN1 disabled again, as the profile has it
+open ch1
+pin-disable 012600010831323334FFFFFFFF
+close ch1 1
 cvm-pin2 8040810000
 cvm-adm 80400A0000
 cvm-universal 8040110000
