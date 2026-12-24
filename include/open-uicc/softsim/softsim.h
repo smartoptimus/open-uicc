@@ -27,6 +27,9 @@ void ss_poll(struct ss_context *ctx);
 
 /* The ATR into atr_buf (at least 33 bytes); its length. The interface
  * bytes come from EF 3F00/A016 if the profile has valid ones. */
+/*! The historical bytes of the ATR from the next power-up on (1 to 15
+ *  bytes, GPSystem.setATRHistBytes()); -ENOENT without EF 3F00/A01E */
+int ss_atr_set_historical(const uint8_t *hist, size_t len);
 size_t ss_atr(struct ss_context *ctx, uint8_t *atr_buf, size_t atr_buf_len);
 
 /* A PPS request (PPSS 'FF', PPS0, PPS1..3, PCK; ISO/IEC 7816-3 9) after the

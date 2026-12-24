@@ -611,8 +611,71 @@ void jc_tk_response(const uint8_t *aid, size_t aid_len, struct ss_toolkit *tk)
 	toolkit_end(vm, jc_tk_resume(vm, tk));
 }
 
+/* STORE DATA after INSTALL [for personalization] (GP Card Specification
+ * 11.11): the whole command in a global array to Personalization or
+ * Application processData() of the applet; an exception answers with its
+ * reason (ISOException) or '6F00' */
+static uint16_t jc_process_data(const uint8_t *aid, size_t aid_len, struct ss_applet_cmd *cmd)
+{
+	struct jc_vm *vm = &jc_vm;
+	int i = jc_applet_find(vm, aid, aid_len);
+	struct jc_obj *o, *in, *out;
+	struct jc_class *c, *pi, *ai;
+	struct jc_target t;
+	jc_word a[6], ret[2] = { 0, 0 };
+	uint16_t sw = SW_OK, len;
+	uint8_t *d;
+
+	if (!vm->ready || i < 0)
+		return SW_CONDITIONS;
+	o = jc_obj(vm, vm->applets[i].obj);
+	c = o ? jc_obj_class(vm, o) : NULL;
+	pi = api(vm, "org/globalplatform/Personalization");
+	ai = api(vm, "org/globalplatform/Application");
+	in = jc_obj(vm, vm->apdu_buf);
+	out = jc_obj(vm, vm->gp_out);
+	if (!c || !in || !out || cmd->lc > JC_APDU_BUF - 5)
+		return SW_CONDITIONS;
+	d = jc_array_data(vm, in, &len);
+	d[0] = cmd->cla;
+	d[1] = cmd->ins;
+	d[2] = cmd->p1;
+	d[3] = cmd->p2;
+	d[4] = (uint8_t)cmd->lc;
+	memcpy(d + 5, cmd->data, cmd->lc);
+	a[0] = (jc_word)vm->applets[i].obj;
+	a[1] = (jc_word)vm->apdu_buf;
+	a[2] = 0;
+	a[3] = (jc_word)(5 + cmd->lc);
+	a[4] = (jc_word)vm->gp_out;
+	a[5] = 0;
+	vm->current_applet = (int8_t)i;
+	vm->ctx = JC_CTX_JCRE;
+	if (pi && jc_class_implements(c, pi) && jc_resolve_interface(vm, c, pi, 0, &t) == 0) {
+		if (jc_invoke(vm, &t, a, 6, ret, o->ctx) < 0)
+			sw = exception_sw(vm);
+		else if (ret[0] < 0 || ret[0] > 256 || (size_t)ret[0] > cmd->rsp_max)
+			sw = SW_UNKNOWN;
+		else {
+			memcpy(cmd->rsp, jc_array_data(vm, out, &len), (size_t)ret[0]);
+			cmd->rsp_len = (size_t)ret[0];
+		}
+	} else if (ai && jc_class_implements(c, ai) && jc_resolve_interface(vm, c, ai, 0, &t) == 0) {
+		if (jc_invoke(vm, &t, a, 4, NULL, o->ctx) < 0)
+			sw = exception_sw(vm);
+	} else {
+		sw = SW_CONDITIONS;
+	}
+	if (end_tx(vm) && sw == SW_OK)
+		sw = SW_UNKNOWN;
+	vm->current_applet = -1;
+	done(vm);
+	return sw;
+}
+
 static const struct ss_applet_ops jc_ops = {
 	.process = jc_process,
+	.process_data = jc_process_data,
 	.process_toolkit = jc_process_toolkit,
 	.deselect = jc_deselect,
 	.uninstall = jc_uninstall,
@@ -1200,6 +1263,10 @@ static int system_objects(struct jc_vm *vm)
 		return -ENOMEM;
 	vm->objs[vm->apdu_obj].flags |= JC_OF_TEMP_ENTRY;
 	vm->objs[vm->apdu_buf].flags |= JC_OF_TEMP_ENTRY | JC_OF_GLOBAL;
+	vm->gp_out = jc_new_array(vm, JC_T_BYTE, 256, 0, JC_MEM_RESET, JC_CTX_JCRE);
+	if (!vm->gp_out)
+		return -ENOMEM;
+	vm->objs[vm->gp_out].flags |= JC_OF_TEMP_ENTRY | JC_OF_GLOBAL;
 	for (e = 1; e < JC_EXC_COUNT; e++) {
 		c = api(vm, jc_exc_class_name((enum jc_exc)e));
 		if (!c)

@@ -112,7 +112,9 @@ What the card does
   the system handlers, applets triggered on their events and waiting in
   ProactiveHandler.send() for the TERMINAL RESPONSE, TerminalProfile; `uicc.system` with
   the TerminalCapabilityHandler; `uicc.suspendresume`: applets asked and told about SUSPEND
-  UICC, their transient memory and selections kept until RESUME); the byte code interpreter
+  UICC, their transient memory and selections kept until RESUME); the GlobalPlatform Card API
+  (`org.globalplatform`: GPSystem, GPRegistryEntry with the privileges, personalization
+  data through Application and Personalization); the byte code interpreter
   with the int type; the firewall of contexts with shareable interfaces, entry point
   objects, global arrays and array views; transient memory, transactions, object
   deletion; applets selected on any channel (MultiSelectable), AppletEvent,
@@ -132,8 +134,8 @@ What the card does
   RETRIEVE DATA and SET DATA of BER-TLV files.
 
 **Not there (yet)**: of the Java Card platform the other optional packages; of the `uicc.*` API
-of TS 102 241 `uicc.services.highupdatearray`; the
-`org.globalplatform` API; the `uicc.usim.*` API of TS 31.130, `sim.*` of
+of TS 102 241 `uicc.services.highupdatearray`; of the `org.globalplatform` API
+the SecureChannel, CVM and the Global Services; the `uicc.usim.*` API of TS 31.130, `sim.*` of
 TS 43.019, Java Card RMI and extended length APDUs; the TS 31.130 USSD events, access
 rules from the file system (ARF) in the ARA-M's answers,
 R-MAC for SCP02 and SCP81, supplementary security domains, BIP, eUICC (SGP.22/32); a SIM

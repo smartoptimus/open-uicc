@@ -19,6 +19,7 @@
 
 #include <assert.h>
 #include <stdint.h>
+#include <errno.h>
 #include <string.h>
 #include <open-uicc/softsim/file.h>
 #include <open-uicc/softsim/list.h>
@@ -190,6 +191,9 @@ static const uint8_t default_interface[] = { 0x01, 0x80, 0x1F, 0x87 };
 #define DEFAULT_Y1 0x09
 
 #define ATR_FID 0xA016
+/* historical bytes set by an application (GPSystem.setATRHistBytes()) */
+#define ATR_HIST_FID 0xA01E
+#define ATR_HIST_MAX 15
 #define INTERFACE_MAX 16
 
 struct interface {
@@ -297,6 +301,44 @@ static void interface_get(struct interface *itf)
 	interface_parse(itf);
 }
 
+/* The historical bytes of EF 3F00/A01E: a length (1 to 15) and the bytes,
+ * 'FF' for none; their number or 0 */
+static size_t historical_get(uint8_t *out)
+{
+	struct ss_list path;
+	struct ss_buf *data = NULL;
+	size_t n = 0;
+
+	ss_fs_init(&path);
+	if (ss_fs_select(&path, ATR_HIST_FID) == 0 && ss_storage_get_file_len(&path) >= 1 + ATR_HIST_MAX)
+		data = ss_storage_read_file(&path, 0, 1 + ATR_HIST_MAX);
+	if (data && data->len == 1 + ATR_HIST_MAX && data->data[0] >= 1 && data->data[0] <= ATR_HIST_MAX) {
+		n = data->data[0];
+		memcpy(out, data->data + 1, n);
+	}
+	ss_buf_free(data);
+	ss_path_reset(&path);
+	return n;
+}
+
+int ss_atr_set_historical(const uint8_t *hist, size_t len)
+{
+	uint8_t rec[1 + ATR_HIST_MAX];
+	struct ss_list path;
+	int rc = -ENOENT;
+
+	if (len < 1 || len > ATR_HIST_MAX || !hist)
+		return -EINVAL;
+	memset(rec, 0xFF, sizeof(rec));
+	rec[0] = (uint8_t)len;
+	memcpy(rec + 1, hist, len);
+	ss_fs_init(&path);
+	if (ss_fs_select(&path, ATR_HIST_FID) == 0 && ss_storage_get_file_len(&path) >= sizeof(rec))
+		rc = ss_storage_write_file(&path, rec, 0, sizeof(rec)) < 0 ? -EIO : 0;
+	ss_path_reset(&path);
+	return rc;
+}
+
 /* ATR (ISO/IEC 7816-3 8, TS 102 221 6.3; byte by byte in
  * docs/configuration.md): direct convention; the interface bytes (by
  * default TA1 Fi 372 Di 1; T=0 and T=15 with TA3: clock stop, classes A, B,
@@ -311,7 +353,7 @@ size_t ss_atr(struct ss_context *ctx, uint8_t *atr_buf, size_t atr_buf_len)
 	static const uint8_t pre_issuing[] = { 0x67, 0x4F, 0x55, 0x49, 0x43, 0x43, 0x03, 0x00 };
 	uint8_t atr[40], lcsi = terminated_lcsi(), tck = 0;
 	struct interface itf;
-	size_t n, i, hist;
+	size_t n, i, hist, k = 0;
 
 	(void)ctx;
 	interface_get(&itf);
@@ -320,15 +362,22 @@ size_t ss_atr(struct ss_context *ctx, uint8_t *atr_buf, size_t atr_buf_len)
 	memcpy(atr + n, itf.bytes, itf.len);
 	n += itf.len;
 	hist = n;
-	memcpy(atr + n, service_caps, sizeof(service_caps));
-	n += sizeof(service_caps);
-	atr[n++] = CARD_CAP_3;
-	if (lcsi) {
-		atr[n++] = 0x81;
-		atr[n++] = lcsi;
+	/* the historical bytes an application set, unless terminated */
+	if (!lcsi)
+		k = historical_get(atr + n);
+	if (k) {
+		n += k;
 	} else {
-		memcpy(atr + n, pre_issuing, sizeof(pre_issuing));
-		n += sizeof(pre_issuing);
+		memcpy(atr + n, service_caps, sizeof(service_caps));
+		n += sizeof(service_caps);
+		atr[n++] = CARD_CAP_3;
+		if (lcsi) {
+			atr[n++] = 0x81;
+			atr[n++] = lcsi;
+		} else {
+			memcpy(atr + n, pre_issuing, sizeof(pre_issuing));
+			n += sizeof(pre_issuing);
+		}
 	}
 	/* T0: Y1, number of historical bytes */
 	atr[1] = (uint8_t)(itf.y1 << 4 | (n - hist));

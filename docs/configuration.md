@@ -160,6 +160,14 @@ text attribute list when one item has another attribute than the default
 `00000390`. Without the file the icons and attributes of the applications are left
 out. EF.ARR record 6.
 
+#### `3f00/a01e`: historical bytes of the ATR (optional)
+
+Transparent, 16 bytes: a length (1 to 15) and the historical bytes of the ATR that
+an application with the Card Reset privilege set with `GPSystem.setATRHistBytes()`,
+`FF` for none. From the next power-up on the ATR carries them in place of the card's
+own (not for a terminated card). Without the file an application cannot set them.
+EF.ARR record 6.
+
 #### `3f00/a015`: access rules of the ARA (optional)
 
 Transparent (the test profile: 1024 bytes): the refresh tag of the ARA-M (8 bytes),
@@ -589,14 +597,14 @@ ISIM → `7FF1`. See [`df_name.c`](../src/softsim/uicc/df_name.c).
 
 ### 1.4 Access to the secret files
 
-The 16-bit proprietary files (`a001`–`a01d`, `a100`–`a120`) can be selected with
+The 16-bit proprietary files (`a001`–`a01e`, `a100`–`a120`) can be selected with
 SELECT by FID, like other EFs. Only the 32-bit files (`5f100001`, `a1df1d01`) are
 unreachable by SELECT. The access rules come from EF.ARR (`3f00/2f06`):
 
 | EF.ARR record | Files | Test profile | Production profile |
 |---|---|---|---|
 | 7 | Secret files: `a001` (K, OPc), `a003` (PIN, PUK, ADM values), `a004` (OTA keys), `a008` (SCP03 keys), `a00b` (Tuak keys), `a00f` (OTA key sets), `a012` (ISIM K, OPc), `a014` (MILENAGE constants), `a017` (EAP keys), `a018` (A-key, SSD and the other CDMA keys), `a01a` (packet data secrets), `a01b` (BAKs), `a01c` (application credentials) | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | READ: NEVER, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM |
-| 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a00d`, `a00e`, `a010`, `a011`, `a013`, `a015`, `a016`, `a01d`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
+| 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a00d`, `a00e`, `a010`, `a011`, `a013`, `a015`, `a016`, `a01d`, `a01e`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
 
 The card reads its own keys without an access check: AUTHENTICATE, VERIFY and the
 other PIN commands, OTA and SCP03 work with READ: NEVER. Remote commands (RFM) run

@@ -92,7 +92,7 @@
  * management, mandated DAP; trusted path, authorized management, token
  * verification, global delete, global lock, global registry, final
  * application; receipt generation */
-static const uint8_t isd_privileges[3] = { 0x9E, 0xFE, 0x80 };
+const uint8_t ss_gp_isd_privileges[3] = { 0x9E, 0xFE, 0x80 };
 
 /* Card recognition data (GP Card Specification v2.3 H.2): GlobalPlatform
  * 2.3.1, card identification scheme, SCP03 with i = '70' */
@@ -287,6 +287,27 @@ static int card_lifecycle_set(uint8_t state)
 	memset(rec, 0xFF, sizeof(rec));
 	rec[0] = state;
 	return ef_write(SS_GP_CARD_FID, 0, rec, sizeof(rec));
+}
+
+static bool card_transition_allowed(uint8_t from, uint8_t to);
+
+bool ss_gp_card_lifecycle_change(uint8_t state)
+{
+	if (!card_transition_allowed(ss_gp_card_lifecycle(), state) || card_lifecycle_set(state) < 0)
+		return false;
+	SS_LOGP(SADMIN, LINFO, "card life cycle state %02x\n", state);
+	return true;
+}
+
+int ss_gp_card_data(uint16_t tag, uint8_t *out, size_t max)
+{
+	/* the public data of the ISD: card data (GP 2.3 H.2) */
+	if (tag != 0x0066)
+		return -ENOENT;
+	if (max < sizeof(card_recognition_data))
+		return -ENOSPC;
+	memcpy(out, card_recognition_data, sizeof(card_recognition_data));
+	return (int)sizeof(card_recognition_data);
 }
 
 static bool keyset_des(const struct keyset_rec *ks)
@@ -723,7 +744,7 @@ static bool status_entry_get(uint8_t p1, unsigned int idx, struct status_entry *
 		e->aid = ss_gp_isd_aid;
 		e->aid_len = sizeof(ss_gp_isd_aid);
 		e->lifecycle = ss_gp_card_lifecycle();
-		e->privileges = isd_privileges;
+		e->privileges = ss_gp_isd_privileges;
 		return true;
 	case 0x40:
 		n = ss_applet_registry_count();

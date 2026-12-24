@@ -288,6 +288,19 @@ CC BY-SA 4.0.
   (timeCompare, timeToSeconds, secondsToTime with the units of Annex A) and
   SuspendException. New in `applet.h`: the `suspend` callback of the load file
   handler and `ss_applet_suspend()`. Script `uicc_suspend` of `jcvm`.
+- The GlobalPlatform Card API (`org.globalplatform` 1.8) in the Java Card virtual
+  machine: GPSystem (life cycle states of the card and of the applet, lockCard()
+  and terminateCard() with their privileges, setCardContentState(),
+  getRegistryEntry() of the applet itself or, with Global Registry, of another
+  application or the ISD, getCardInfo() with the historical bytes of the ATR and
+  the card data, setATRHistBytes() with Card Reset) and GPRegistryEntry (AID,
+  privileges, state, association with the ISD, setState() with the rules of
+  GP Card Specification 5.1 and 5.3). STORE DATA after INSTALL [for
+  personalization] reaches a Java Card applet through Personalization or
+  Application processData(). New EF `a01e` of the test profile for the
+  historical bytes (`ss_atr_set_historical()`); `ss_gp_card_lifecycle_change()`,
+  `ss_gp_card_data()`. Test applets `org.openuicc.jctest.gp` and script `gp_api`
+  of `jcvm`.
 - RandomData refuses to generate no bytes (ILLEGAL_VALUE, as the reference
   implementation); script `crypto_random`.
 - Fixed: a point multiplied in place on a binary curve (`ss_ec2m_mul()` with the

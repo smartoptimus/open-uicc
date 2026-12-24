@@ -288,6 +288,7 @@ NAMES = {
     "a010": "Script Chaining context kept across a reset (internal)",
     "a011": "service identifiers of toolkit applications (internal)",
     "a01d": "icons and text attributes of toolkit menu entries (internal)",
+    "a01e": "historical bytes of the ATR set by an application (internal)",
     "a120": "SQN: largest accepted jump, delta (internal)",
 }
 USIM_NAMES = {

@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+# org.globalplatform (tests/javacard gp applets): GPSystem with the life
+# cycle states of the card and of the applet, the registry entries of the
+# applet itself, of the ISD and of another applet (Global Registry), states
+# set with the privileges they need (Card Lock, Global Lock; no Card
+# Terminate), the historical bytes of the ATR (Card Reset), the card
+# information; the personalization data of STORE DATA through
+# Personalization and Application processData()
+load gp
+install F05549434380 F0554943438001 F0554943438001 - - 140C00
+install F05549434380 F0554943438002 F0554943438002
+select 00A4040007F055494343800100
+states 8050000000
+content-app 80510F0000
+content-installed 8051030000
+content-plain 8051170000
+entry-own 8052000300
+entry-reset 8052000400
+entry-isd 8052000D08A000000151000000
+entry-other 8052000007F0554943438002
+entry-none 8052000007F05549434380FF
+lock-other 8053800007F0554943438002
+unlock-other 8053070007F0554943438002
+specific-other 80531F0007F0554943438002
+lock-card 8054000000
+card-secured 80530F0008A000000151000000
+terminate-card 8055000000
+atr-hist 80560000050102030405
+atr
+atr-hist-long 80560000100102030405060708090A0B0C0D0E0F10
+info-hist 8057008000
+info-card-data 8057006600
+info-none 8057004200
+info-not-tag 8057001F00
+register-service 8059000000
+store F0554943438001 8000DF0103AABBCC
+perso 8058000000
+store F0554943438001 8001EE
+store F0554943438002 8000DF0103AABBCC
+store F0554943438002 8000EE
+select-app 00A4040007F055494343800200
+perso-app 8058000000
+select 00A4040007F055494343800100
+lock-itself 8051800000
+mf 00A4000C023F00
+delete F05549434380

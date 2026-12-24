@@ -6,12 +6,17 @@
  * directory: a line is
  *
  *   load NAME                          LOAD of cap_NAME
- *   install PKG MODULE INSTANCE [C9 [EA]]
+ *   install PKG MODULE INSTANCE [C9 [EA [PRIV]]]
  *                                      INSTALL [for install], C9 the
  *                                      application specific parameters
  *                                      (- for none), EA the UICC system
  *                                      specific ones (toolkit parameters,
- *                                      access domains)
+ *                                      access domains; - for none), PRIV
+ *                                      the privileges ('00' by default)
+ *   store AID HEX                      STORE DATA (P1 P2 data) for the
+ *                                      application of INSTALL [for
+ *                                      personalization]
+ *   atr                                the ATR
  *   delete AID                         DELETE of a load file with its
  *                                      applications
  *   open NAME                          MANAGE CHANNEL open
@@ -56,10 +61,15 @@ static const struct {
 	const unsigned char *data;
 	size_t len;
 } caps[] = {
-	{ "basic", cap_basic, sizeof(cap_basic) },    { "lib", cap_lib, sizeof(cap_lib) },
-	{ "server", cap_server, sizeof(cap_server) }, { "client", cap_client, sizeof(cap_client) },
-	{ "ints", cap_ints, sizeof(cap_ints) },	      { "crypto", cap_crypto, sizeof(cap_crypto) },
-	{ "uicc", cap_uicc, sizeof(cap_uicc) },	      { "toolkit", cap_toolkit, sizeof(cap_toolkit) },
+	{ "basic", cap_basic, sizeof(cap_basic) },
+	{ "lib", cap_lib, sizeof(cap_lib) },
+	{ "server", cap_server, sizeof(cap_server) },
+	{ "client", cap_client, sizeof(cap_client) },
+	{ "ints", cap_ints, sizeof(cap_ints) },
+	{ "crypto", cap_crypto, sizeof(cap_crypto) },
+	{ "uicc", cap_uicc, sizeof(cap_uicc) },
+	{ "toolkit", cap_toolkit, sizeof(cap_toolkit) },
+	{ "gp", cap_gp, sizeof(cap_gp) },
 };
 
 #ifdef JCVM_TEST_SUSPEND
@@ -97,7 +107,8 @@ static const char *const scripts[] = { "basic",
 				       "crypto_sm",
 				       "uicc_fileview",
 				       "uicc_handler",
-				       "uicc_toolkit" };
+				       "uicc_toolkit",
+				       "gp_api" };
 #endif
 
 static size_t unhex(uint8_t *out, size_t max, const char *s)
@@ -137,7 +148,7 @@ static uint16_t load(const char *name)
  * parameters ('EA' after 'C9'), then the module, then the registration of
  * a toolkit application */
 static uint16_t install(struct ss_context *ctx, const char *pkg, const char *module, const char *instance,
-			const char *c9, const char *ea)
+			const char *c9, const char *ea, const char *privileges)
 {
 	uint8_t elf[16], mod[16], aid[16], params[260];
 	size_t el = unhex(elf, sizeof(elf), pkg), ml = unhex(mod, sizeof(mod), module),
@@ -145,7 +156,8 @@ static uint16_t install(struct ss_context *ctx, const char *pkg, const char *mod
 	size_t pl = 2;
 	const struct ss_applet_module *m = ss_applet_module_find(elf, el, mod, ml);
 	struct ss_applet_instance inst;
-	static const uint8_t priv[1] = { 0x00 };
+	uint8_t priv[3] = { 0x00 };
+	size_t priv_len = privileges ? unhex(priv, sizeof(priv), privileges) : 1;
 	uint16_t sw;
 	int i, n;
 
@@ -157,7 +169,7 @@ static uint16_t install(struct ss_context *ctx, const char *pkg, const char *mod
 		params[1] = (uint8_t)unhex(params + 2, sizeof(params) - 2, c9);
 		pl += params[1];
 	}
-	if (ea) {
+	if (ea && strcmp(ea, "-")) {
 		params[pl] = 0xEA;
 		params[pl + 1] = (uint8_t)unhex(params + pl + 2, sizeof(params) - pl - 2, ea);
 		pl += 2 + params[pl + 1];
@@ -174,12 +186,13 @@ static uint16_t install(struct ss_context *ctx, const char *pkg, const char *mod
 	inst.module_aid_len = (uint8_t)ml;
 	memcpy(inst.module_aid, mod, ml);
 	inst.lifecycle = SS_GP_APP_SELECTABLE;
+	memcpy(inst.privileges, priv, priv_len);
 	assert(ss_applet_registry_write(i, &inst) == 0);
 	sw = ss_cat_re_install(i, params, pl);
 	if (sw == 0x9000)
 		sw = ss_fv_install(i, params, pl);
 	if (sw == 0x9000)
-		sw = m->ops->install_full(mod, ml, aid, al, priv, 1, params, pl);
+		sw = m->ops->install_full(mod, ml, aid, al, priv, priv_len, params, pl);
 	if (sw != 0x9000) {
 		ss_cat_re_uninstall(ctx, i);
 		ss_fv_uninstall(i);
@@ -244,11 +257,11 @@ static void run(struct ss_context **pctx, const char *path)
 
 	assert(f);
 	while (fgets(line, sizeof(line), f)) {
-		char *w[6] = { 0 };
+		char *w[7] = { 0 };
 		int n = 0;
 		char *p = strtok(line, " \t\r\n");
 
-		while (p && n < 6) {
+		while (p && n < 7) {
 			w[n++] = p;
 			p = strtok(NULL, " \t\r\n");
 		}
@@ -263,7 +276,7 @@ static void run(struct ss_context **pctx, const char *path)
 			for (k = 0; w[3][k] && k < sizeof(low) - 1; k++)
 				low[k] = (char)(w[3][k] >= 'A' && w[3][k] <= 'F' ? w[3][k] + 32 : w[3][k]);
 			low[k] = 0;
-			printf("install %s: %04x\n", low, install(*pctx, w[1], w[2], w[3], w[4], w[5]));
+			printf("install %s: %04x\n", low, install(*pctx, w[1], w[2], w[3], w[4], w[5], w[6]));
 		} else if (!strcmp(w[0], "delete")) {
 			char low[40];
 			size_t k;
@@ -305,6 +318,37 @@ static void run(struct ss_context **pctx, const char *path)
 				rsp[3] = rsp[11];
 			}
 			printf("%s: %s\n", w[0], ss_hexdump(rsp, r));
+		} else if (!strcmp(w[0], "store")) {
+			/* STORE DATA for an application as the ISD passes it on
+			 * after INSTALL [for personalization]: P1 P2 and the data */
+			uint8_t aid[16], d[260], rsp[300];
+			size_t al = unhex(aid, sizeof(aid), w[1]), dl = unhex(d, sizeof(d), w[2]);
+			struct ss_applet_instance inst;
+			const struct ss_applet_module *m = NULL;
+			struct ss_applet_cmd c;
+			uint16_t sw = 0x6A88;
+
+			if (ss_applet_registry_find(aid, al, &inst) >= 0)
+				m = ss_applet_module_find(NULL, 0, inst.module_aid, inst.module_aid_len);
+			memset(&c, 0, sizeof(c));
+			c.cla = 0x80;
+			c.ins = 0xE2;
+			c.p1 = d[0];
+			c.p2 = d[1];
+			c.data = d + 2;
+			c.lc = dl - 2;
+			c.rsp = rsp;
+			c.rsp_max = 256;
+			if (m && m->ops->process_data)
+				sw = m->ops->process_data(aid, al, &c);
+			rsp[c.rsp_len] = (uint8_t)(sw >> 8);
+			rsp[c.rsp_len + 1] = (uint8_t)sw;
+			printf("store: %s\n", ss_hexdump(rsp, c.rsp_len + 2));
+		} else if (!strcmp(w[0], "atr")) {
+			uint8_t atr[40];
+			size_t r = ss_atr(*pctx, atr, sizeof(atr));
+
+			printf("atr: %s\n", ss_hexdump(atr, r));
 		} else if (!strcmp(w[0], "reset")) {
 			ss_reset(*pctx);
 			printf("reset\n");

@@ -141,6 +141,13 @@ bool ss_applet_instance_selectable(const struct ss_applet_instance *inst);
 
 /* Issuer Security Domain (gp_isd.c) */
 uint8_t ss_gp_card_lifecycle(void);
+/* a transition of the card life cycle (GP 5.1.1); false if not allowed */
+bool ss_gp_card_lifecycle_change(uint8_t state);
+/* the privileges of the ISD (GP table 6-1) */
+extern const uint8_t ss_gp_isd_privileges[3];
+/* the value of a data object of the ISD that GET DATA gives, its length or
+ * -ENOENT */
+int ss_gp_card_data(uint16_t tag, uint8_t *out, size_t max);
 uint16_t ss_gp_isd_select(struct ss_applet_session *s, uint8_t *rsp, size_t *rsp_len);
 void ss_gp_isd_deselect(struct ss_applet_session *s);
 uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cmd);
