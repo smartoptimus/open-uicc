@@ -60,7 +60,8 @@ struct ss_lchan;
 #define KEYS_K_BCMCS 106
 #define KEYS_MS_PW 122
 #define KEYS_FLAGS2 138
-#define KEYS_LEN 139
+#define KEYS_K_LCS 139
+#define KEYS_LEN 155
 #define FLAG_K 0x01
 #define FLAG_K_WLAN 0x02
 #define FLAG_UAK 0x04
@@ -69,6 +70,7 @@ struct ss_lchan;
 #define FLAG2_K_IMS 0x02
 #define FLAG2_K_BCMCS 0x04
 #define FLAG2_MS_PW 0x08
+#define FLAG2_K_LCS 0x10
 
 /* 3F00/A019: SEQ_MS of the 32 IND and the delta (8 bytes each) for the AKA
  * root key, then for the WLAN root key */
@@ -98,6 +100,8 @@ struct ss_csim {
 	struct ss_csim_otasp *otasp;
 	/* COMPUTE IP AUTHENTICATION (uicc_csim_3gpd.c) */
 	struct ss_csim_ipauth *ipauth;
+	/* the master secrets of LCS (uicc_csim_services.c) */
+	struct ss_csim_lcs *lcs;
 };
 
 /* Content of an EF of the ADF (or the MF with mf), up to len bytes; the
@@ -115,6 +119,8 @@ int ss_csim_esn(const struct ss_lchan *lchan, const uint8_t *esn_me, uint8_t esn
 int ss_csim_imsi_s(const struct ss_lchan *lchan, uint32_t *s1, uint16_t *s2);
 /* SEQ_MS of a root key back to zero, the delta kept */
 int ss_csim_seq_reset(const struct ss_lchan *lchan, bool wlan);
+/* Service n of EF.CSIM_ST (C.S0065 5.2.18) */
+bool ss_csim_service(const struct ss_lchan *lchan, unsigned int n);
 /* The conditions of every CSIM command (the CSIM selected, the current
  * file in it, PIN1) and the state; NULL with apdu->sw set */
 struct ss_csim *ss_csim_start(struct ss_apdu *apdu);
@@ -174,6 +180,19 @@ int ss_csim_puzl_download(struct ss_apdu *apdu, struct ss_csim_puzl **p, uint8_t
 			  size_t len);
 int ss_csim_puzl_commit(const struct ss_lchan *lchan, struct ss_csim_puzl *p);
 void ss_csim_puzl_free(struct ss_csim_puzl **p);
+/* BCMCS, APPLICATION AUTHENTICATION, the LCS commands
+ * (uicc_csim_services.c) */
+struct ss_csim_lcs;
+int ss_csim_cmd_bcmcs(struct ss_apdu *apdu);
+enum ss_command_case ss_csim_bcmcs_case(const struct ss_apdu *apdu);
+int ss_csim_cmd_app_auth(struct ss_apdu *apdu);
+int ss_csim_cmd_s_safe(struct ss_apdu *apdu);
+int ss_csim_cmd_tls_master_secret(struct ss_apdu *apdu);
+enum ss_command_case ss_csim_tls_master_secret_case(const struct ss_apdu *apdu);
+int ss_csim_cmd_tls_verify_data(struct ss_apdu *apdu);
+int ss_csim_cmd_tls_key_block(struct ss_apdu *apdu);
+void ss_csim_lcs_free(struct ss_csim_lcs **l);
+
 /* MMS and MMSS blocks of OTASP (uicc_csim_mms.c) */
 struct ss_csim_mms;
 int ss_csim_mms_configuration(struct ss_apdu *apdu, struct ss_csim_otasp *o);

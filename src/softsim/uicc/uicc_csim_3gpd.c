@@ -906,14 +906,6 @@ static int secret(const struct ss_lchan *lchan, size_t base, uint8_t nai, uint8_
 	return rc;
 }
 
-static bool csim_service(const struct ss_lchan *lchan, unsigned int n)
-{
-	uint8_t st[16];
-	int len = ss_csim_ef_read(lchan, false, EF_CSIM_ST, st, sizeof(st));
-
-	return len > 0 && (n - 1) / 8 < (unsigned int)len && ((st[(n - 1) / 8] >> ((n - 1) % 8)) & 1);
-}
-
 /* MD5 of a, the secret, b */
 static void md5_3(uint8_t out[SS_MD5_LEN], const uint8_t *a, size_t a_len, const uint8_t *ss, size_t ss_len,
 		  const uint8_t *b, size_t b_len)
@@ -963,7 +955,7 @@ int ss_csim_cmd_compute_ip_auth(struct ss_apdu *apdu)
 			return SS_SW_ERR_P1P2;
 		if (apdu->lc < (apdu->hdr.p1 ? 1u : 2u))
 			return SS_SW_ERR_LENGTH;
-		if (!csim_service(apdu->lchan, apdu->hdr.p1 ? SERVICE_HRPD : SERVICE_SIP))
+		if (!ss_csim_service(apdu->lchan, apdu->hdr.p1 ? SERVICE_HRPD : SERVICE_SIP))
 			return SS_SW_ERR_CONDITIONS;
 		n = apdu->hdr.p1 ? secret(apdu->lchan, PD_HRPD, 0, ss) :
 				   secret(apdu->lchan, PD_SIP_CHAP, d[1] & 0x0F, ss);
@@ -978,7 +970,7 @@ int ss_csim_cmd_compute_ip_auth(struct ss_apdu *apdu)
 		 * next, '02' single, '03' last */
 		if (apdu->hdr.p2 > 0x03)
 			return SS_SW_ERR_P1P2;
-		if (!csim_service(apdu->lchan, SERVICE_MIP))
+		if (!ss_csim_service(apdu->lchan, SERVICE_MIP))
 			return SS_SW_ERR_CONDITIONS;
 		first = apdu->hdr.p2 == 0x00 || apdu->hdr.p2 == 0x02;
 		last = apdu->hdr.p2 >= 0x02;
@@ -1037,7 +1029,7 @@ int ss_csim_cmd_compute_ip_auth(struct ss_apdu *apdu)
 			return SS_SW_ERR_P1P2;
 		if (apdu->lc < 2 || apdu->lc > 239)
 			return SS_SW_ERR_LENGTH;
-		if (!csim_service(apdu->lchan, SERVICE_MIP))
+		if (!ss_csim_service(apdu->lchan, SERVICE_MIP))
 			return SS_SW_ERR_CONDITIONS;
 		if (ia->state != MIP_RRQ_DONE) {
 			ia->state = MIP_IDLE;

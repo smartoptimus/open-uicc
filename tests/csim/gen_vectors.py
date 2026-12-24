@@ -804,6 +804,8 @@ step("SERVICE KEY GENERATION REQUEST, Lc 1", "805000020180" + "01", "6700")
 step("SERVICE KEY GENERATION REQUEST: IMS, BCMCS and WLAN root keys", "8050000202e000" + "01", "009000")
 step("COMMIT: the service keys", "80cc000001", "009000")
 Card.kwlan = f3_fmk(itm, b"WLAN" + bytes(12), SKGK)
+# the BCMCS root key too (the test profile had B0..BF)
+Card.kbcmcs = f3_fmk(itm, b"BCMCS" + bytes(11), SKGK)
 seqwlan = Seq()
 r = bytes([0x99]) * 16
 sqn = seqwlan.fresh()
@@ -1417,6 +1419,239 @@ step("MMSS CONFIGURATION REQUEST, the MSPL after COMMIT", cfg6(3),
      "0300%02x" % (4 + len(MSPL2)) + "01" + "0000" + "%02x" % len(MSPL2) + MSPL2.hex() + "9000")
 step("MMSS CONFIGURATION REQUEST, the MLPL unchanged", cfg6(2),
      "0200%02x" % (4 + len(MLPL)) + "01" + "0000" + "%02x" % len(MLPL) + MLPL.hex() + "9000")
+
+# ------------------------------------------------------------------ BCMCS
+# (C.S0023 4.9; S.S0083-A 4.5; S.S0078-A 3.3; X.S0022-A 11.3.2; RFC 3711 4.3)
+import hmac
+
+
+def bits_of(data, off, n):
+    return [(data[(off + i) // 8] >> (7 - (off + i) % 8)) & 1 for i in range(n)]
+
+
+def from_bits(b):
+    b = b + [0] * (-len(b) % 8)
+    return bytes(int("".join(map(str, b[i:i + 8])), 2) for i in range(0, len(b), 8))
+
+
+def sha1_state(state, data_bits, prefix_bits):
+    """SHA-1 padding of data_bits after prefix_bits already compressed"""
+    total = prefix_bits + len(data_bits)
+    b = data_bits + [1]
+    b += [0] * (-(len(b) + 64) % 512)
+    b += [int(c) for c in format(total, "064b")]
+    st = state
+    for i in range(0, len(b), 512):
+        blk = from_bits(b[i:i + 512])
+        st = [int.from_bytes(x, "big") for x in
+              (lambda o: [o[j:j + 4] for j in range(0, 20, 4)])(sha1_compress(st, blk))]
+    return b"".join(x.to_bytes(4, "big") for x in st)
+
+
+def ehmac(key, msg, off, n):
+    """EHMAC-SHA-1 of S.S0078-A 3.3 (the reference code of exhibit 3-17)"""
+    if len(key) > 64:
+        key = hashlib.sha1(key).digest()
+    iv = list(SHA_IV)
+
+    def kblock(pad):
+        out = sha1_compress(iv, bytes(pad ^ (key[i] if i < len(key) else 0) for i in range(64)))
+        return [int.from_bytes(out[j:j + 4], "big") for j in range(0, 20, 4)]
+    bits = bits_of(msg, off, n)
+    if n <= 510:
+        return sha1_compress(kblock(0x5C), from_bits(bits + [1] + [0] * (511 - n)))
+    inner = sha1_state(kblock(0x36), bits[:n - 351], 512)
+    return sha1_compress(kblock(0x5C), from_bits(bits_of(inner, 0, 160) + bits[n - 351:] + [1]))
+
+
+EH_IK = bytes.fromhex("c1436525fa607f1792fca89fb2a7bc4a")
+EH_MSG = b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopqopqrpqrsqrx"
+assert ehmac(EH_IK, EH_MSG, 0, 12).hex() == "f36135219151515d4e5d5711b47962dd79c0052b"
+assert ehmac(EH_IK, EH_MSG, 8, 520).hex() == "92b122c27c4e15bb33b80dbb07341662001625c3"
+assert ehmac(EH_IK, EH_MSG, 0, 511).hex() == "02815067aca02977ae2e7313fdd6f9d055be37fa"
+
+BC_RK = Card.kbcmcs
+BCGK = bytes.fromhex("4243474b")
+
+
+def tlv1(t, v):
+    return bytes([t, len(v)]) + v
+
+
+def bcmcs(p1, data, le=True):
+    return bytes([0x80, 0x58, p1, 0x00, len(data) + 1, 0x01]) + data + (b"\x00" if le else b"")
+
+
+FLOW, BAKID, EXPIRE = bytes.fromhex("0102"), b"\x05", bytes.fromhex("5f5e1000")
+BAK = bytes(range(0x30, 0x40))
+TK_RAND = bytes.fromhex("1122334455667788")
+TK = f3_fmk(BC_RK, TK_RAND * 2, BCGK)
+ENC_BAK = esp(TK, TK_RAND, BAK)
+SK_RAND = bytes.fromhex("a1b2c3d4")
+ids_fb = tlv1(0x80, FLOW) + tlv1(0x81, BAKID)
+step("BCMCS Retrieve SK: no BAK of the flow", bcmcs(0, ids_fb + tlv1(0x82, SK_RAND)), "9404")
+step("BCMCS Update BAK", bcmcs(1, ids_fb + tlv1(0x83, EXPIRE) + tlv1(0x82, TK_RAND) + ENC_BAK, False))
+rec = (bytes([len(FLOW)]) + FLOW + bytes([1]) + BAKID + bytes([4]) + EXPIRE).ljust(12, b"\xff")
+step("SELECT EF.UpBAKPARA", "00a4000c026f64")
+step("READ RECORD EF.UpBAKPARA 1: the BAK delivered", "00b201040c", rec.hex() + "9000")
+step("BCMCS Retrieve SK: another BAK_ID", bcmcs(0, tlv1(0x80, FLOW) + tlv1(0x81, b"\x06") + tlv1(0x82, SK_RAND)), "9402")
+step("BCMCS Retrieve SK", bcmcs(0, ids_fb + tlv1(0x82, SK_RAND)),
+     "8510" + f3_fmk(BAK, SK_RAND * 4, BCGK).hex() + "9000")
+step("READ RECORD EF.UpBAKPARA 1: none after the first use", "00b201040c", "ff" * 12 + "9000")
+step("SELECT EF.BAKPARA", "00a4000c026f63")
+step("READ RECORD EF.BAKPARA 1: the BAK in use", "00b201040c", rec.hex() + "9000")
+srtp = Cipher(algorithms.AES(BAK), modes.ECB()).encryptor().update(bytes(10) + SK_RAND + bytes(2))
+step("BCMCS Retrieve SRTP SK", bcmcs(3, ids_fb + tlv1(0x82, SK_RAND) + tlv1(0x84, bytes.fromhex("000000010203"))),
+     "8510" + srtp.hex() + "9000")
+TS = bytes.fromhex("4b5a6978")
+step("BCMCS Generate Authorization Signature", bcmcs(4, ids_fb + tlv1(0x86, TS)),
+     "8704" + ehmac(BAK, TS, 0, 32)[:4].hex() + "9000")
+CHAL = hashlib.md5(b"<bcmcs entity body>").digest()
+step("BCMCS Authentication", bcmcs(5, tlv1(0x82, TS) + tlv1(0x88, CHAL)),
+     "8910" + f3_fmk(BC_RK, hashlib.md5(CHAL + TS).digest(), bytes.fromhex("42494141")).hex() + "9000")
+BAK2 = bytes(range(0x50, 0x60))
+TK_RAND2 = bytes.fromhex("8877665544332211")
+ids_fb2 = tlv1(0x80, FLOW) + tlv1(0x81, b"\x06")
+step("BCMCS Update BAK: the next BAK of the flow",
+     bcmcs(1, ids_fb2 + tlv1(0x83, EXPIRE) + tlv1(0x82, TK_RAND2) +
+           esp(f3_fmk(BC_RK, TK_RAND2 * 2, BCGK), TK_RAND2, BAK2), False))
+step("BCMCS Retrieve SK with the old BAK", bcmcs(0, ids_fb + tlv1(0x82, SK_RAND)),
+     "8510" + f3_fmk(BAK, SK_RAND * 4, BCGK).hex() + "9000")
+step("BCMCS Retrieve SK with the new BAK", bcmcs(0, ids_fb2 + tlv1(0x82, SK_RAND)),
+     "8510" + f3_fmk(BAK2, SK_RAND * 4, BCGK).hex() + "9000")
+step("BCMCS Retrieve SK with the old BAK: forgotten", bcmcs(0, ids_fb + tlv1(0x82, SK_RAND)), "9402")
+step("BCMCS Delete BAK", bcmcs(2, ids_fb2, False))
+step("BCMCS Delete BAK again: no BAK of the flow", bcmcs(2, ids_fb2, False), "9404")
+step("READ RECORD EF.BAKPARA 1: empty", "00b201040c", "ff" * 12 + "9000")
+step("BCMCS: Service Type 02", "805800000302800100", "6a80")
+step("BCMCS Update BAK: TK_RAND of 4 octets",
+     bcmcs(1, ids_fb + tlv1(0x83, EXPIRE) + tlv1(0x82, TK_RAND[:4]) + ENC_BAK, False), "6a80")
+
+# ------------------------------------------------------ APPLICATION AUTHENTICATION
+# (C.S0023 4.10; RFC 2195, RFC 2617, RFC 2831)
+APP_USER, APP_PW = b"mms-user", b"mms-secret"
+REALM, SNONCE, CNONCE = b"mms.open-uicc.test", b"<1896.697170952@mms.open-uicc.test>", b"0a4f113b"
+
+
+def app_auth(mech, app=0, realm=REALM, nonce=SNONCE, cnonce=CNONCE):
+    d = bytes([mech, app])
+    for v in (realm, nonce, cnonce):
+        d += len(v).to_bytes(2, "big") + v
+    return bytes([0x80, 0x5A, 0x00, 0x00, len(d)]) + d + b"\x00"
+
+
+def app_rsp(resp, keys=()):
+    out = bytes([len(resp)]) + resp
+    for i in range(2):
+        k = keys[i] if i < len(keys) else b""
+        out += len(k).to_bytes(2, "big") + k
+    return out.hex() + "9000"
+
+
+HA1 = hashlib.md5(APP_USER + b":" + REALM + b":" + APP_PW).digest()
+HA1S = hashlib.md5(HA1 + b":" + SNONCE + b":" + CNONCE).digest()
+step("APPLICATION AUTHENTICATION CRAM-MD5", app_auth(0),
+     app_rsp(hmac.new(APP_PW, SNONCE, hashlib.md5).digest()))
+step("APPLICATION AUTHENTICATION HTTP Digest (MD5)", app_auth(1), app_rsp(HA1))
+step("APPLICATION AUTHENTICATION HTTP Digest (MD5-sess)", app_auth(2), app_rsp(HA1S, [HA1S]))
+step("APPLICATION AUTHENTICATION SASL DIGEST-MD5", app_auth(5),
+     app_rsp(HA1S, [hashlib.md5(HA1S + b"Digest session key to client-to-server signing key magic constant").digest(),
+                    hashlib.md5(HA1S + b"Digest session key to server-to-client signing key magic constant").digest()]))
+step("APPLICATION AUTHENTICATION HTTP Digest (AKAv1-MD5): not on the card", app_auth(3), "9804")
+step("APPLICATION AUTHENTICATION for application 1: not in EF.AuthCapability", app_auth(0, 1), "9804")
+bad = bytearray(app_auth(0))
+bad[-2 - len(CNONCE) - 1] += 1
+step("APPLICATION AUTHENTICATION with a client nonce length past the data", bytes(bad), "6700")
+
+# -------------------------------------------------------------------- LCS
+# (S.S0110-0; C.S0065 9.4.8; RFC 2246 5, 6.3, 7.4.9, 8.1)
+LCS_ROOT = bytes(range(0xC0, 0xD0))
+LCSK = bytes.fromhex("004b4352")
+
+
+def f4_fmk(k, r, fmk):
+    return b"".join(aka_fn_fmk(k, 0x46, fmk, [(24, r)] + [(o, bytes([j])) for o in (3, 19, 35, 51)])[:8]
+                    for j in range(2))
+
+
+def tls_prf(secret, label, seed, n):
+    def p_hash(h, sec):
+        out, a = b"", label + seed
+        while len(out) < n:
+            a = hmac.new(sec, a, h).digest()
+            out += hmac.new(sec, a + label + seed, h).digest()
+        return out[:n]
+    half = (len(secret) + 1) // 2
+    return xor(p_hash(hashlib.md5, secret[:half]), p_hash(hashlib.sha1, secret[len(secret) - half:]))
+
+
+def s_safe(data, cipher=1, mac_ok=True, version=1):
+    sk = f3_fmk(LCS_ROOT, b"LCS_UIM_S_SAFE_K", LCSK)
+    rnd = bytes(range(0x60, 0x70))
+    ck, ik = f3_fmk(sk, rnd, LCSK), f4_fmk(sk, rnd, LCSK)
+    payload = esp(ck, b"", data) if cipher else data
+    head = bytes.fromhex("5f5e1000") + b"\x07" + bytes([version])
+    alg = bytes([1, cipher])
+    mac = ehmac(ik, head + alg + rnd + len(payload).to_bytes(2, "big") + payload, 0,
+                8 * (len(head) + 2 + 16 + 2 + len(payload)))[:8]
+    if not mac_ok:
+        mac = bytes([mac[0] ^ 1]) + mac[1:]
+    env = head + (26 + len(payload)).to_bytes(2, "big") + alg + rnd + payload + mac
+    return bytes([0x80, 0x40, 0x00, 0x00, len(env)]) + env + b"\x00"
+
+
+LCS_DATA = b"<lcs position request from the H-PS>"
+step("S-SAFE VERIFICATION AND DECRYPTION, ESP_AES", s_safe(LCS_DATA),
+     len(LCS_DATA).to_bytes(2, "big").hex() + LCS_DATA.hex() + "9000")
+step("S-SAFE VERIFICATION AND DECRYPTION, NULL encryption", s_safe(LCS_DATA, 0),
+     len(LCS_DATA).to_bytes(2, "big").hex() + LCS_DATA.hex() + "9000")
+step("S-SAFE VERIFICATION AND DECRYPTION, a wrong MAC", s_safe(LCS_DATA, 1, False), "9862")
+step("S-SAFE VERIFICATION AND DECRYPTION, version 2", s_safe(LCS_DATA, 1, True, 2), "6985")
+
+PSK_A = f3_fmk(LCS_ROOT, b"LCS_UIM_HPS_TLS_", LCSK)
+OTHER = (16).to_bytes(2, "big") + bytes(16)
+MCR, MSR = bytes(range(0x00, 0x20)), bytes(range(0x80, 0xA0))
+MS_A = tls_prf(OTHER + (16).to_bytes(2, "big") + PSK_A, b"master secret", MCR + MSR, 48)
+tls_a = b"\x00\x01" + tlv1(0x80, b"\x03\x01") + tlv1(0x82, OTHER) + tlv1(0x83, MCR) + tlv1(0x84, MSR)
+step("TLS GENERATE MASTER SECRET, Session-A, one block",
+     bytes([0x80, 0x42, 0x00, 0x02, len(tls_a)]) + tls_a + b"\x00", "0001" + "9000")
+DIG_C = hashlib.md5(b"handshake").digest() + hashlib.sha1(b"handshake").digest()
+step("TLS GENERATE VERIFY DATA", bytes([0x80, 0x44, 0x00, 0x00, 1 + 4 + 2 + 36, 0x00]) + tlv1(0x8A, b"\x00\x01") +
+     tlv1(0x89, DIG_C) + b"\x00", "000c" + tls_prf(MS_A, b"client finished", DIG_C, 12).hex() + "9000")
+step("TLS GENERATE VERIFY DATA, index 9", bytes([0x80, 0x44, 0x00, 0x00, 1 + 4 + 2 + 36, 0x00]) +
+     tlv1(0x8A, b"\x00\x09") + tlv1(0x89, DIG_C) + b"\x00", "6a88")
+DIG_S = hashlib.md5(b"handshake+finished").digest() + hashlib.sha1(b"handshake+finished").digest()
+CCR, CSR = bytes(range(0x20, 0x40)), bytes(range(0xA0, 0xC0))
+
+
+def key_block(vd, n=104):
+    d = b"\x00" + tlv1(0x80, b"\x03\x01") + tlv1(0x8A, b"\x00\x01") + tlv1(0x85, CCR) + tlv1(0x86, CSR) + \
+        tlv1(0x87, DIG_S) + tlv1(0x88, vd) + n.to_bytes(2, "big")
+    return bytes([0x80, 0x46, 0x00, 0x00, len(d)]) + d + b"\x00"
+
+
+VD_S = tls_prf(MS_A, b"server finished", DIG_S, 12)
+step("TLS VERIFICATION AND GENERATE KEY BLOCK", key_block(VD_S),
+     "0068" + tls_prf(MS_A, b"key expansion", CSR + CCR, 104).hex() + "9000")
+step("TLS VERIFICATION AND GENERATE KEY BLOCK, the server's verify data wrong",
+     key_block(bytes([VD_S[0] ^ 0x80]) + VD_S[1:]), "9862")
+PSK_RAND = bytes(range(0x70, 0x80))
+PSK_B = f3_fmk(f3_fmk(LCS_ROOT, b"LCS_UIM_PDE_ROOT", LCSK), PSK_RAND, LCSK)
+OTHER_B = bytes(range(256)) * 2
+tls_b = b"\x00\x02" + tlv1(0x8B, b"\x01") + tlv1(0x8C, bytes.fromhex("5f5f0000")) + tlv1(0x8D, PSK_RAND) + \
+    tlv1(0x8E, b"") + tlv1(0x80, b"\x03\x01") + b"\x82\x82\x02\x00" + OTHER_B + tlv1(0x83, MCR) + tlv1(0x84, MSR)
+MS_B = tls_prf(OTHER_B + (16).to_bytes(2, "big") + PSK_B, b"master secret", MCR + MSR, 48)
+step("TLS GENERATE MASTER SECRET, a next block first", bytes([0x80, 0x42, 0x00, 0x11, 1]) + tls_b[:1], "9834")
+step("TLS GENERATE MASTER SECRET, Session-B, first block", bytes([0x80, 0x42, 0x00, 0x00, 0xF0]) + tls_b[:0xF0])
+step("TLS GENERATE MASTER SECRET, Session-B, next block", bytes([0x80, 0x42, 0x00, 0x01, 0xF0]) + tls_b[0xF0:0x1E0])
+step("TLS GENERATE MASTER SECRET, Session-B, last block",
+     bytes([0x80, 0x42, 0x00, 0x03, len(tls_b) - 0x1E0]) + tls_b[0x1E0:] + b"\x00", "0002" + "9000")
+step("TLS GENERATE VERIFY DATA, Session-B", bytes([0x80, 0x44, 0x00, 0x00, 1 + 4 + 2 + 36, 0x00]) +
+     tlv1(0x8A, b"\x00\x02") + tlv1(0x89, DIG_C) + b"\x00",
+     "000c" + tls_prf(MS_B, b"client finished", DIG_C, 12).hex() + "9000")
+step("SELECT EF.CSIM_ST", "00a4000c026f32")
+step("UPDATE BINARY EF.CSIM_ST byte 3: no service 17", "00d6000201" + "26")
+step("S-SAFE VERIFICATION AND DECRYPTION without service 17", s_safe(LCS_DATA), "6985")
 
 print("/* SPDX-License-Identifier: CC-BY-SA-4.0 */")
 print("/* made by gen_vectors.py: name, command ('reset': a card reset), response (data and SW) */")

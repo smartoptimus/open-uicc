@@ -71,6 +71,9 @@ values change the behaviour of the card.
 | `3f00/7ff2/6f28`, `6f2c`, `6f2d`, `6f44`, `6f55` | EF.CDMAHOME, EF.ACCOLC, EF.TERM, EF.MDN, EF.MECRP | The NAM of the CONFIGURATION and DOWNLOAD REQUEST blocks (C.S0023 annex F): SID/NID pairs (MAX_SID_NID is the number of records, unused ones all `FF`), the access overload class, the termination preferences, the directory number (test profile: 5551234567), SCM, MOB_P_REV and the local control bits; EF.AH, EF.AOP and EF.ACP for the analog fields when present | C.S0065 §5.2.8, 5.2.12, 5.2.13, 5.2.35, 5.2.52 |
 | `3f00/7ff2/6f48`–`6f50`, `6f56`, `6f57` | EF.ME3GPDOPC, EF.3GPDOPM, EF.SIPCAP, EF.MIPCAP, EF.SIPUPP, EF.MIPUPP, EF.SIPSP, EF.MIPSP, EF.SIPPAPSS, EF.HRPDCAP, EF.HRPDUPP | The 3GPD blocks of C.S0016 §3.5.8 as they are (the user profiles and EF.SIPPAPSS with a length byte first). A 3GPD DOWNLOAD REQUEST replaces the NAI entries it names at COMMIT and keeps the others; the capabilities limit the NAI entries, NAI and secret lengths and the algorithms. The ME writes its modes into EF.ME3GPDOPC. The test profile: NAI 0 `sip@open-uicc.test` (CHAP), `mip@open-uicc.test` (home agents 10.0.0.1, 10.0.0.2, MD5), `hrpd@open-uicc.test`; services n8, n14, n15 in EF.CSIM_ST | C.S0065 §5.2.39–5.2.47, 5.2.53, 5.2.54 |
 | `3f00/7ff2/6f53`, `6f54` | EF.PUZL, EF.MAXPUZL | The preferred user zone list of C.S0016 §3.5.7: a header of 52 bits, then the user zones, each a whole number of octets from its first bit with its CRC; zero bits after the last one. EF.MAXPUZL limits its size and number of user zones. The test profile: list 1 with the user zone HOME (UZ_ID 1, SID 4660) | C.S0065 §5.2.50, 5.2.51 |
+| `3f00/7ff2/6f63`, `6f64` | EF.BAKPARA, EF.UpBAKPARA | BCMCS_Flow_ID, BAK_ID and BAK_Expire of the BAKs in use (linear fixed) and of those delivered but not used yet (cyclic, the latest first); the card writes them from `3f00/a01b`. The test profile: 4 records of 12 bytes each, empty; services n18 BCMCS | C.S0065 §5.2.62, 5.2.63 |
+| `3f00/7ff2/6f6a` | EF.AuthCapability | The mechanisms of APPLICATION AUTHENTICATION for each application (byte 2: `01` CRAM-MD5, `02` HTTP Digest MD5, `04` MD5-sess, …, `20` DIGEST-MD5). The test profile: MMS with `27`; service n22 | C.S0065 §5.2.69 |
+| `3f00/7ff2/6f77`, `6f78` | EF.LCSVER, EF.LCSCP | The LCS protocol versions (S-SAFE 1, TLS 3.1, PSK version 1) and the H-PS address (`https://hps.open-uicc.test/`); service n17 | C.S0065 §5.2.82, 5.2.83 |
 | `3f00/7ff2/6f67` | EF.MMSICP | The sets of MMS issuer connectivity parameters (tag `AB`); the MMS URI of OTASP with index *n* is the MMS Relay/Server address (tag `81`) of set *n*. The test profile: one set, WAP, `http://mms.open-uicc.test/` (service n19) | C.S0065 §5.2.66 |
 | `3f00/7ff2/6f70`–`6f73` | EF.HOME_TAG, EF.GROUP_TAG, EF.SPECIFIC_TAG, EF.CALL_PROMPT | The home system tag (34 bytes, "OPEN-UICC") and the three lists of C.S0016 §3.5.11 with their size first and their CRC last (256, 256, 128 bytes, empty) | C.S0065 §5.2.75–5.2.78 |
 | `3f00/7f10/5f3c/4f20`–`4f22` | EF.MLPL, EF.MSPL, EF.MMSSMODE in DF.MMSS | The MMSS lists of C.S0016 §3.5.13.3, 3.5.13.4 (unused bytes `FF`) and the mode settings. The test profile: MCC 001 to MSPL 0; LTE, then 1x; all modes allowed | C.S0074-B §3.1 |
@@ -220,8 +223,9 @@ significant byte first:
 | 90 | 16 | IMS root key (SERVICE KEY GENERATION REQUEST) |
 | 106 | 16 | BCMCS root key |
 | 122 | 16 | User password MS_PW of A_KEY_P_REV 5 and 8 (C.S0016 §5.5, 5.9) |
-| 138 | 1 | Flags: `01` eHRPD root key present, `02` IMS root key, `04` BCMCS root key, `08` the password present (else A_KEY_P_REV 5 and 8 answer "protocol version mismatch") |
-| 139 | 21 | Reserved (`00`) |
+| 138 | 1 | Flags: `01` eHRPD root key present, `02` IMS root key, `04` BCMCS root key, `08` the password present (else A_KEY_P_REV 5 and 8 answer "protocol version mismatch"), `10` LCS_ROOT_KEY |
+| 139 | 16 | LCS_ROOT_KEY of the IP-based location services (S.S0110 §5.1.1) |
+| 155 | 5 | Reserved (`00`) |
 
 The CSIM ([`uicc_csim.c`](../src/softsim/uicc/uicc_csim.c)) runs CAVE (3GPP2 S.S0053,
 [`ss_cave.c`](../src/softsim/milenage/ss_cave.c)) on the first three: SSD_A for RUN
@@ -235,8 +239,11 @@ process control bit 3 too; a new root key or WLAN root key starts its SQN state 
 `a019` again.
 Without the file the commands answer `6985`. The test profile: the A-key and SSD of the
 test vectors of S.S0053 §3.1, the root key of those of S.S0055 §4.2, WLAN root key
-`0F0E…00`, RES of 8 bytes, UAK supported, no eHRPD, IMS or BCMCS root key, the password
-`OPEN-UICC MS_PW!`.
+`0F0E…00`, RES of 8 bytes, UAK supported, no eHRPD or IMS root key, the BCMCS root
+key `B0B1…BF`, the password `OPEN-UICC MS_PW!`, LCS_ROOT_KEY `C0C1…CF`. BCMCS
+derives TK and Auth-Key from the BCMCS root key (S.S0083-A §4.5); the LCS commands
+derive LCS_UIM_S_SAFE_KEY, LCS_UIM_HPS_TLS_PSK_KEY and LCS_UIM_PDE_ROOT_KEY from
+LCS_ROOT_KEY (S.S0110 §6.1). Without the key the commands answer `6985`.
 
 #### `3f00/a01a`: packet data secrets of the CSIM (optional)
 
@@ -257,6 +264,37 @@ C.S0065 has no EF for these: 3GPD DOWNLOAD REQUEST writes them at COMMIT, COMPUT
 IP AUTHENTICATION ([`uicc_csim_3gpd.c`](../src/softsim/uicc/uicc_csim_3gpd.c),
 C.S0023 §4.8.1) uses them with MD5; a missing secret answers `6A88`. The test profile:
 entry 0 of each, the HRPD secret.
+
+#### `3f00/a01b`: BCMCS keys of the CSIM (optional)
+
+Transparent, 352 bytes, a secret file (EF.ARR record 7): 8 slots of 44 bytes for the
+broadcast access keys that BCMCS Update BAK delivers.
+
+| Offset | Length | Field |
+|---|---|---|
+| 0 | 1 | State: `00` free, `01` delivered (not used yet, in EF.UpBAKPARA), `02` in use (in EF.BAKPARA) |
+| 1 | 1 | Order of delivery (the latest highest) |
+| 2 | 1 + 8 | Length and BCMCS_Flow_ID |
+| 11 | 1 + 4 | Length and BAK_ID |
+| 16 | 1 + 8 | Length and BAK_Expire |
+| 25 | 16 | BAK |
+| 41 | 3 | Reserved |
+
+The first Retrieve SK, Retrieve SRTP SK or Generate Authorization Signature with a
+BAK puts it in use and forgets the one in use before it for the flow; Delete BAK
+frees the slot. EF.BAKPARA and EF.UpBAKPARA follow the slots. The test profile: all
+free (zeros).
+
+#### `3f00/a01c`: application authentication credentials of the CSIM (optional)
+
+Transparent, 256 bytes, a secret file (EF.ARR record 7): for the application IDs 0
+to 3 of EF.AuthCapability (0 is MMS), 64 bytes each: a length byte and 31 bytes of
+the user name, a length byte and 31 bytes of the password. C.S0065 has no EF for
+them. APPLICATION AUTHENTICATION computes CRAM-MD5 (the HMAC-MD5 of the server
+nonce, RFC 2195), H(A1) of HTTP Digest MD5 and MD5-sess (RFC 2617, the session key
+for MD5-sess) and DIGEST-MD5 (RFC 2831: H(A1), Kic and Kis) with them, for the
+mechanisms EF.AuthCapability lists; the AKA, OTP and GSSAPI mechanisms answer
+`9804`. The test profile: MMS with `mms-user` and `mms-secret`.
 
 #### `3f00/a019`: SQN of the CSIM's AKA (optional)
 
@@ -537,7 +575,7 @@ unreachable by SELECT. The access rules come from EF.ARR (`3f00/2f06`):
 
 | EF.ARR record | Files | Test profile | Production profile |
 |---|---|---|---|
-| 7 | Secret files: `a001` (K, OPc), `a003` (PIN, PUK, ADM values), `a004` (OTA keys), `a008` (SCP03 keys), `a00b` (Tuak keys), `a00f` (OTA key sets), `a012` (ISIM K, OPc), `a014` (MILENAGE constants), `a017` (EAP keys), `a018` (A-key, SSD) | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | READ: NEVER, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM |
+| 7 | Secret files: `a001` (K, OPc), `a003` (PIN, PUK, ADM values), `a004` (OTA keys), `a008` (SCP03 keys), `a00b` (Tuak keys), `a00f` (OTA key sets), `a012` (ISIM K, OPc), `a014` (MILENAGE constants), `a017` (EAP keys), `a018` (A-key, SSD and the other CDMA keys), `a01a` (packet data secrets), `a01b` (BAKs), `a01c` (application credentials) | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | READ: NEVER, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM |
 | 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a00d`, `a00e`, `a010`, `a011`, `a013`, `a015`, `a016`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
 
 The card reads its own keys without an access check: AUTHENTICATE, VERIFY and the

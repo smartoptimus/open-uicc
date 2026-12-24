@@ -14,6 +14,6 @@
 
 /* buf, bits bit_offset .. bit_offset + bit_count - 1 (the first bit the
  * most significant of buf[0]), XORed with the mask of key and fresh
- * (fresh_len 1 to 12 bytes); -1 for a wrong fresh_len */
+ * (fresh_len 0 to 12 bytes); -1 for a wrong fresh_len */
 int ss_esp_aes(const uint8_t key[16], const uint8_t *fresh, size_t fresh_len, uint8_t *buf, size_t bit_offset,
 	       size_t bit_count);

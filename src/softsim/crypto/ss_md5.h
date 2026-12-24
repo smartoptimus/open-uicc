@@ -2,7 +2,8 @@
  * SPDX-License-Identifier: CC-BY-SA-4.0
  *
  * MD5 (RFC 1321): the hash of CHAP, of the Mobile IP authenticators and of
- * the HRPD access authentication the CSIM computes (C.S0023 4.8.1).
+ * the HRPD access authentication the CSIM computes (C.S0023 4.8.1); HMAC-MD5
+ * (RFC 2104).
  */
 
 #pragma once
@@ -24,3 +25,5 @@ void ss_md5_update(struct ss_md5_ctx *ctx, const uint8_t *data, size_t len);
 /* Also wipes the context */
 void ss_md5_final(struct ss_md5_ctx *ctx, uint8_t out[SS_MD5_LEN]);
 void ss_md5(uint8_t out[SS_MD5_LEN], const uint8_t *data, size_t len);
+
+void ss_hmac_md5(uint8_t out[SS_MD5_LEN], const uint8_t *key, size_t key_len, const uint8_t *data, size_t len);

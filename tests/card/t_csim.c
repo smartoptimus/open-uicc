@@ -364,3 +364,33 @@ void t_csim_otasp(void)
 	CHECK_SW(tx_bin(cmd, sizeof(cmd)), 0x9000);
 	CHECK(rsp_len == 2 && rsp[0] == 0x06);
 }
+
+/* BCMCS, application authentication and LCS when the card has them: the
+ * errors of a flow without a BAK, of an unknown master secret, of an S-SAFE
+ * version, and the format of the CRAM-MD5 answer; nothing changes */
+void t_csim_services(void)
+{
+	uint16_t sw;
+
+	select_csim();
+	/* Retrieve SK of a flow without a BAK: '9404', or no BCMCS service */
+	sw = tx("8058 0000 0E 01 8002FFFE 810109 8204A1B2C3D4 00");
+	CHECK(sw == 0x9404 || sw == 0x6985 || sw == 0x6D00);
+	if (sw != 0x9404)
+		note("BCMCS: SW %04X", sw);
+	/* CRAM-MD5 for MMS: 16 octets and no session keys, '9804' if the card
+	 * does not offer it */
+	sw = tx("805A 0000 0F 00 00 0001 41 0004 3C313E00 0002 3031 00");
+	CHECK(sw == 0x9000 || sw == 0x9804 || sw == 0x6985 || sw == 0x6D00 || sw == 0x6700);
+	if (sw == 0x9000)
+		CHECK(rsp_len == 21 && rsp[0] == 16 && rsp[17] == 0 && rsp[18] == 0 && rsp[19] == 0 && rsp[20] == 0);
+	else
+		note("APPLICATION AUTHENTICATION: SW %04X", sw);
+	/* the verify data of a master secret never generated: '6A88' */
+	sw = tx("8044 0000 2B 00 8A02FFFF 8924 000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F20212223 "
+		"00");
+	CHECK(sw == 0x6A88 || sw == 0x6985 || sw == 0x6D00);
+	/* S-SAFE version 2: '6985' */
+	sw = tx("8040 0000 22 5F5E1000 07 02 001A 0101 000102030405060708090A0B0C0D0E0F 0001020304050607 00");
+	CHECK(sw == 0x6985 || sw == 0x6D00);
+}

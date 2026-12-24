@@ -25,4 +25,6 @@ S.S0055 f0, f3 with a family key: ok
 S.S0055 ESP_AES (exhibit 4-1): ok
 modular arithmetic of the OTASP key exchanges: ok
 MD5 (RFC 1321 A.5): ok
+EHMAC-SHA-1 (S.S0078-A 4.2): ok
+HMAC-MD5 (RFC 2202), PRF of TLS 1.0: ok
 constant time comparison: ok

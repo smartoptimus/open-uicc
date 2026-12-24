@@ -26,9 +26,18 @@ void ss_aka3gpp2_f11(const uint8_t k[16], const uint8_t rand[16], uint8_t uak[16
 /* f3 with the family key fmk (the CK of 2.2.2.6 for 0x41484147) */
 void ss_aka3gpp2_f3_fmk(const uint8_t k[16], const uint8_t rand[16], const uint8_t fmk[4], uint8_t out[16]);
 
+/* f4 with the family key fmk (the IK of 2.2.2.7 for 0x41484147) */
+void ss_aka3gpp2_f4_fmk(const uint8_t k[16], const uint8_t rand[16], const uint8_t fmk[4], uint8_t out[16]);
+
 /* n 64-bit outputs of f0 (2.2.2.2) for the seed and the family key, the
  * counter from 0 to n - 1, into out (8 n bytes) */
 void ss_aka3gpp2_f0(const uint8_t seed[16], const uint8_t fmk[4], uint8_t *out, size_t n);
 
 /* UMAC of a MAC of mac_len bytes (1 to 55) with UAK */
 void ss_aka3gpp2_umac(const uint8_t uak[16], const uint8_t *mac, size_t mac_len, uint8_t *umac);
+
+/* EHMAC-SHA-1 of S.S0078-A 3.3: the message of len bits from bit offset of
+ * msg (most significant bit first), with the key of key_len bytes; the first
+ * out_len bytes (up to 20) into out */
+void ss_aka3gpp2_ehmac(const uint8_t *key, size_t key_len, const uint8_t *msg, size_t offset, size_t len, uint8_t *out,
+		       size_t out_len);

@@ -155,7 +155,8 @@ static int select_records(const struct ss_lchan *lchan, struct ss_list *path, ui
 	if (ss_fs_utils_path_select(path, &lchan->adf_path) < 0)
 		return -1;
 	if (ss_fs_select(path, fid) < 0 || !(file = ss_get_file_from_path(path)) || !file->fcp_file_descr ||
-	    file->fcp_file_descr->structure != SS_FCP_LINEAR_FIXED) {
+	    (file->fcp_file_descr->structure != SS_FCP_LINEAR_FIXED &&
+	     file->fcp_file_descr->structure != SS_FCP_CYCLIC)) {
 		ss_path_reset(path);
 		return -1;
 	}
@@ -268,9 +269,18 @@ void ss_csim_free(struct ss_context *ctx)
 		return;
 	ss_csim_otasp_free(ctx->csim);
 	ss_csim_ipauth_free(&ctx->csim->ipauth);
+	ss_csim_lcs_free(&ctx->csim->lcs);
 	ss_memzero(ctx->csim, sizeof(*ctx->csim));
 	SS_FREE(ctx->csim);
 	ctx->csim = NULL;
+}
+
+bool ss_csim_service(const struct ss_lchan *lchan, unsigned int n)
+{
+	uint8_t st[16];
+	int len = ss_csim_ef_read(lchan, false, EF_CSIM_ST, st, sizeof(st));
+
+	return n >= 1 && len > 0 && (n - 1) / 8 < (unsigned int)len && ((st[(n - 1) / 8] >> ((n - 1) % 8)) & 1);
 }
 
 /* The conditions of every CSIM command: the CSIM selected, the current
@@ -762,6 +772,19 @@ static const struct ss_command commands[] = {
 	  .handler = ss_csim_cmd_compute_ip_auth, .case_ = SS_COMMAND_CASE_4, .case_of = ss_csim_ip_auth_case },
 	{ .name = "FRESH", .cla = 0x80, .cla_mask = 0xF0, .ins = 0x4C, .handler = ss_csim_cmd_fresh,
 	  .case_ = SS_COMMAND_CASE_3, .case_of = ss_csim_fresh_case },
+	{ .name = "BCMCS", .cla = 0x80, .cla_mask = 0xF0, .ins = 0x58, .handler = ss_csim_cmd_bcmcs,
+	  .case_ = SS_COMMAND_CASE_4, .case_of = ss_csim_bcmcs_case },
+	{ .name = "APPLICATION AUTHENTICATION", .cla = 0x80, .cla_mask = 0xF0, .ins = 0x5A,
+	  .handler = ss_csim_cmd_app_auth, .case_ = SS_COMMAND_CASE_4 },
+	{ .name = "S-SAFE VERIFICATION AND DECRYPTION", .cla = 0x80, .cla_mask = 0xF0, .ins = 0x40,
+	  .handler = ss_csim_cmd_s_safe, .case_ = SS_COMMAND_CASE_4 },
+	{ .name = "TLS GENERATE MASTER SECRET", .cla = 0x80, .cla_mask = 0xF0, .ins = 0x42,
+	  .handler = ss_csim_cmd_tls_master_secret, .case_ = SS_COMMAND_CASE_4,
+	  .case_of = ss_csim_tls_master_secret_case },
+	{ .name = "TLS GENERATE VERIFY DATA", .cla = 0x80, .cla_mask = 0xF0, .ins = 0x44,
+	  .handler = ss_csim_cmd_tls_verify_data, .case_ = SS_COMMAND_CASE_4 },
+	{ .name = "TLS VERIFICATION AND GENERATE KEY BLOCK", .cla = 0x80, .cla_mask = 0xF0, .ins = 0x46,
+	  .handler = ss_csim_cmd_tls_key_block, .case_ = SS_COMMAND_CASE_4 },
 };
 /* clang-format on */
 

@@ -27,6 +27,7 @@ set(uicc_collection
 	uicc_csim_lists.c
 	uicc_csim_mms.c
 	uicc_csim_puzl.c
+	uicc_csim_services.c
 	uicc_csim_otasp.c
 	uicc_eap.c
 	uicc_suci.c

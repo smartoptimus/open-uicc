@@ -195,6 +195,11 @@ void ss_aka3gpp2_f3_fmk(const uint8_t k[16], const uint8_t rand[16], const uint8
 	twice(k, FI_F3, fmk, rand, out);
 }
 
+void ss_aka3gpp2_f4_fmk(const uint8_t k[16], const uint8_t rand[16], const uint8_t fmk[4], uint8_t out[16])
+{
+	twice(k, FI_F4, fmk, rand, out);
+}
+
 void ss_aka3gpp2_f0(const uint8_t seed[16], const uint8_t fmk[4], uint8_t *out, size_t n)
 {
 	uint8_t block[64], x[20];
@@ -246,4 +251,109 @@ void ss_aka3gpp2_umac(const uint8_t uak[16], const uint8_t *mac, size_t mac_len,
 	memcpy(umac, out, mac_len < 20 ? mac_len : 20);
 	ss_ct_memzero(h, sizeof(h));
 	ss_ct_memzero(out, sizeof(out));
+}
+
+/* ------------------------------------------------------------------------
+ * EHMAC-SHA-1 (S.S0078-A 3.3)
+ * ---------------------------------------------------------------------- */
+
+static unsigned int bit_of(const uint8_t *msg, size_t i)
+{
+	return (msg[i / 8] >> (7 - i % 8)) & 1u;
+}
+
+static void set_bit(uint8_t *buf, size_t i)
+{
+	buf[i / 8] |= (uint8_t)(0x80u >> (i % 8));
+}
+
+static void state_out(const uint32_t h[5], uint8_t out[20])
+{
+	int i;
+
+	for (i = 0; i < 5; i++) {
+		out[4 * i] = (uint8_t)(h[i] >> 24);
+		out[4 * i + 1] = (uint8_t)(h[i] >> 16);
+		out[4 * i + 2] = (uint8_t)(h[i] >> 8);
+		out[4 * i + 3] = (uint8_t)h[i];
+	}
+}
+
+/* The state after the block of the key XOR pad: SHA-1 of the key first for
+ * a key longer than a block */
+static void key_block(uint32_t h[5], const uint8_t *key, size_t key_len, uint8_t pad)
+{
+	uint8_t block[64], k[20];
+	const uint8_t *kp = key;
+	size_t i;
+
+	if (key_len > 64) {
+		ss_sha1(k, key, key_len);
+		kp = k;
+		key_len = 20;
+	}
+	for (i = 0; i < 64; i++)
+		block[i] = (uint8_t)(pad ^ (i < key_len ? kp[i] : 0));
+	memcpy(h, ss_sha1_iv, 5 * sizeof(uint32_t));
+	ss_sha1_compress(h, block);
+	ss_ct_memzero(block, sizeof(block));
+	ss_ct_memzero(k, sizeof(k));
+}
+
+void ss_aka3gpp2_ehmac(const uint8_t *key, size_t key_len, const uint8_t *msg, size_t offset, size_t len, uint8_t *out,
+		       size_t out_len)
+{
+	uint8_t block[64], digest[20];
+	uint32_t h[5];
+	size_t i, plen, nb, b;
+
+	if (len <= 510) {
+		/* one block: the outer key block, then the message, a '1' and
+		 * zeros to 512 bits (the last bit '0', a single block) */
+		key_block(h, key, key_len, 0x5C);
+		memset(block, 0, sizeof(block));
+		for (i = 0; i < len; i++)
+			if (bit_of(msg, offset + i))
+				set_bit(block, i);
+		set_bit(block, len);
+		ss_sha1_compress(h, block);
+	} else {
+		/* the inner hash of all but the last 351 bits, SHA-1 padded
+		 * after the inner key block */
+		plen = len - 351;
+		key_block(h, key, key_len, 0x36);
+		nb = (plen + 1 + 64 + 511) / 512;
+		for (b = 0; b < nb; b++) {
+			memset(block, 0, sizeof(block));
+			for (i = 0; i < 512; i++) {
+				const size_t pos = 512 * b + i;
+
+				if (pos < plen ? bit_of(msg, offset + pos) : pos == plen)
+					set_bit(block, i);
+			}
+			if (b == nb - 1) {
+				const uint64_t total = 512 + (uint64_t)plen;
+
+				for (i = 0; i < 8; i++)
+					block[56 + i] = (uint8_t)(total >> (8 * (7 - i)));
+			}
+			ss_sha1_compress(h, block);
+		}
+		state_out(h, digest);
+		/* the outer block: the inner digest, the last 351 bits, the
+		 * '1' of several blocks */
+		key_block(h, key, key_len, 0x5C);
+		memset(block, 0, sizeof(block));
+		memcpy(block, digest, 20);
+		for (i = 0; i < 351; i++)
+			if (bit_of(msg, offset + plen + i))
+				set_bit(block, 160 + i);
+		set_bit(block, 511);
+		ss_sha1_compress(h, block);
+	}
+	state_out(h, digest);
+	memcpy(out, digest, out_len < 20 ? out_len : 20);
+	ss_ct_memzero(block, sizeof(block));
+	ss_ct_memzero(digest, sizeof(digest));
+	ss_ct_memzero(h, sizeof(h));
 }

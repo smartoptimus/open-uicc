@@ -9,6 +9,7 @@ add_library(crypto
 		ss_sha1.c
 		ss_bn.c
 		ss_md5.c
+		ss_tls_prf.c
 		ss_fe.c
 		ss_x25519.c
 		ss_p256.c

@@ -21,12 +21,13 @@ int ss_esp_aes(const uint8_t key[16], const uint8_t *fresh, size_t fresh_len, ui
 	uint32_t counter = 0;
 	size_t i, done = 0;
 
-	if (fresh_len < 1 || fresh_len > 12)
+	if (fresh_len > 12)
 		return -1;
 	if (ss_aes_setkey(&ctx, key, 16) < 0)
 		return -1;
 	while (done < bit_count) {
-		memcpy(in, fresh, fresh_len);
+		if (fresh_len)
+			memcpy(in, fresh, fresh_len);
 		for (i = fresh_len; i < 16; i++)
 			in[i] = (uint8_t)(counter >> (8 * (3 - i % 4)));
 		ss_aes_encrypt_block(&ctx, in, mask);

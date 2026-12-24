@@ -124,3 +124,32 @@ void ss_md5(uint8_t out[SS_MD5_LEN], const uint8_t *data, size_t len)
 	ss_md5_update(&ctx, data, len);
 	ss_md5_final(&ctx, out);
 }
+
+void ss_hmac_md5(uint8_t out[SS_MD5_LEN], const uint8_t *key, size_t key_len, const uint8_t *data, size_t len)
+{
+	uint8_t k0[64], pad[64], inner[SS_MD5_LEN];
+	struct ss_md5_ctx ctx;
+	unsigned int i;
+
+	/* a key longer than a block is hashed first */
+	memset(k0, 0, sizeof(k0));
+	if (key_len > sizeof(k0))
+		ss_md5(k0, key, key_len);
+	else
+		memcpy(k0, key, key_len);
+	for (i = 0; i < sizeof(pad); i++)
+		pad[i] = k0[i] ^ 0x36;
+	ss_md5_init(&ctx);
+	ss_md5_update(&ctx, pad, sizeof(pad));
+	ss_md5_update(&ctx, data, len);
+	ss_md5_final(&ctx, inner);
+	for (i = 0; i < sizeof(pad); i++)
+		pad[i] = k0[i] ^ 0x5c;
+	ss_md5_init(&ctx);
+	ss_md5_update(&ctx, pad, sizeof(pad));
+	ss_md5_update(&ctx, inner, sizeof(inner));
+	ss_md5_final(&ctx, out);
+	ss_ct_memzero(k0, sizeof(k0));
+	ss_ct_memzero(pad, sizeof(pad));
+	ss_ct_memzero(inner, sizeof(inner));
+}

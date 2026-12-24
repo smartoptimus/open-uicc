@@ -43,6 +43,7 @@
 #include "crypto/ss_des.h"
 #include "crypto/ss_md5.h"
 #include "crypto/ss_sha1.h"
+#include "crypto/ss_tls_prf.h"
 #include "milenage/ss_aka3gpp2.h"
 #include "milenage/ss_cave.h"
 #include "milenage/ss_esp.h"
@@ -517,7 +518,13 @@ static void test_f0_esp(void)
 		memset(want, 0, sizeof(want));
 		assert(!memcmp(out, want, sizeof(out)));
 	}
-	assert(ss_esp_aes(k, rnd, 13, out, 0, 8) < 0 && ss_esp_aes(k, rnd, 0, out, 0, 8) < 0);
+	assert(ss_esp_aes(k, rnd, 13, out, 0, 8) < 0);
+	/* no fresh (S.S0110 6.2.1.6): blocks of the counter alone, here
+	 * against the AES of Python's cryptography package */
+	memset(out, 0, sizeof(out));
+	assert(ss_esp_aes((const uint8_t *)"Test key 128bits", NULL, 0, out, 0, 160) == 0);
+	h2b(want, "a589c3ae86a44d7c6ccac88b00cfbcc294251bdb");
+	assert(!memcmp(out, want, 20));
 	printf("S.S0055 ESP_AES (exhibit 4-1): ok\n");
 }
 
@@ -611,6 +618,66 @@ static void test_md5(void)
 	printf("MD5 (RFC 1321 A.5): ok\n");
 }
 
+/* EHMAC-SHA-1: the test vectors of S.S0078-A 4.2.1 (messages of 12, 510,
+ * 511 and 520 bits from offset 0 and from offset 8) */
+static void test_ehmac(void)
+{
+	static const char msg[] = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopqopqrpqrsqrx";
+	static const size_t bits[] = { 12, 510, 511, 520 };
+	static const char *const want_hex[2][4] = {
+		{ "f36135219151515d4e5d5711b47962dd79c0052b", "a0eaed4b199ea98cf4bc92898943b5e228aab75a",
+		  "02815067aca02977ae2e7313fdd6f9d055be37fa", "703bded1343d73e980e76a229bc374cd43bbc2e6" },
+		{ "be366430737dbed1a8f0166a8d2022df38117fc1", "97e3891eadcb834622972380ac924436940f534d",
+		  "057e38e5689e6c7ccc6e5b16fd1de50d86c23e50", "92b122c27c4e15bb33b80dbb07341662001625c3" },
+	};
+	uint8_t ik[16], out[20], want[20];
+	unsigned int o, i;
+
+	h2b(ik, "c1436525fa607f1792fca89fb2a7bc4a");
+	for (o = 0; o < 2; o++)
+		for (i = 0; i < 4; i++) {
+			ss_aka3gpp2_ehmac(ik, sizeof(ik), (const uint8_t *)msg, 8 * o, bits[i], out, sizeof(out));
+			h2b(want, want_hex[o][i]);
+			assert(!memcmp(out, want, 20));
+		}
+	printf("EHMAC-SHA-1 (S.S0078-A 4.2): ok\n");
+}
+
+/* HMAC-MD5 (RFC 2202 2, cases 1 and 6) and the PRF of TLS 1.0 against the
+ * PRF of RFC 2246 5 written with Python's hmac module */
+static void test_tls_prf(void)
+{
+	uint8_t key[80], out[104], want[104], sec[48], cr[32], sr[32], digest[36];
+	unsigned int i;
+
+	memset(key, 0x0b, 16);
+	ss_hmac_md5(out, key, 16, (const uint8_t *)"Hi There", 8);
+	h2b(want, "9294727a3638bb1c13f48ef8158bfc9d");
+	assert(!memcmp(out, want, 16));
+	memset(key, 0xaa, 80);
+	ss_hmac_md5(out, key, 80, (const uint8_t *)"Test Using Larger Than Block-Size Key - Hash Key First", 54);
+	h2b(want, "6b1ab7fe4bd7bf8f0b62e6ce61b9d0cd");
+	assert(!memcmp(out, want, 16));
+	for (i = 0; i < 48; i++)
+		sec[i] = (uint8_t)(i + 1);
+	for (i = 0; i < 32; i++) {
+		cr[i] = (uint8_t)(0x20 + i);
+		sr[i] = (uint8_t)(0x40 + i);
+	}
+	for (i = 0; i < 36; i++)
+		digest[i] = (uint8_t)i;
+	ss_tls10_prf(out, 104, sec, 48, "key expansion", sr, 32, cr, 32);
+	h2b(want, "2c0b7531425418619a1136064f89b73b0fdc64955908fafb6034a7e2b8be57f5cec85dd4e4eaae66e2c858daa7a7ce7888"
+		  "2dba706c2299ec50df997d7b6ec2764798e306c6cca50a67a4fe9a5e3541b9c181471079691514850274db2157d25aa06c7c"
+		  "90fe9dd067");
+	assert(!memcmp(out, want, 104));
+	/* a secret of odd length: the halves share a byte */
+	ss_tls10_prf(out, 12, sec, 47, "client finished", digest, 36, NULL, 0);
+	h2b(want, "0eb76d3bd3364d4153fb625c");
+	assert(!memcmp(out, want, 12));
+	printf("HMAC-MD5 (RFC 2202), PRF of TLS 1.0: ok\n");
+}
+
 int main(void)
 {
 	uint8_t a[4] = { 1, 2, 3, 4 }, b[4] = { 1, 2, 3, 4 };
@@ -627,6 +694,8 @@ int main(void)
 	test_f0_esp();
 	test_bn();
 	test_md5();
+	test_ehmac();
+	test_tls_prf();
 	assert(ss_ct_memcmp(a, b, 4) == 0);
 	b[3] = 5;
 	assert(ss_ct_memcmp(a, b, 4) == 1);

@@ -145,6 +145,21 @@ CC BY-SA 4.0.
   them). The test profile has EF.PUZL with one user zone, EF.MAXPUZL, EF.MMSICP with
   service n19, larger tag EFs and DF.MMSS `5F3C` in DF.TELECOM. MMD has no command on
   the CSIM (its parameters are the ISIM's).
+- The service commands of the CSIM (`uicc_csim_services.c`): BCMCS (C.S0023 4.9,
+  S.S0083-A 4.5, X.S0022-A 11.3.2): Retrieve SK, Update BAK (the BAK decrypted with
+  ESP_AES under TK of the BCMCS root key), Delete BAK, Retrieve SRTP SK (the key
+  derivation of RFC 3711), Generate Authorization Signature (EHMAC-SHA-1), BCMCS
+  Authentication (Auth-Key); the BAKs in the new secret EF `a01b`, their parameters in
+  EF.BAKPARA and EF.UpBAKPARA. APPLICATION AUTHENTICATION (C.S0023 4.10): CRAM-MD5,
+  HTTP Digest MD5 and MD5-sess, SASL DIGEST-MD5 with the credentials of the new secret
+  EF `a01c` as EF.AuthCapability allows. LCS (S.S0110-0, C.S0065 9.4.8): S-SAFE
+  VERIFICATION AND DECRYPTION, TLS GENERATE MASTER SECRET (Session-A and Session-B,
+  chained blocks), TLS GENERATE VERIFY DATA, TLS VERIFICATION AND GENERATE KEY BLOCK;
+  LCS_ROOT_KEY in `a018`. New in the crypto library: EHMAC-SHA-1 of S.S0078-A with its
+  test vectors, f4 with a family key, HMAC-MD5, the PRF of TLS 1.0; ESP_AES takes no
+  fresh. Status words `9402`, `9404`, `9804`. The test profile has the BCMCS root key,
+  LCS_ROOT_KEY, EF.BAKPARA, EF.UpBAKPARA, EF.AuthCapability, EF.LCSVER, EF.LCSCP and
+  services n17, n18, n22. Card test `csim/csim_services`.
 - The test algorithm of TS 34.108 §8.1.2 ("XOR-3G") as algorithm `02` of `a001`/`a012`:
   RES of a configurable length, CK, IK, AK, no SQN check, resynchronisation on AMF
   `FFFF`; the GSM context gives c2/c3 of it. A laboratory option bit in the key file

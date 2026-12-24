@@ -59,6 +59,11 @@ What the card does
   inserted, updated, deleted and given new priorities; the home system tag and the
   group tag, specific tag and call prompt lists; the MMS URIs of EF.MMSICP; MMSS
   (mode settings, MLPL and MSPL in DF.MMSS of C.S0074).
+- BCMCS key management (BAK delivery with TK, SK, the SRTP session key, the
+  authorization signature with EHMAC-SHA-1 of S.S0078, Auth-Key), APPLICATION
+  AUTHENTICATION (CRAM-MD5, HTTP Digest MD5 and MD5-sess, SASL DIGEST-MD5) and the IP-based
+  location services of S.S0110 (S-SAFE verification and decryption, TLS 1.0 with a
+  pre-shared key: master secret, verify data, key block).
 
 **Card application toolkit and OTA**
 - TERMINAL PROFILE, ENVELOPE, FETCH, TERMINAL RESPONSE; REFRESH after files changed
@@ -113,8 +118,7 @@ What the card does
 **Not there (yet)**: a Java Card virtual machine, the TS 31.130 USSD events, access
 rules from the file system (ARF) in the ARA-M's answers,
 R-MAC for SCP02 and SCP81, supplementary security domains, BIP, eUICC (SGP.22/32); for
-the CSIM, BCMCS, application authentication and LCS (in progress), the R-UIM with
-class `A0`.
+the CSIM, the R-UIM with class `A0` (in progress).
 
 Building
 --------
