@@ -278,6 +278,16 @@ CC BY-SA 4.0.
   the TerminalCapabilityHandler of `uicc.system` on the TERMINAL PROFILE and
   TERMINAL CAPABILITY of the card session (`ss_tk_terminal_profile()`,
   `ss_tk_terminal_capability()`).
+- `uicc.suspendresume` of TS 102 241 10.2: SUSPEND UICC calls suspendRequest() of
+  the applets that are a SuspendMechanism (refused with '9864' by an exception,
+  SUSPEND_REQUEST_REJECTED, less than the minimum or a unit not defined; the
+  lowest maximum answered), then suspendOperation(); the transient memory and the
+  selections of the applets stay over the resets until RESUME, which reselects
+  them without deselect() and select() and calls resumeIndication(); a command
+  before RESUME or a wrong token makes the reset take effect. SuspendUtil
+  (timeCompare, timeToSeconds, secondsToTime with the units of Annex A) and
+  SuspendException. New in `applet.h`: the `suspend` callback of the load file
+  handler and `ss_applet_suspend()`. Script `uicc_suspend` of `jcvm`.
 - RandomData refuses to generate no bytes (ILLEGAL_VALUE, as the reference
   implementation); script `crypto_random`.
 - Fixed: a point multiplied in place on a binary curve (`ss_ec2m_mul()` with the

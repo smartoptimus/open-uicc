@@ -103,6 +103,14 @@ void ss_applet_power_up(void)
 		loader->power_up();
 }
 
+bool ss_applet_suspend(enum ss_applet_suspend_phase phase, uint8_t min_unit, uint8_t min_value, uint8_t *unit,
+		       uint8_t *value)
+{
+	if (!loader || !loader->suspend)
+		return true;
+	return loader->suspend(phase, min_unit, min_value, unit, value);
+}
+
 /*! Module idx: the registered ones (0 .. SS_APPLET_MODULES_MAX - 1), then
  *  the built-in ones, up to SS_APPLET_MODULES_ALL - 1 */
 const struct ss_applet_module *ss_applet_module_get(unsigned int idx)

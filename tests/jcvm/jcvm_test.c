@@ -16,6 +16,9 @@
  *                                      applications
  *   open NAME                          MANAGE CHANNEL open
  *   close NAME N                       MANAGE CHANNEL close of channel N
+ *   suspend HEX                        SUSPEND UICC: the duration and the
+ *                                      status, the token kept
+ *   resume, resume-bad                 RESUME with the token (or another)
  *   reset                              a card reset
  *   restart                            a card reset, the virtual machine
  *                                      started again from storage
@@ -59,6 +62,10 @@ static const struct {
 	{ "uicc", cap_uicc, sizeof(cap_uicc) },	      { "toolkit", cap_toolkit, sizeof(cap_toolkit) },
 };
 
+#ifdef JCVM_TEST_SUSPEND
+/* jcvm_suspend: without CONFIG_DISABLE_SUSPEND only */
+static const char *const scripts[] = { "uicc_suspend" };
+#else
 static const char *const scripts[] = { "basic",
 				       "shared",
 				       "ints",
@@ -91,6 +98,7 @@ static const char *const scripts[] = { "basic",
 				       "uicc_fileview",
 				       "uicc_handler",
 				       "uicc_toolkit" };
+#endif
 
 static size_t unhex(uint8_t *out, size_t max, const char *s)
 {
@@ -275,6 +283,28 @@ static void run(struct ss_context **pctx, const char *path)
 			}
 			r = ss_application_apdu_transact(*pctx, rsp, sizeof(rsp), cmd, &len);
 			printf("%s: %s\n", w[1], ss_hexdump(rsp, r));
+		} else if (!strcmp(w[0], "suspend") || !strcmp(w[0], "resume") || !strcmp(w[0], "resume-bad")) {
+			/* SUSPEND UICC: the duration of the answer, its token kept for
+			 * RESUME (or a wrong one) */
+			static uint8_t token[8];
+			uint8_t cmd[16] = { 0x80, 0x76, 0x01, 0x00, 0x08 }, rsp[300];
+			size_t len = 13, r;
+
+			if (w[0][0] == 's') {
+				len = unhex(cmd, sizeof(cmd), w[1]);
+			} else {
+				memcpy(cmd + 5, token, sizeof(token));
+				if (w[0][6])
+					cmd[12] ^= 0x01;
+			}
+			r = ss_application_apdu_transact(*pctx, rsp, sizeof(rsp), cmd, &len);
+			if (w[0][0] == 's' && r == 12) {
+				memcpy(token, rsp + 2, sizeof(token));
+				r = 4;
+				rsp[2] = rsp[10];
+				rsp[3] = rsp[11];
+			}
+			printf("%s: %s\n", w[0], ss_hexdump(rsp, r));
 		} else if (!strcmp(w[0], "reset")) {
 			ss_reset(*pctx);
 			printf("reset\n");

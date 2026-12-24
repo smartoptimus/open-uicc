@@ -466,8 +466,20 @@ static uint16_t jc_select(void **priv, const uint8_t *aid, size_t aid_len, struc
 			same_active = true;
 	if (ctx_active && !multi)
 		return SW_CONDITIONS;
-	vm->reselecting = vm->last_deselected[cmd->channel] == i;
 	vm->last_deselected[cmd->channel] = -1;
+	if (vm->uicc_resuming) {
+		/* RESUME: selected again without select() */
+		s = SS_ALLOC(*s);
+		if (!s)
+			return SW_UNKNOWN;
+		s->applet = (int8_t)i;
+		s->channel = cmd->channel;
+		s->epoch = vm->epoch;
+		*priv = s;
+		vm->active[cmd->channel] = (int8_t)i;
+		return SW_OK;
+	}
+	vm->reselecting = vm->last_deselected[cmd->channel] == i;
 	vm->current_applet = (int8_t)i;
 	vm->apdu.channel = cmd->channel;
 	vm->apdu.selecting = false;
@@ -516,6 +528,11 @@ static void jc_deselect(void *priv)
 		return;
 	}
 	vm->active[s->channel] = -1;
+	/* RESUME: the selection comes back as it was (TS 102 241 10.2.2.3) */
+	if (vm->uicc_resuming) {
+		SS_FREE(s);
+		return;
+	}
 	ctx = jc_applet_ctx(vm, i);
 	for (c = 0; c < JC_CHANNELS; c++) {
 		if (vm->active[c] == i)
@@ -1033,9 +1050,129 @@ static void power_up(void)
 	jc_tk_forget(vm, -1);
 	if (vm->tx_depth)
 		jc_tx_abort(vm);
+	memset(&vm->apdu, 0, sizeof(vm->apdu));
+	/* the transient memory of a suspended card waits for RESUME */
+	if (vm->uicc_suspended) {
+		vm->uicc_reset = true;
+		return;
+	}
 	jc_heap_clear_transient(vm, JC_MEM_RESET, -1);
 	jc_heap_clear_transient(vm, JC_MEM_DESELECT, -1);
-	memset(&vm->apdu, 0, sizeof(vm->apdu));
+}
+
+/* ------------------------------------------------------------------------
+ * SUSPEND UICC (ETSI TS 102 241 10.2)
+ * ---------------------------------------------------------------------- */
+
+#define TOK_SUSPEND_REQUEST 0
+#define TOK_SUSPEND_OPERATION 1
+#define TOK_RESUME_INDICATION 2
+
+/* seconds of a duration, 0 for a unit not defined */
+static uint32_t duration(uint8_t unit, uint16_t value)
+{
+	static const uint32_t s[] = { 1, 60, 3600, 86400, 864000 };
+
+	return unit < 5 ? s[unit] * value : 0;
+}
+
+/* a method of SuspendMechanism of applet i, as the selected applet */
+static int call_suspend(struct jc_vm *vm, int i, uint8_t token, const jc_word *args, uint8_t nargs, jc_word *ret)
+{
+	struct jc_obj *o = jc_obj(vm, vm->applets[i].obj);
+	struct jc_class *c = o ? jc_obj_class(vm, o) : NULL;
+	struct jc_class *sm = api(vm, "uicc/suspendresume/SuspendMechanism");
+	struct jc_target t;
+	jc_word a[5];
+	int rc;
+
+	if (!c || !sm || !jc_class_implements(c, sm) || jc_resolve_interface(vm, c, sm, token, &t) < 0)
+		return 1;
+	a[0] = (jc_word)vm->applets[i].obj;
+	if (nargs)
+		memcpy(a + 1, args, sizeof(jc_word) * nargs);
+	vm->current_applet = (int8_t)i;
+	vm->ctx = JC_CTX_JCRE;
+	rc = jc_invoke(vm, &t, a, (uint8_t)(nargs + 1), ret, o->ctx);
+	if (rc < 0)
+		vm->thrown = 0;
+	end_tx(vm);
+	vm->current_applet = -1;
+	return rc < 0 ? -1 : 0;
+}
+
+static bool jc_suspend(enum ss_applet_suspend_phase phase, uint8_t min_unit, uint8_t min_value, uint8_t *unit,
+		       uint8_t *value)
+{
+	struct jc_vm *vm = &jc_vm;
+	jc_word a[4], r[2];
+	bool ok = true;
+	int i, rc;
+
+	if (!vm->ready)
+		return true;
+	switch (phase) {
+	case SS_APPLET_SUSPEND_REQUEST:
+		/* the lowest maximum of the applets; one refuses with an
+		 * exception, SUSPEND_REQUEST_REJECTED or less than the minimum */
+		for (i = 0; i < JC_MAX_APPLETS && ok; i++) {
+			uint8_t u, v;
+
+			if (!vm->applets[i].used)
+				continue;
+			a[0] = min_unit;
+			a[1] = min_value;
+			a[2] = *unit;
+			a[3] = *value;
+			r[0] = 0;
+			rc = call_suspend(vm, i, TOK_SUSPEND_REQUEST, a, 4, r);
+			if (rc > 0)
+				continue;
+			u = (uint8_t)((uint16_t)r[0] >> 8);
+			v = (uint8_t)r[0];
+			if (rc < 0 || r[0] == -1 || u > 4 || duration(u, v) < duration(min_unit, min_value))
+				ok = false;
+			else if (duration(u, v) < duration(*unit, *value)) {
+				*unit = u;
+				*value = v;
+			}
+		}
+		break;
+	case SS_APPLET_SUSPEND_OPERATION:
+		a[0] = *unit;
+		a[1] = *value;
+		for (i = 0; i < JC_MAX_APPLETS; i++)
+			if (vm->applets[i].used)
+				call_suspend(vm, i, TOK_SUSPEND_OPERATION, a, 2, NULL);
+		vm->uicc_suspended = true;
+		vm->uicc_reset = false;
+		break;
+	case SS_APPLET_RESUME_BEGIN:
+		/* without the memory of the suspension (the virtual machine
+		 * started again) the applets are selected as after a reset */
+		vm->uicc_resuming = vm->uicc_suspended;
+		break;
+	case SS_APPLET_RESUME_END:
+		vm->uicc_resuming = false;
+		vm->uicc_suspended = false;
+		vm->uicc_reset = false;
+		for (i = 0; i < JC_MAX_APPLETS; i++)
+			if (vm->applets[i].used)
+				call_suspend(vm, i, TOK_RESUME_INDICATION, NULL, 0, NULL);
+		break;
+	case SS_APPLET_SUSPEND_DISCARD:
+		/* the reset since the suspension clears the memory now */
+		if (vm->uicc_suspended && vm->uicc_reset) {
+			jc_heap_clear_transient(vm, JC_MEM_RESET, -1);
+			jc_heap_clear_transient(vm, JC_MEM_DESELECT, -1);
+		}
+		vm->uicc_resuming = false;
+		vm->uicc_suspended = false;
+		vm->uicc_reset = false;
+		break;
+	}
+	done(vm);
+	return ok;
 }
 
 static const struct ss_applet_loader jc_loader = {
@@ -1043,6 +1180,7 @@ static const struct ss_applet_loader jc_loader = {
 	.load_block = load_block,
 	.delete_elf = delete_elf,
 	.power_up = power_up,
+	.suspend = jc_suspend,
 };
 
 /* ------------------------------------------------------------------------

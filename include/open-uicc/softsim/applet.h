@@ -123,6 +123,26 @@ struct ss_applet_module {
 	bool loaded;
 };
 
+/*! The steps of SUSPEND UICC for the applications */
+enum ss_applet_suspend_phase {
+	/*! May the card be suspended for at least min and at most *unit and
+	 *  *value (the terminal's maximum)? The applications lower the maximum
+	 *  in *unit and *value; false refuses. */
+	SS_APPLET_SUSPEND_REQUEST,
+	/*! The card is suspended for at most *unit and *value: the state of
+	 *  the applications (transient memory, selections) is kept over the
+	 *  resets until RESUME */
+	SS_APPLET_SUSPEND_OPERATION,
+	/*! RESUME: the applications get their state back; they are reselected
+	 *  without being deselected and selected */
+	SS_APPLET_RESUME_BEGIN,
+	/*! RESUME done: the applications are told */
+	SS_APPLET_RESUME_END,
+	/*! The suspended state is gone (RESUME refused, another command): the
+	 *  reset that came in between takes effect */
+	SS_APPLET_SUSPEND_DISCARD,
+};
+
 /*! Handler of executable load files for INSTALL [for load] and LOAD
  *  (GlobalPlatform Card Specification v2.3, 11.5.2.3.1, 11.6). Each
  *  callback returns a status word. */
@@ -138,10 +158,17 @@ struct ss_applet_loader {
 	/*! Optional: a card reset (power-up) is starting. The selections that
 	 *  end with it end without a deselection of the applications. */
 	void (*power_up)(void);
+	/*! Optional: SUSPEND UICC (ETSI TS 102 241 10.2). The durations are a
+	 *  time unit ('00' seconds to '04' ten days) and a count. */
+	bool (*suspend)(enum ss_applet_suspend_phase phase, uint8_t min_unit, uint8_t min_value, uint8_t *unit,
+			uint8_t *value);
 };
 
 /*! A card reset starts: tells the load file handler (called by ss_reset). */
 void ss_applet_power_up(void);
+/*! SUSPEND UICC for the load file handler; true when there is none */
+bool ss_applet_suspend(enum ss_applet_suspend_phase phase, uint8_t min_unit, uint8_t min_value, uint8_t *unit,
+		       uint8_t *value);
 
 int ss_applet_register_module(const struct ss_applet_module *module);
 void ss_applet_unregister_module(const struct ss_applet_module *module);

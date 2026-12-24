@@ -421,6 +421,7 @@ enum jc_exc {
 	JC_EXC_ADMIN,
 	JC_EXC_TOOLKIT,
 	JC_EXC_UICC_SYSTEM,
+	JC_EXC_SUSPEND,
 	JC_EXC_COUNT
 };
 
@@ -708,6 +709,11 @@ struct jc_vm {
 	uint8_t tk_avail;
 	jc_ref tk_sio[JC_MAX_APPLETS];
 	uint8_t tk_cmd_num;
+	/* SUSPEND UICC (jc_runtime.c): suspended, a reset since, RESUME
+	 * going on */
+	bool uicc_suspended;
+	bool uicc_reset;
+	bool uicc_resuming;
 	/* heap image: the copy holding the newest one, its sequence number */
 	uint8_t store_copy;
 	uint32_t store_seq;

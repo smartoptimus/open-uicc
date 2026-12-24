@@ -45,6 +45,7 @@ static const char *const exc_class[JC_EXC_COUNT] = {
 	[JC_EXC_ADMIN] = "uicc/access/fileadministration/AdminException",
 	[JC_EXC_TOOLKIT] = "uicc/toolkit/ToolkitException",
 	[JC_EXC_UICC_SYSTEM] = "uicc/system/UICCSystemException",
+	[JC_EXC_SUSPEND] = "uicc/suspendresume/SuspendException",
 };
 
 const char *jc_exc_class_name(enum jc_exc e)

@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+# uicc.suspendresume of ETSI TS 102 241 (tests/javacard toolkit applet, a
+# SuspendMechanism): SuspendUtil; SUSPEND UICC asks the applet
+# (suspendRequest()), which refuses or lowers the maximum, then tells it
+# (suspendOperation()); over a reset its transient memory and selection
+# stay until RESUME (resumeIndication(), no deselect() nor select()); a
+# command other than those allowed before RESUME, or a RESUME with another
+# token, makes the reset take effect
+load toolkit
+install F05549434370 F0554943437001 F0554943437001 - 800A01011001010000000001
+select 00A4040007F055494343700100
+# SuspendUtil: comparisons (60 seconds and 1 minute), conversions both ways
+# with the units of the table of TS 102 241 Annex A, the exceptions
+equal 807800000800003C0001010001
+lower 807800000800003C0002010001
+higher 8078000008020001000301003C
+not-equal 807800000800003C0004010002
+bad-unit 80780000080500010001010001
+bad-operation 80780000080000010005010001
+seconds-0 8078010003000000
+seconds-255 80780100030000FF
+seconds-1min 8078010003010001
+seconds-ten-days 80780100030400FF
+seconds-bad-unit 8078010003070001
+time-277 80780200020115
+time-278 80780200020116
+time-16650 8078020002410A
+time-16651 8078020002410B
+time-934201 80780200030E4139
+time-22248001 807802000401537A41
+time-max 80780200040D2EFFFF
+time-overflow 80780200040D2F0000
+# refused: SUSPEND_REQUEST_REJECTED, an exception, below the minimum, a
+# unit not defined ('9864')
+mode-reject 8079010000
+suspend 80760000040005010A
+mode-exception 8079020000
+suspend 80760000040005010A
+mode-1s 80790000020001
+suspend 80760000040005010A
+mode-bad-unit 80790000020901
+suspend 80760000040005010A
+log-refused 8070000000
+# accepted with 5 minutes of the 10 proposed; the transient memory stays
+# over the reset, the applet is selected again without select()
+mode-5min 80790000020105
+memory 8077003300
+suspend 80760000040005010A
+reset
+mf 00A4000C023F00
+resume
+memory 8077010000
+log-resumed 8070000000
+# more than the maximum proposed: the maximum
+mode-3days 80790000020303
+suspend 80760000040005010A
+resume
+log-max 8070000000
+# a command before RESUME: the reset takes effect
+mode-5min 80790000020105
+memory 8077004400
+suspend 80760000040005010A
+reset
+select 00A4040007F055494343700100
+memory 8077010000
+resume
+log-discarded 8070000000
+# RESUME with another token: the reset takes effect
+memory 8077005500
+suspend 80760000040005010A
+reset
+resume-bad
+select 00A4040007F055494343700100
+memory 8077010000
+log-bad-token 8070000000
+mf 00A4000C023F00
+delete F05549434370

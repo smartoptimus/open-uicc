@@ -1,0 +1,62 @@
+== uicc_suspend
+load toolkit: 9000
+install f0554943437001: 9000
+select: 9000
+equal: 019000
+lower: 009000
+higher: 009000
+not-equal: 019000
+bad-unit: 6801
+bad-operation: 6802
+seconds-0: 009000
+seconds-255: ff9000
+seconds-1min: 3c9000
+seconds-ten-days: 0d21d1009000
+seconds-bad-unit: 6801
+time-277: 00ff9000
+time-278: 01059000
+time-16650: 01ff9000
+time-16651: 02059000
+time-934201: 030b9000
+time-22248001: 041a9000
+time-max: 04ff9000
+time-overflow: 6803
+mode-reject: 9000
+suspend: 9864
+mode-exception: 9000
+suspend: 9864
+mode-1s: 9000
+suspend: 9864
+mode-bad-unit: 9000
+suspend: 9864
+log-refused: 01000005010a01000005010a01000005010a01000005010a9000
+mode-5min: 9000
+memory: 9000
+suspend: 01059000
+reset
+mf: 9000
+resume: 9000
+memory: 33339000
+log-resumed: 01000005010a0101010501029000
+mode-3days: 9000
+suspend: 010a9000
+resume: 9000
+log-max: 01000005010a0101010a01029000
+mode-5min: 9000
+memory: 9000
+suspend: 01059000
+reset
+select: 9000
+memory: 00009000
+resume: 6985
+log-discarded: 01000005010a010101059000
+memory: 9000
+suspend: 01059000
+reset
+resume-bad: 6982
+select: 9000
+memory: 00009000
+log-bad-token: 01000005010a010101059000
+mf: 9000
+delete f05549434370: 9000
+done

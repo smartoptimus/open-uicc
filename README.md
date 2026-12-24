@@ -111,7 +111,8 @@ What the card does
   access domains given at INSTALL, and the toolkit of TS 102 241 (`uicc.toolkit`: the registry,
   the system handlers, applets triggered on their events and waiting in
   ProactiveHandler.send() for the TERMINAL RESPONSE, TerminalProfile; `uicc.system` with
-  the TerminalCapabilityHandler); the byte code interpreter
+  the TerminalCapabilityHandler; `uicc.suspendresume`: applets asked and told about SUSPEND
+  UICC, their transient memory and selections kept until RESUME); the byte code interpreter
   with the int type; the firewall of contexts with shareable interfaces, entry point
   objects, global arrays and array views; transient memory, transactions, object
   deletion; applets selected on any channel (MultiSelectable), AppletEvent,
@@ -131,7 +132,7 @@ What the card does
   RETRIEVE DATA and SET DATA of BER-TLV files.
 
 **Not there (yet)**: of the Java Card platform the other optional packages; of the `uicc.*` API
-of TS 102 241 `uicc.suspendresume` and `uicc.services.highupdatearray`; the
+of TS 102 241 `uicc.services.highupdatearray`; the
 `org.globalplatform` API; the `uicc.usim.*` API of TS 31.130, `sim.*` of
 TS 43.019, Java Card RMI and extended length APDUs; the TS 31.130 USSD events, access
 rules from the file system (ARF) in the ARA-M's answers,

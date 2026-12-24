@@ -2015,6 +2015,108 @@ static int tc_get(ARGS)
 	return 0;
 }
 
+/* -------- uicc.suspendresume: SuspendUtil, SuspendException */
+
+#define SUE_UNEXPECTED_TIME_UNIT 1
+#define SUE_UNEXPECTED_COMPARE 2
+#define SUE_UNEXPECTED_OVERFLOW 3
+/* 256 times ten days less a second */
+#define SU_MAX_SECONDS 221183999u
+
+static const uint32_t su_unit[5] = { 1, 60, 3600, 86400, 864000 };
+
+static int su_throw(ARGS)
+{
+	(void)r;
+	return jc_throw(vm, JC_EXC_SUSPEND, a[0]);
+}
+
+/* timeCompare(byte unit1, short value1, short op, byte unit2, short value2) */
+static int su_compare(ARGS)
+{
+	uint8_t u1 = (uint8_t)a[0], u2 = (uint8_t)a[3];
+	uint32_t t1, t2;
+
+	if (u1 > 4 || u2 > 4)
+		return jc_throw(vm, JC_EXC_SUSPEND, SUE_UNEXPECTED_TIME_UNIT);
+	t1 = su_unit[u1] * (uint16_t)a[1];
+	t2 = su_unit[u2] * (uint16_t)a[4];
+	switch (a[2]) {
+	case 1:
+		r[0] = t1 == t2;
+		break;
+	case 2:
+		r[0] = t1 < t2;
+		break;
+	case 3:
+		r[0] = t1 > t2;
+		break;
+	case 4:
+		r[0] = t1 != t2;
+		break;
+	default:
+		return jc_throw(vm, JC_EXC_SUSPEND, SUE_UNEXPECTED_COMPARE);
+	}
+	return 0;
+}
+
+/* timeToSeconds(byte unit, short value, byte[] dst, short off): the seconds
+ * in as few bytes as they need (1 to 4) */
+static int su_to_seconds(ARGS)
+{
+	uint8_t u = (uint8_t)a[0], b[4];
+	uint32_t t;
+	int16_t n = 1, i;
+
+	if (u > 4)
+		return jc_throw(vm, JC_EXC_SUSPEND, SUE_UNEXPECTED_TIME_UNIT);
+	t = su_unit[u] * (uint16_t)a[1];
+	while (n < 4 && (t >> (8 * n)))
+		n++;
+	for (i = 0; i < n; i++)
+		b[i] = (uint8_t)(t >> (8 * (n - 1 - i)));
+	if (out_bytes(vm, jc_arg_ref(a, 2), a[3], n, b) < 0)
+		return -1;
+	r[0] = (jc_word)(a[3] + n);
+	return 0;
+}
+
+/* secondsToTime(byte[] src, short off, short len): the unit of the
+ * smallest error, the smaller one of two as good, its count at most 255
+ * (TS 102 241 Annex A: 0..277 seconds, 278..16650 minutes, ...) */
+static int su_to_time(ARGS)
+{
+	const uint8_t *d;
+	uint32_t t = 0, best_err = 0;
+	int16_t i;
+	int u, best = 0;
+	uint32_t best_v = 0;
+
+	if (in_bytes(vm, jc_arg_ref(a, 0), a[1], a[2], &d) < 0)
+		return -1;
+	for (i = 0; i < a[2]; i++) {
+		if (t > (SU_MAX_SECONDS >> 8))
+			return jc_throw(vm, JC_EXC_SUSPEND, SUE_UNEXPECTED_OVERFLOW);
+		t = t << 8 | d[i];
+	}
+	if (t > SU_MAX_SECONDS)
+		return jc_throw(vm, JC_EXC_SUSPEND, SUE_UNEXPECTED_OVERFLOW);
+	for (u = 0; u < 5; u++) {
+		uint32_t v = (t + su_unit[u] / 2) / su_unit[u], e;
+
+		if (v > 255)
+			v = 255;
+		e = v * su_unit[u] > t ? v * su_unit[u] - t : t - v * su_unit[u];
+		if (u == 0 || e < best_err) {
+			best = u;
+			best_v = v;
+			best_err = e;
+		}
+	}
+	r[0] = (jc_word)(best << 8 | best_v);
+	return 0;
+}
+
 /* ------------------------------------------------------------------------
  * Classes and table
  * ---------------------------------------------------------------------- */
@@ -2169,6 +2271,11 @@ const struct jc_native jc_natives_toolkit[] = {
 	{ "jcre/TkEnvRsp", NULL, jc_no_new, S_CELLS, H_BUF, 2 },
 	{ "jcre/TkReg", NULL, jc_no_new, R_CELLS, R_AID, 1 },
 	{ "jcre/TkTCap", NULL, jc_no_new, S_CELLS, H_BUF, 2 },
+	{ "uicc/suspendresume/SuspendException", "<init>(S)V", ex_init, 0, 0, 0 },
+	N("uicc/suspendresume/SuspendException", "throwIt(S)V", su_throw),
+	N("uicc/suspendresume/SuspendUtil", "timeCompare(BSSBS)Z", su_compare),
+	N("uicc/suspendresume/SuspendUtil", "timeToSeconds(BS[BS)S", su_to_seconds),
+	N("uicc/suspendresume/SuspendUtil", "secondsToTime([BSS)S", su_to_time),
 	N(TK "TerminalProfile", "check(B)Z", tp_check_b),
 	N(TK "TerminalProfile", "check(S)Z", tp_check_s),
 	N(TK "TerminalProfile", "check([BSS)Z", tp_check_mask),

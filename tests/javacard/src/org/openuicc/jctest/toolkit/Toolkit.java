@@ -22,6 +22,9 @@ import uicc.toolkit.TerminalProfile;
 import uicc.system.TerminalCapabilityHandler;
 import uicc.system.UICCSystemException;
 import uicc.toolkit.BERTLVViewHandler;
+import uicc.suspendresume.SuspendException;
+import uicc.suspendresume.SuspendMechanism;
+import uicc.suspendresume.SuspendUtil;
 import uicc.toolkit.ToolkitConstants;
 import uicc.toolkit.ToolkitException;
 import uicc.toolkit.ToolkitInterface;
@@ -42,12 +45,14 @@ import uicc.toolkit.ToolkitRegistrySystem;
  * answers 66xx (ToolkitException xx), 6Bxx (other CardRuntimeException
  * xx), 6F01..6F04 (NullPointerException, ArrayIndexOutOfBoundsException,
  * ClassCastException, SecurityException), 67xx UICCSystemException; '74'
- * calls TerminalProfile, '75' TerminalCapabilityHandler. '72' sets what the applet does
+ * calls TerminalProfile, '75' TerminalCapabilityHandler, '77' to '79' the
+ * suspension (SuspendMechanism, transient memory, SuspendUtil; 68xx
+ * SuspendException). '72' sets what the applet does
  * on a menu selection (P1: 0 DISPLAY TEXT, 1 DISPLAY TEXT and GET INPUT, 2
  * a system command, 3 a TIMER MANAGEMENT of a timer it does not own, 4
  * send twice in a transaction, 5 an exception).
  */
-public class Toolkit extends Applet implements ToolkitInterface, ToolkitConstants {
+public class Toolkit extends Applet implements ToolkitInterface, ToolkitConstants, SuspendMechanism {
 	private static final byte[] MENU = { 'O', 'p', 'e', 'n', 'U', 'I', 'C', 'C' };
 	private static final byte[] HELLO = { 'H', 'e', 'l', 'l', 'o' };
 	private static final byte[] PIN = { 'P', 'I', 'N', '?' };
@@ -58,6 +63,10 @@ public class Toolkit extends Applet implements ToolkitInterface, ToolkitConstant
 	private byte item;
 	private final byte[] tmp = new byte[64];
 	private final short[] events = new short[4];
+	private byte suspendMode;
+	private short suspendReply = (short) 0x0105;
+	private final byte[] reset = JCSystem.makeTransientByteArray((short) 1, JCSystem.CLEAR_ON_RESET);
+	private final byte[] deselect = JCSystem.makeTransientByteArray((short) 1, JCSystem.CLEAR_ON_DESELECT);
 
 	private Toolkit() {
 		register();
@@ -125,6 +134,30 @@ public class Toolkit extends Applet implements ToolkitInterface, ToolkitConstant
 		}
 	}
 
+	/* SuspendMechanism: the calls go to the log as events 0100 to 0102 */
+	public short suspendRequest(byte minUnit, short minValue, byte maxUnit, short maxValue) {
+		putShort((short) 0x0100);
+		put(minUnit);
+		put((byte) minValue);
+		put(maxUnit);
+		put((byte) maxValue);
+		if (suspendMode == 1)
+			return (short) -1;
+		if (suspendMode == 2)
+			ISOException.throwIt((short) 0x6F00);
+		return suspendReply;
+	}
+
+	public void suspendOperation(byte unit, short value) {
+		putShort((short) 0x0101);
+		put(unit);
+		put((byte) value);
+	}
+
+	public void resumeIndication() {
+		putShort((short) 0x0102);
+	}
+
 	private void menu() {
 		EnvelopeHandler eh = EnvelopeHandlerSystem.getTheHandler();
 		put(eh.getItemIdentifier());
@@ -184,6 +217,8 @@ public class Toolkit extends Applet implements ToolkitInterface, ToolkitConstant
 					ISO7816.OFFSET_CDATA, lc);
 		} catch (ToolkitException e) {
 			ISOException.throwIt((short) (0x6600 | (e.getReason() & 0xFF)));
+		} catch (SuspendException e) {
+			ISOException.throwIt((short) (0x6800 | (e.getReason() & 0xFF)));
 		} catch (UICCSystemException e) {
 			ISOException.throwIt((short) (0x6700 | (e.getReason() & 0xFF)));
 		} catch (ISOException e) {
@@ -316,6 +351,43 @@ public class Toolkit extends Applet implements ToolkitInterface, ToolkitConstant
 				return 2;
 			default:
 				return (short) (TerminalProfile.copy(s, buf, (short) 0, p2));
+			}
+		case 0x79:
+			/* the answer to suspendRequest(): P1 0 the duration of the data,
+			 * 1 SUSPEND_REQUEST_REJECTED, 2 an exception */
+			suspendMode = p1;
+			if (lc >= 2)
+				suspendReply = s;
+			return 0;
+		case 0x77:
+			/* P1 0: set the CLEAR_ON_RESET and CLEAR_ON_DESELECT bytes to
+			 * P2; 1: read them */
+			if (p1 == 0) {
+				reset[0] = p2;
+				deselect[0] = p2;
+				return 0;
+			}
+			buf[0] = reset[0];
+			buf[1] = deselect[0];
+			return 2;
+		case 0x78:
+			/* SuspendUtil: P1 0 timeCompare(unit1, value1 (2), operation
+			 * (2), unit2, value2 (2)), 1 timeToSeconds(unit, value (2)), 2
+			 * secondsToTime(data) */
+			switch (p1) {
+			case 0:
+				buf[0] = SuspendUtil.timeCompare(buf[d], Util.getShort(buf, (short) (d + 1)),
+						Util.getShort(buf, (short) (d + 3)), buf[(short) (d + 5)],
+						Util.getShort(buf, (short) (d + 6))) ? (byte) 1 : (byte) 0;
+				return 1;
+			case 1: {
+				short end = SuspendUtil.timeToSeconds(buf[d], Util.getShort(buf, (short) (d + 1)), tmp, (short) 0);
+				Util.arrayCopyNonAtomic(tmp, (short) 0, buf, (short) 0, end);
+				return end;
+			}
+			default:
+				Util.setShort(buf, (short) 0, SuspendUtil.secondsToTime(buf, d, lc));
+				return 2;
 			}
 		case 0x75: {
 			/* TerminalCapabilityHandler: tag, length, the first TLV of tag P1

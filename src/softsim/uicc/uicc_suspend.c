@@ -5,11 +5,14 @@
  *
  * - SUSPEND (P1 '00'): the terminal proposes a minimum and a maximum
  *   duration (each a time unit '00'-'04' and a count). The card accepts the
- *   maximum, stores its state with an 8 byte resume token from the random
+ *   maximum (or the lower one of the applications), stores its state with an 8 byte resume token from the random
  *   source (ss_utils_random()) and answers with the duration and the token.
  *   It refuses with '6985' while a proactive command is pending or a secure
  *   channel (SCP03) is open, without a random source, and if the state does
  *   not fit.
+ * - The applications take part (TS 102 241 10.2, ss_applet_suspend()): they
+ *   may refuse ('9864') or lower the maximum, and keep their state over the
+ *   resets until RESUME; the state of a discarded suspension is lost.
  * - RESUME (P1 '01'): '9000' and the state is restored if the token
  *   matches, '6982' if not, '6985' without a stored state. The stored state
  *   is deleted after RESUME whatever the result, so a token cannot be
@@ -107,10 +110,35 @@ static int state_ef_write(const uint8_t *data, size_t len)
  * Stored state
  * ---------------------------------------------------------------------- */
 
-static void discard(struct ss_context *ctx)
+/* The applications (TS 102 241 10.2) */
+static bool apps(enum ss_applet_suspend_phase phase, uint8_t min_unit, uint8_t min_value, uint8_t *unit, uint8_t *value)
+{
+#ifndef CONFIG_DISABLE_GP
+	return ss_applet_suspend(phase, min_unit, min_value, unit, value);
+#else
+	(void)phase;
+	(void)min_unit;
+	(void)min_value;
+	(void)unit;
+	(void)value;
+	return true;
+#endif
+}
+
+static void apps_tell(enum ss_applet_suspend_phase phase)
+{
+	uint8_t u = 0, v = 0;
+
+	apps(phase, 0, 0, &u, &v);
+}
+
+static void discard_state(struct ss_context *ctx, bool tell)
 {
 	static const uint8_t none[sizeof(magic)] = { 0 };
 
+	/* the applications lose their suspended state too */
+	if (ctx->is_suspended && tell)
+		apps_tell(SS_APPLET_SUSPEND_DISCARD);
 	if (ctx->suspend_state) {
 		ss_memzero(ctx->suspend_state, ctx->suspend_state_len);
 		SS_FREE(ctx->suspend_state);
@@ -120,6 +148,11 @@ static void discard(struct ss_context *ctx)
 	if (ctx->is_suspended)
 		state_ef_write(none, sizeof(none));
 	ctx->is_suspended = false;
+}
+
+static void discard(struct ss_context *ctx)
+{
+	discard_state(ctx, true);
 }
 
 static bool state_valid(const uint8_t *state, size_t len)
@@ -309,7 +342,7 @@ static int restore(struct ss_context *ctx, const uint8_t *state, size_t len)
 static int suspend(struct ss_apdu *apdu)
 {
 	struct ss_context *ctx = apdu->ctx;
-	uint8_t token[TOKEN_LEN];
+	uint8_t token[TOKEN_LEN], unit, value;
 	uint8_t *state;
 	size_t len;
 
@@ -330,6 +363,16 @@ static int suspend(struct ss_apdu *apdu)
 		SS_LOGP(SUICC, LERROR, "cannot suspend: no random source for the resume token\n");
 		return SS_SW_ERR_CONDITIONS;
 	}
+	/* the applications may refuse or ask for less than the maximum
+	 * proposed (TS 102 241 10.2.2.2), then they are told */
+	unit = apdu->cmd[2];
+	value = apdu->cmd[3];
+	if (!apps(SS_APPLET_SUSPEND_REQUEST, apdu->cmd[0], apdu->cmd[1], &unit, &value)) {
+		SS_LOGP(SUICC, LINFO, "suspension refused by an application\n");
+		ss_memzero(token, sizeof(token));
+		return SS_SW_SUSPEND_REFUSED;
+	}
+	apps(SS_APPLET_SUSPEND_OPERATION, apdu->cmd[0], apdu->cmd[1], &unit, &value);
 
 	state = SS_ALLOC_N(STATE_MAX_LEN);
 	if (!state)
@@ -337,6 +380,7 @@ static int suspend(struct ss_apdu *apdu)
 	len = save(ctx, state, token);
 	if (!len || state_ef_write(state, len) < 0) {
 		SS_LOGP(SUICC, LERROR, "cannot suspend: state not stored\n");
+		apps_tell(SS_APPLET_SUSPEND_DISCARD);
 		ss_memzero(state, STATE_MAX_LEN);
 		SS_FREE(state);
 		ss_memzero(token, sizeof(token));
@@ -346,9 +390,10 @@ static int suspend(struct ss_apdu *apdu)
 	ctx->suspend_state_len = len;
 	ctx->is_suspended = true;
 
-	/* the maximum duration proposed by the terminal is accepted */
-	apdu->rsp[0] = apdu->cmd[2];
-	apdu->rsp[1] = apdu->cmd[3];
+	/* the maximum duration proposed by the terminal, or the lower one of
+	 * the applications */
+	apdu->rsp[0] = unit;
+	apdu->rsp[1] = value;
 	memcpy(apdu->rsp + 2, token, sizeof(token));
 	apdu->rsp_len = 2 + sizeof(token);
 	ss_memzero(token, sizeof(token));
@@ -368,12 +413,14 @@ static int resume(struct ss_apdu *apdu)
 	if (!ctx->is_suspended || !ctx->suspend_state)
 		return SS_SW_ERR_CONDITIONS;
 
-	/* The stored state is deleted whatever the result: take it over */
+	/* The stored state is deleted whatever the result: take it over; the
+	 * applications keep theirs until the result is known */
 	state = ctx->suspend_state;
 	len = ctx->suspend_state_len;
 	ctx->suspend_state = NULL;
 	ctx->suspend_state_len = 0;
-	discard(ctx);
+	apps_tell(SS_APPLET_RESUME_BEGIN);
+	discard_state(ctx, false);
 
 	mismatch = ss_ct_memcmp(apdu->cmd, state + sizeof(magic), TOKEN_LEN);
 	rc = 0;
@@ -385,6 +432,8 @@ static int resume(struct ss_apdu *apdu)
 		ss_uicc_lchan_reset(ctx);
 		rc = SS_SW_ERR_UNKNOWN;
 	}
+	/* the applications are told, or lose their state */
+	apps_tell(rc ? SS_APPLET_SUSPEND_DISCARD : SS_APPLET_RESUME_END);
 	ss_memzero(state, len);
 	SS_FREE(state);
 	return rc;
