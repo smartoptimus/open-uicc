@@ -312,6 +312,24 @@ CC BY-SA 4.0.
   `ss_gp_sc_*()`; `ss_scp03_dek_encrypt()`. The host side of the test sessions
   comes from `tests/jcvm/gen_gp_sc.py`, written with the Python package
   cryptography.
+- CVMs and Global Services of the GlobalPlatform Card API. GPSystem.getCVM()
+  gives the PINs of the card ('01' to '08', the Universal PIN '11', '81' to
+  '88') as CVMs: verify() in ASCII or BCD with the try counter of the PIN,
+  update(), setTryLimit(), blockState() and resetAndUnblockState() with the CVM
+  Management privilege, resetState(); VALIDATED is the verified state of the
+  PIN, shared with VERIFY PIN, INVALID_SUBMISSION ends with the card session;
+  changes in a transaction are put back when it is aborted. Global Services:
+  service names recorded at INSTALL (Global Service Parameters 'CB' in 'EF'),
+  GPRegistryEntry.registerService() and deregisterService() with the Global
+  Service privilege and unique names, GPSystem.getService() by name or by
+  AID through the applet's GlobalService, getCVM() of other CVM identifiers
+  through a Global Service; the runtime has the names of its CVMs and the
+  High Update Array Builder of TS 102 241 9.1 (`uicc.services.highupdatearray`,
+  JX property JC). The names are kept in a blob and go with their applet. New
+  in `uicc_pin.h`: `ss_uicc_pin_cvm_*()`; the PIN state has the failed CVM
+  comparisons, kept over SUSPEND UICC (state version 2). The `jcvm_test`
+  script command `install` takes the system specific parameters. Test
+  applets GpApp (a Global Services Application), GpCvm and Echo.
 - Fixed: the PC/SC tests waited for a pcscd stopped by the test before them.
 - RandomData refuses to generate no bytes (ILLEGAL_VALUE, as the reference
   implementation); script `crypto_random`.

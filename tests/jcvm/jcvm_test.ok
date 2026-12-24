@@ -3457,15 +3457,16 @@ tr-events: 9000
 load gp: 9000
 install f0554943438001: 9000
 install f0554943438002: 9000
+install f0554943438003: 9000
 select: 9000
 states: 0f079000
 content-app: 010f9000
 content-installed: 000f9000
 content-plain: 01179000
-entry-own: 17140c000101f05549434380019000
-entry-reset: 17140c000001f05549434380019000
+entry-own: 17160c000101f05549434380019000
+entry-reset: 17160c000001f05549434380019000
 entry-isd: 0f9efe800100a0000001510000009000
-entry-other: 070000000001f05549434380029000
+entry-other: 070001000001f05549434380029000
 entry-none: 6a88
 lock-other: 01879000
 unlock-other: 01079000
@@ -3480,7 +3481,7 @@ info-hist: 0501020304059000
 info-card-data: 3e733c06072a864886fc6b01600c060a2a864886fc6b02020301630906072a864886fc6b03640b06092a864886fc6b040370640b06092a864886fc6b0402159000
 info-none: 6a88
 info-not-tag: 6a80
-register-service: 6a81
+register-service: 6985
 store: 0b80e2800006df0103aabbcc9000
 perso: 80e2800006df0103aabbcc9000
 store: 6a80
@@ -3511,7 +3512,95 @@ sc-set-rmac: 9000
 sc-protected-rmac: 803a0000020102e7d608222509d8299000
 sc-set-below: 6985
 sc-reset: 9000
+cvm-pin1: 01000000039000
+cvm-verify: 000001010100039000
+cvm-verify-wrong: ffff01010000029000
+cvm-verify-bcd: 000001010100039000
+cvm-verify-bcd-odd: ffff01010000029000
+cvm-verify-hex: ffff01010000019000
+cvm-verify: 000001010100039000
+cvm-not-global: 6982
+cvm-update-short: 0001010100039000
+cvm-update-alpha: 0001010100039000
+cvm-update-hex: 0001010100039000
+cvm-update-bcd: 0101000000039000
+ch1: 019000
+pin-enable: 9000
+pin-old: 63c2
+pin-new: 9000
+cvm-pin1: 01010100039000
+cvm-limit: 0101000000059000
+pin-tries: 63c5
+cvm-limit-zero: 0001000000059000
+cvm-limit-16: 0001000000059000
+cvm-block: 0101000001009000
+cvm-verify-blocked: ffff01000001009000
+pin-blocked: 6983
+cvm-reset-blocked: 0001000001009000
+cvm-unblock: 0101000000059000
+cvm-verify: 000001010100059000
+cvm-reset: 0101000000059000
+cvm-update-aborted: 0101000000059000
+cvm-verify-old: 000001010100059000
+cvm-limit-committed: 0101000000039000
+cvm-verify-wrong: ffff01010000029000
+reset
+select: 9000
+cvm-pin1: 01000000029000
+cvm-update-back: 0101000000039000
+cvm-pin2: 01000000039000
+cvm-adm: 6a88
+cvm-universal: 6a88
+cvm-none: 6a88
+svc-hua: a10003020503049000
+svc-hua-family: a10003020503049000
+svc-cvm: 4301000000039000
+svc-cvm-family: 4301000000039000
+svc-isd: a10003020503049000
+svc-none: 6a88
+high-array: 0004aa9000
+high-array-negative: 6b00
+register-service: 6985
+svc-register-no-priv: 6985
+select-app: 9000
+app-register-8011: 6985
+app-register-8301: 6985
+app-register-82f1: 9000
+app-register-82f1-again: 6985
+app-register-7a00: 9000
+app-cvm-update: 009000
+select-app3: 9000
+app3-register-a101: 6985
+app3-register-8201: 6985
+app3-register-7a01: 6985
+app3-register-8200: 6985
+app3-register-82f2: 9000
+app3-deregister-82f1: 6a88
+app3-deregister-82f2: 9000
+app3-deregister-82f2-again: 6a88
+select: 9000
+cvm-app: 01000000039000
+cvm-app-verify: 000001010100039000
+svc-app-cvm: 4301010100039000
+svc-echo: 4534129000
+svc-echo-at: 4534129000
+svc-not-recorded: 6a88
+svc-no-priv: 6a88
+svc-at-app3: 4534129000
+reset
+select: 9000
+svc-echo-restart: 4534129000
+select-app: 9000
+app-deregister-7a00: 9000
+select: 9000
+svc-echo-gone: 6a88
+svc-echo-recorded: 4534129000
 lock-itself: 01979000
 mf: 9000
 delete f05549434380: 9000
+load gp: 9000
+install f0554943438001: 9000
+install f0554943438002: 9000
+select: 9000
+cvm-after-delete: 6a88
 done

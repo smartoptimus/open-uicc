@@ -51,3 +51,44 @@ uint8_t ss_uicc_pin_se(const struct ss_lchan *lchan);
 
 /*! A PIN status template with PIN1, PIN2 and ADM1, PS_DO set. */
 struct ss_buf *ss_uicc_pin_gen_pst_do(void);
+
+/* ---- The PINs as CVMs of the GlobalPlatform Card API (uicc_pin.c) */
+
+struct ss_pin_state;
+
+/* The state of a CVM (GP Card Specification 2.3.1 8.2.2.2) */
+struct ss_pin_cvm {
+	bool active; /* a value and a try limit: not NOT_READY */
+	bool submitted; /* INVALID_SUBMISSION or VALIDATED */
+	bool verified; /* VALIDATED */
+	bool blocked; /* BLOCKED */
+	uint8_t tries; /* the try counter: tries left */
+};
+
+/* Changes of a CVM */
+enum ss_pin_cvm_op {
+	SS_PIN_CVM_UPDATE = 1, /* a new value */
+	SS_PIN_CVM_TRY_LIMIT, /* a new try limit */
+	SS_PIN_CVM_RESET, /* back to ACTIVE, not from BLOCKED */
+	SS_PIN_CVM_BLOCK, /* to BLOCKED */
+	SS_PIN_CVM_UNBLOCK, /* back to ACTIVE, also from BLOCKED */
+};
+
+/* A record of the PIN file and its CVM state bits, for undo */
+#define SS_PIN_CVM_SAVE_LEN 23
+
+/* Key references that are CVMs: the PINs that may be disabled */
+bool ss_uicc_pin_cvm_id(uint8_t key_ref);
+/* 0, -ENOENT if there is no such PIN, -EIO */
+int ss_uicc_pin_cvm_state(const struct ss_pin_state *ps, uint8_t key_ref, struct ss_pin_cvm *st);
+/* Compare value (8 bytes, the PIN coding: ASCII digits padded with 'FF';
+ * valid false for a value that could not be converted, a wrong one);
+ * 0 for a match, 1 for none (also blocked or not active), < 0 */
+int ss_uicc_pin_cvm_verify(struct ss_pin_state *ps, uint8_t key_ref, const uint8_t *value, bool valid);
+/* Change a CVM: value (8 bytes) for SS_PIN_CVM_UPDATE, limit for
+ * SS_PIN_CVM_TRY_LIMIT; 1 when done, 0 when not allowed, < 0 */
+int ss_uicc_pin_cvm_change(struct ss_pin_state *ps, uint8_t key_ref, enum ss_pin_cvm_op op, const uint8_t *value,
+			   uint8_t limit);
+/* Keep and put back a CVM (SS_PIN_CVM_SAVE_LEN bytes) */
+int ss_uicc_pin_cvm_save(const struct ss_pin_state *ps, uint8_t key_ref, uint8_t *out);
+int ss_uicc_pin_cvm_restore(struct ss_pin_state *ps, uint8_t key_ref, const uint8_t *in);

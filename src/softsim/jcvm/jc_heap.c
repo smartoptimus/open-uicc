@@ -263,6 +263,7 @@ static void tx_end(struct jc_vm *vm, bool abort)
 	vm->tx_depth = 0;
 	vm->tx_used = 0;
 	vm->dirty = true;
+	jc_gp_tx_end(vm, abort);
 }
 
 int jc_tx_commit(struct jc_vm *vm)
@@ -431,6 +432,11 @@ static void gc_roots(struct gc *g)
 		gc_root(g, vm->gp_out);
 	if (vm->gp_sc)
 		gc_root(g, vm->gp_sc);
+	if (vm->gp_open)
+		gc_root(g, vm->gp_open);
+	for (i = 0; i < JC_GP_CVMS; i++)
+		if (vm->gp_cvm[i])
+			gc_root(g, vm->gp_cvm[i]);
 	for (i = 0; i < JC_EXC_COUNT; i++)
 		gc_root(g, vm->sys_exc[i]);
 	/* the operand stacks and locals of running frames */

@@ -115,7 +115,9 @@ What the card does
   UICC, their transient memory and selections kept until RESUME); the GlobalPlatform Card API
   (`org.globalplatform`: GPSystem, GPRegistryEntry with the privileges, the SecureChannel
   of the ISD with SCP03 and SCP02 sessions for applets, personalization data through
-  Application and Personalization); the byte code interpreter
+  Application and Personalization, the PINs of the card as CVMs, Global Services of applets
+  and of the runtime with the High Update Array Builder of `uicc.services.highupdatearray`);
+  the byte code interpreter
   with the int type; the firewall of contexts with shareable interfaces, entry point
   objects, global arrays and array views; transient memory, transactions, object
   deletion; applets selected on any channel (MultiSelectable), AppletEvent,
@@ -134,9 +136,8 @@ What the card does
   ALWAYS, no access), independent of the PIN states at the terminal interface; also
   RETRIEVE DATA and SET DATA of BER-TLV files.
 
-**Not there (yet)**: of the Java Card platform the other optional packages; of the `uicc.*` API
-of TS 102 241 `uicc.services.highupdatearray`; of the `org.globalplatform` API
-CVM and the Global Services; the `uicc.usim.*` API of TS 31.130, `sim.*` of
+**Not there (yet)**: of the Java Card platform the other optional packages; the
+`uicc.usim.*` API of TS 31.130, `sim.*` of
 TS 43.019, Java Card RMI and extended length APDUs; the TS 31.130 USSD events, access
 rules from the file system (ARF) in the ARA-M's answers,
 R-MAC for SCP02 and SCP81, supplementary security domains, BIP, eUICC (SGP.22/32); a SIM

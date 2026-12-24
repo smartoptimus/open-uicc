@@ -66,14 +66,16 @@ int ss_utils_random(uint8_t *buf, size_t len) __attribute__((weak));
 #define MAX_DEPTH 8
 
 /* Layout of the stored state (all lengths in bytes):
- *   magic "SUS" (3) | version (1) | resume token (8) | verified PINs (32) |
+ *   magic "SUS" (3) | version (1) | resume token (8) | PIN state (64:
+ *   verified PINs, PINs with a failed CVM comparison) |
  *   CAT enabled (1) | TERMINAL PROFILE (39) | number of channels (1)
  * then for each open channel:
  *   number (1) | current record (1) | depth (1) | FIDs (4 each) of the
  *   current file | depth (1) | FIDs of the active ADF | AID length (1) |
  *   AID of the selected application */
-static const uint8_t magic[4] = { 'S', 'U', 'S', 1 };
-#define HDR_LEN (4 + TOKEN_LEN + 32 + 1 + 39 + 1)
+static const uint8_t magic[4] = { 'S', 'U', 'S', 2 };
+#define PIN_STATE_LEN sizeof(struct ss_pin_state)
+#define HDR_LEN (4 + TOKEN_LEN + PIN_STATE_LEN + 1 + 39 + 1)
 #define CHANNEL_MAX_LEN (1 + 1 + 1 + 4 * MAX_DEPTH + 1 + 4 * MAX_DEPTH + 1 + SS_APPLET_AID_MAX)
 #define STATE_MAX_LEN (HDR_LEN + SS_LCHAN_MAX * CHANNEL_MAX_LEN)
 
@@ -230,8 +232,8 @@ static size_t save(struct ss_context *ctx, uint8_t *out, const uint8_t token[TOK
 	len += sizeof(magic);
 	memcpy(out + len, token, TOKEN_LEN);
 	len += TOKEN_LEN;
-	memcpy(out + len, ctx->pin_state.verified, 32);
-	len += 32;
+	memcpy(out + len, &ctx->pin_state, PIN_STATE_LEN);
+	len += PIN_STATE_LEN;
 	out[len++] = ctx->proactive.enabled;
 	memcpy(out + len, ctx->proactive.term_profile, 39);
 	len += 39;
@@ -328,9 +330,9 @@ static int restore(struct ss_context *ctx, const uint8_t *state, size_t len)
 			return -1;
 		pos += aid_len;
 	}
-	memcpy(ctx->pin_state.verified, state + 4 + TOKEN_LEN, 32);
-	ctx->proactive.enabled = state[4 + TOKEN_LEN + 32];
-	memcpy(ctx->proactive.term_profile, state + 4 + TOKEN_LEN + 33, 39);
+	memcpy(&ctx->pin_state, state + 4 + TOKEN_LEN, PIN_STATE_LEN);
+	ctx->proactive.enabled = state[4 + TOKEN_LEN + PIN_STATE_LEN];
+	memcpy(ctx->proactive.term_profile, state + 4 + TOKEN_LEN + PIN_STATE_LEN + 1, 39);
 	return 0;
 }
 

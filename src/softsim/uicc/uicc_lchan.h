@@ -32,6 +32,10 @@ struct ss_pin_state {
 	/* Verified PINs, one bit for each of the 256 one-byte key references (TS 102 221 table 9.3).
 	 * Access only through ss_uicc_lchan_pin_set()/ss_uicc_lchan_pin_bit() below. */
 	uint8_t verified[32];
+	/* PINs with a failed comparison through the CVM interface of the
+	 * GlobalPlatform Card API since the last good one (the CVM state
+	 * INVALID_SUBMISSION, uicc_pin.c), same coding */
+	uint8_t submitted[32];
 };
 
 /*! Tag pointer of a BER-TLV EF (ETSI TS 102 221 11.3): the state of a

@@ -6,13 +6,16 @@
  * directory: a line is
  *
  *   load NAME                          LOAD of cap_NAME
- *   install PKG MODULE INSTANCE [C9 [EA [PRIV]]]
+ *   install PKG MODULE INSTANCE [C9 [EA [PRIV [EF]]]]
  *                                      INSTALL [for install], C9 the
  *                                      application specific parameters
  *                                      (- for none), EA the UICC system
  *                                      specific ones (toolkit parameters,
  *                                      access domains; - for none), PRIV
- *                                      the privileges ('00' by default)
+ *                                      the privileges ('00' by default,
+ *                                      - too), EF the system specific
+ *                                      parameters (Global Service
+ *                                      Parameters 'CB')
  *   store AID HEX                      STORE DATA (P1 P2 data) for the
  *                                      application of INSTALL [for
  *                                      personalization]
@@ -148,7 +151,7 @@ static uint16_t load(const char *name)
  * parameters ('EA' after 'C9'), then the module, then the registration of
  * a toolkit application */
 static uint16_t install(struct ss_context *ctx, const char *pkg, const char *module, const char *instance,
-			const char *c9, const char *ea, const char *privileges)
+			const char *c9, const char *ea, const char *privileges, const char *ef)
 {
 	uint8_t elf[16], mod[16], aid[16], params[260];
 	size_t el = unhex(elf, sizeof(elf), pkg), ml = unhex(mod, sizeof(mod), module),
@@ -157,7 +160,7 @@ static uint16_t install(struct ss_context *ctx, const char *pkg, const char *mod
 	const struct ss_applet_module *m = ss_applet_module_find(elf, el, mod, ml);
 	struct ss_applet_instance inst;
 	uint8_t priv[3] = { 0x00 };
-	size_t priv_len = privileges ? unhex(priv, sizeof(priv), privileges) : 1;
+	size_t priv_len = privileges && strcmp(privileges, "-") ? unhex(priv, sizeof(priv), privileges) : 1;
 	uint16_t sw;
 	int i, n;
 
@@ -175,6 +178,11 @@ static uint16_t install(struct ss_context *ctx, const char *pkg, const char *mod
 		pl += 2 + params[pl + 1];
 		if (ss_fv_install_check(params, pl) != 0x9000 || ss_cat_re_install_check(params, pl) != 0x9000)
 			return 0x6A80;
+	}
+	if (ef && strcmp(ef, "-")) {
+		params[pl] = 0xEF;
+		params[pl + 1] = (uint8_t)unhex(params + pl + 2, sizeof(params) - pl - 2, ef);
+		pl += 2 + params[pl + 1];
 	}
 	n = ss_applet_registry_count();
 	for (i = 0; i < n && ss_applet_registry_read(i, &inst) == 1; i++)
@@ -257,11 +265,11 @@ static void run(struct ss_context **pctx, const char *path)
 
 	assert(f);
 	while (fgets(line, sizeof(line), f)) {
-		char *w[7] = { 0 };
+		char *w[8] = { 0 };
 		int n = 0;
 		char *p = strtok(line, " \t\r\n");
 
-		while (p && n < 7) {
+		while (p && n < 8) {
 			w[n++] = p;
 			p = strtok(NULL, " \t\r\n");
 		}
@@ -276,7 +284,7 @@ static void run(struct ss_context **pctx, const char *path)
 			for (k = 0; w[3][k] && k < sizeof(low) - 1; k++)
 				low[k] = (char)(w[3][k] >= 'A' && w[3][k] <= 'F' ? w[3][k] + 32 : w[3][k]);
 			low[k] = 0;
-			printf("install %s: %04x\n", low, install(*pctx, w[1], w[2], w[3], w[4], w[5], w[6]));
+			printf("install %s: %04x\n", low, install(*pctx, w[1], w[2], w[3], w[4], w[5], w[6], w[7]));
 		} else if (!strcmp(w[0], "delete")) {
 			char low[40];
 			size_t k;

@@ -49,6 +49,8 @@ struct pin_slot {
 	size_t rec_no;
 };
 
+_Static_assert(sizeof(struct pin_record) + 1 == SS_PIN_CVM_SAVE_LEN, "PIN record length");
+
 /* PINs in the PIN status template generated here, in this order */
 static const uint8_t template_pins[] = { SS_PIN_1, SS_PIN_2, SS_PIN_ADM1 };
 
@@ -182,6 +184,21 @@ static bool blocked(const struct pin_record *rec)
 	return true;
 }
 
+static void bit_set(uint8_t *bits, uint8_t ref)
+{
+	bits[ref / 8] |= (uint8_t)(1u << (ref % 8));
+}
+
+static void bit_clear(uint8_t *bits, uint8_t ref)
+{
+	bits[ref / 8] &= (uint8_t) ~(1u << (ref % 8));
+}
+
+static bool bit(const uint8_t *bits, uint8_t ref)
+{
+	return (bits[ref / 8] >> (ref % 8)) & 1;
+}
+
 /* Reset the try counter after a match and store the record */
 static int accept(struct pin_slot *slot)
 {
@@ -207,6 +224,7 @@ int ss_uicc_pin_cmd_verify_pin(struct ss_apdu *apdu)
 		sw = try_secret(&slot, false, apdu->cmd, apdu->lc, SECRET_LEN);
 	if (sw == 0) {
 		ss_uicc_lchan_pin_set(apdu->lchan, slot.rec.key_ref);
+		bit_clear(apdu->lchan->pin_state->submitted, slot.rec.key_ref);
 		sw = accept(&slot);
 		SS_LOGP(SPIN, LINFO, "PIN %02x verified\n", slot.rec.key_ref);
 	}
@@ -421,4 +439,173 @@ struct ss_buf *ss_uicc_pin_gen_pst_do(void)
 	if (ss_uicc_pin_update_pst_do(t) < 0)
 		SS_LOGP(SPIN, LERROR, "PIN status template generated without PS_DO\n");
 	return t;
+}
+
+/* ------------------------------------------------------------------------
+ * The PINs as CVMs of the GlobalPlatform Card API (GPSystem.getCVM(), GP
+ * Card Specification 2.3.1 8.2): CVM identifier = key reference. The CVM
+ * value is the PIN, the CVM try limit and counter are those of the PIN.
+ * The state: BLOCKED with no try left, VALIDATED while the PIN is verified
+ * (by VERIFY PIN too: one security status for the card), INVALID_SUBMISSION
+ * after a failed comparison through the CVM, else ACTIVE. The card session
+ * ends with a reset, which clears both bits (ss_uicc_lchan_reset()).
+ * ---------------------------------------------------------------------- */
+
+bool ss_uicc_pin_cvm_id(uint8_t key_ref)
+{
+	return disableable(key_ref);
+}
+
+/* ACTIVE once: a value (not the empty 'FF' one) and a try limit */
+static bool cvm_active(const struct pin_record *rec)
+{
+	return rec->max_tries > 0 && rec->pin[0] != 0xFF;
+}
+
+static int cvm_load(uint8_t key_ref, struct pin_slot *slot)
+{
+	if (!ss_uicc_pin_cvm_id(key_ref))
+		return -ENOENT;
+	return load(slot, key_ref);
+}
+
+int ss_uicc_pin_cvm_state(const struct ss_pin_state *ps, uint8_t key_ref, struct ss_pin_cvm *st)
+{
+	struct pin_slot slot;
+	int rc = cvm_load(key_ref, &slot);
+
+	if (rc < 0)
+		return rc;
+	memset(st, 0, sizeof(*st));
+	st->active = cvm_active(&slot.rec);
+	st->blocked = st->active && slot.rec.tries >= slot.rec.max_tries;
+	st->tries = tries_left(slot.rec.max_tries, slot.rec.tries);
+	st->verified = st->active && !st->blocked && bit(ps->verified, key_ref);
+	st->submitted = st->verified || (st->active && !st->blocked && bit(ps->submitted, key_ref));
+	wipe(&slot);
+	return 0;
+}
+
+/* back to ACTIVE: neither verified nor submitted */
+static void cvm_to_active(struct ss_pin_state *ps, uint8_t key_ref)
+{
+	bit_clear(ps->verified, key_ref);
+	bit_clear(ps->submitted, key_ref);
+}
+
+int ss_uicc_pin_cvm_verify(struct ss_pin_state *ps, uint8_t key_ref, const uint8_t *value, bool valid)
+{
+	struct pin_slot slot;
+	int rc = cvm_load(key_ref, &slot);
+	int sw;
+
+	if (rc < 0)
+		return rc;
+	if (!cvm_active(&slot.rec) || slot.rec.tries >= slot.rec.max_tries) {
+		wipe(&slot);
+		return 1;
+	}
+	/* a value that could not be converted counts as a wrong one */
+	sw = try_secret(&slot, false, value, valid ? SECRET_LEN : 0, SECRET_LEN);
+	if (sw == 0 && accept(&slot) == 0) {
+		bit_set(ps->verified, key_ref);
+		bit_clear(ps->submitted, key_ref);
+		SS_LOGP(SPIN, LINFO, "PIN %02x verified as a CVM\n", key_ref);
+		rc = 0;
+	} else if (sw == 0 || sw == SS_SW_ERR_AUTH_BLOCKED) {
+		rc = -EIO;
+	} else {
+		bit_clear(ps->verified, key_ref);
+		bit_set(ps->submitted, key_ref);
+		rc = 1;
+	}
+	wipe(&slot);
+	return rc;
+}
+
+int ss_uicc_pin_cvm_change(struct ss_pin_state *ps, uint8_t key_ref, enum ss_pin_cvm_op op, const uint8_t *value,
+			   uint8_t limit)
+{
+	struct pin_slot slot;
+	int rc = cvm_load(key_ref, &slot);
+	bool active, done = true;
+
+	if (rc < 0)
+		return rc;
+	active = cvm_active(&slot.rec);
+	switch (op) {
+	case SS_PIN_CVM_UPDATE:
+		/* a new value resets the try counter */
+		memcpy(slot.rec.pin, value, SECRET_LEN);
+		slot.rec.tries = 0;
+		break;
+	case SS_PIN_CVM_TRY_LIMIT:
+		/* the status word '63CX' has room for 15 tries */
+		if (limit < 1 || limit > 15) {
+			done = false;
+			break;
+		}
+		slot.rec.max_tries = limit;
+		slot.rec.tries = 0;
+		break;
+	case SS_PIN_CVM_RESET:
+		/* not from BLOCKED; nothing stored */
+		done = active && slot.rec.tries < slot.rec.max_tries;
+		if (done)
+			cvm_to_active(ps, key_ref);
+		wipe(&slot);
+		return done;
+	case SS_PIN_CVM_BLOCK:
+		done = active;
+		slot.rec.tries = slot.rec.max_tries;
+		break;
+	case SS_PIN_CVM_UNBLOCK:
+		done = active;
+		slot.rec.tries = 0;
+		break;
+	default:
+		done = false;
+		break;
+	}
+	if (done) {
+		rc = store(&slot);
+		if (rc == 0 && (active || cvm_active(&slot.rec)))
+			cvm_to_active(ps, key_ref);
+		SS_LOGP(SPIN, LINFO, "PIN %02x changed as a CVM (%d)\n", key_ref, op);
+	}
+	wipe(&slot);
+	return rc < 0 ? rc : done;
+}
+
+int ss_uicc_pin_cvm_save(const struct ss_pin_state *ps, uint8_t key_ref, uint8_t *out)
+{
+	struct pin_slot slot;
+	int rc = cvm_load(key_ref, &slot);
+
+	if (rc < 0)
+		return rc;
+	memcpy(out, &slot.rec, sizeof(slot.rec));
+	out[sizeof(slot.rec)] = (uint8_t)(bit(ps->verified, key_ref) | bit(ps->submitted, key_ref) << 1);
+	wipe(&slot);
+	return 0;
+}
+
+int ss_uicc_pin_cvm_restore(struct ss_pin_state *ps, uint8_t key_ref, const uint8_t *in)
+{
+	struct pin_slot slot;
+	int rc = cvm_load(key_ref, &slot);
+
+	if (rc < 0)
+		return rc;
+	memcpy(&slot.rec, in, sizeof(slot.rec));
+	slot.rec.key_ref = key_ref;
+	rc = store(&slot);
+	bit_clear(ps->verified, key_ref);
+	bit_clear(ps->submitted, key_ref);
+	if (in[sizeof(slot.rec)] & 1)
+		bit_set(ps->verified, key_ref);
+	if (in[sizeof(slot.rec)] & 2)
+		bit_set(ps->submitted, key_ref);
+	wipe(&slot);
+	return rc;
 }

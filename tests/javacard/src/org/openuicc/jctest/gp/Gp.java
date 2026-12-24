@@ -8,11 +8,15 @@ import javacard.framework.ISO7816;
 import javacard.framework.ISOException;
 import javacard.framework.JCSystem;
 import javacard.framework.Util;
+import javacard.framework.Shareable;
+import org.globalplatform.CVM;
 import org.globalplatform.GPRegistryEntry;
 import org.globalplatform.GPSystem;
+import org.globalplatform.GlobalService;
 import org.globalplatform.Personalization;
 import org.globalplatform.SecureChannel;
 import org.globalplatform.SecureChannelx;
+import uicc.services.highupdatearray.HighUpdateArrayBuilder;
 
 /**
  * The GlobalPlatform Card API (org.globalplatform): GPSystem and
@@ -38,12 +42,38 @@ import org.globalplatform.SecureChannelx;
  *       '9000' through wrap()
  *   3B: getSecurityLevel(); 3E: resetSecurity(); 3F P1: setSecurityLevel()
  *   3C, 3D [data]: decryptData(), encryptData()
+ *
+ * and the CVM instances of GPSystem.getCVM(P1), answered with the result
+ * and the state (isActive, isSubmitted, isVerified, isBlocked,
+ * getTriesRemaining); '6A88' when there is none:
+ *
+ *   40: the state
+ *   41 P2 [value]: verify() in format P2 (2 bytes)
+ *   42 P2 [value]: update() in format P2
+ *   43: resetState(); 44: blockState(); 45: resetAndUnblockState()
+ *   46 P2: setTryLimit(P2)
+ *   47 P2 [value]: update() in a transaction that is aborted
+ *   48 P2: setTryLimit(P2) in a transaction that is committed
+ *   49: verify() of a value in an array that is not global
+ *
+ * and the Global Services:
+ *
+ *   4D P1P2 [AID]: getService(AID, P1P2), getServiceInterface() for the
+ *      own entry: a HighUpdateArrayBuilder ('A1', the JX property, the
+ *      lengths of arrays made of each type), a CVM ('C', the state) or an
+ *      Echo ('E', echo(0x1234)); '6A88' for no service, '6A83' for no
+ *      interface
+ *   4E P1P2: registerService(P1P2), 4F P1P2: deregisterService(P1P2) of
+ *      the own entry
+ *   4C P1P2: a high update byte array of P1P2 bytes, kept, with the data
+ *      written to it; its length and its first byte
  */
 public class Gp extends Applet implements Personalization {
 	private static final byte[] ISD = { (byte) 0xA0, 0x00, 0x00, 0x01, 0x51, 0x00, 0x00, 0x00 };
 	private final byte[] perso = new byte[64];
 	private short persoLen;
 	private final byte[] tmp = JCSystem.makeTransientByteArray((short) 64, JCSystem.CLEAR_ON_DESELECT);
+	private byte[] high;
 
 	public static void install(byte[] b, short o, byte l) {
 		new Gp().register();
@@ -154,10 +184,142 @@ public class Gp extends Applet implements Personalization {
 		case 0x39:
 			GPSystem.getRegistryEntry(null).registerService((short) 0x8011);
 			break;
+		case 0x40:
+		case 0x41:
+		case 0x42:
+		case 0x43:
+		case 0x44:
+		case 0x45:
+		case 0x46:
+		case 0x47:
+		case 0x48:
+		case 0x49:
+			n = cvm(buf, p1, p2, d, lc);
+			break;
+		case 0x4C: {
+			short len = Util.getShort(buf, ISO7816.OFFSET_P1);
+			HighUpdateArrayBuilder b = (HighUpdateArrayBuilder) GPSystem
+					.getService(null, (short) 0xA101)
+					.getServiceInterface(GPSystem.getRegistryEntry(null), (short) 0xA101, null, (short) 0, (short) 0);
+			try {
+				high = b.makeHighUpdateByteArray(len);
+			} catch (NegativeArraySizeException x) {
+				ISOException.throwIt(ISO7816.SW_WRONG_P1P2);
+			}
+			if (lc > 0 && high.length > 0)
+				Util.arrayCopy(buf, d, high, (short) 0, lc < high.length ? lc : (short) high.length);
+			Util.setShort(buf, (short) 0, (short) high.length);
+			buf[2] = high.length > 0 ? high[0] : 0;
+			n = 3;
+			break;
+		}
+		case 0x4D:
+			n = service(buf, Util.getShort(buf, ISO7816.OFFSET_P1), d, lc);
+			break;
+		case 0x4E:
+			GPSystem.getRegistryEntry(null).registerService(Util.getShort(buf, ISO7816.OFFSET_P1));
+			break;
+		case 0x4F:
+			GPSystem.getRegistryEntry(null).deregisterService(Util.getShort(buf, ISO7816.OFFSET_P1));
+			break;
 		default:
 			ISOException.throwIt(ISO7816.SW_INS_NOT_SUPPORTED);
 		}
 		apdu.setOutgoingAndSend((short) 0, n);
+	}
+
+	/* the state of a CVM at buf[off], 5 bytes */
+	private static short state(CVM c, byte[] buf, short off) {
+		buf[off] = c.isActive() ? (byte) 1 : (byte) 0;
+		buf[(short) (off + 1)] = c.isSubmitted() ? (byte) 1 : (byte) 0;
+		buf[(short) (off + 2)] = c.isVerified() ? (byte) 1 : (byte) 0;
+		buf[(short) (off + 3)] = c.isBlocked() ? (byte) 1 : (byte) 0;
+		buf[(short) (off + 4)] = c.getTriesRemaining();
+		return (short) (off + 5);
+	}
+
+	private static byte bool(boolean b) {
+		return b ? (byte) 1 : (byte) 0;
+	}
+
+	private short cvm(byte[] buf, byte id, byte p2, short d, short lc) {
+		CVM c = GPSystem.getCVM(id);
+		if (c == null)
+			ISOException.throwIt((short) 0x6A88);
+		byte ins = buf[ISO7816.OFFSET_INS];
+		short n = 1;
+		switch (ins) {
+		case 0x40:
+			n = 0;
+			break;
+		case 0x41:
+			Util.setShort(buf, (short) 0, c.verify(buf, d, (byte) lc, p2));
+			n = 2;
+			break;
+		case 0x42:
+			buf[0] = bool(c.update(buf, d, (byte) lc, p2));
+			break;
+		case 0x43:
+			buf[0] = bool(c.resetState());
+			break;
+		case 0x44:
+			buf[0] = bool(c.blockState());
+			break;
+		case 0x45:
+			buf[0] = bool(c.resetAndUnblockState());
+			break;
+		case 0x46:
+			buf[0] = bool(c.setTryLimit(p2));
+			break;
+		case 0x47:
+			JCSystem.beginTransaction();
+			buf[0] = bool(c.update(buf, d, (byte) lc, p2));
+			JCSystem.abortTransaction();
+			break;
+		case 0x48:
+			JCSystem.beginTransaction();
+			buf[0] = bool(c.setTryLimit(p2));
+			JCSystem.commitTransaction();
+			break;
+		default:
+			/* not a global array */
+			Util.arrayCopy(buf, d, perso, (short) 0, lc);
+			try {
+				c.verify(perso, (short) 0, (byte) lc, CVM.FORMAT_ASCII);
+			} catch (SecurityException x) {
+				ISOException.throwIt(ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
+			}
+			break;
+		}
+		return state(c, buf, n);
+	}
+
+	private short service(byte[] buf, short name, short d, short lc) {
+		GlobalService g = GPSystem.getService(lc == 0 ? null : new AID(buf, d, (byte) lc), name);
+		if (g == null)
+			ISOException.throwIt((short) 0x6A88);
+		Shareable s = g.getServiceInterface(GPSystem.getRegistryEntry(null), name, null, (short) 0, (short) 0);
+		if (s instanceof HighUpdateArrayBuilder) {
+			HighUpdateArrayBuilder b = (HighUpdateArrayBuilder) s;
+			buf[0] = (byte) 0xA1;
+			Util.setShort(buf, (short) 1, b.getHighUpdateMinimumUpdateProperty());
+			buf[3] = (byte) b.makeHighUpdateBooleanArray((short) 2).length;
+			buf[4] = (byte) b.makeHighUpdateByteArray((short) 5).length;
+			buf[5] = (byte) b.makeHighUpdateShortArray((short) 3).length;
+			buf[6] = (byte) b.makeHighUpdateObjectArray((short) 4).length;
+			return 7;
+		}
+		if (s instanceof CVM) {
+			buf[0] = 'C';
+			return state((CVM) s, buf, (short) 1);
+		}
+		if (s instanceof Echo) {
+			buf[0] = 'E';
+			Util.setShort(buf, (short) 1, ((Echo) s).echo((short) 0x1234));
+			return 3;
+		}
+		ISOException.throwIt((short) 0x6A83);
+		return 0;
 	}
 
 	private static GPRegistryEntry entry(byte[] buf, short d, short lc) {

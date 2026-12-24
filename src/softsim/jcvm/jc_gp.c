@@ -11,13 +11,30 @@
  *
  * A registry entry is a permanent entry point of the JCRE holding the AID
  * object of its application.
+ *
+ * CVMs (GPSystem.getCVM(), GP Card Specification 2.3.1 8.2): the OPEN has
+ * the PINs of the UICC (TS 102 221 9.4: '01' to '08', the Universal PIN
+ * '11', '81' to '88') as CVMs with their key reference as CVM identifier
+ * (uicc_pin.c). Other CVM identifiers are Global Services.
+ *
+ * Global Services (8.1): an applet with the Global Service privilege
+ * offers services through the GlobalService object it gives for
+ * GPSystem.GLOBAL_SERVICE_IDENTIFIER. Service names recorded at INSTALL
+ * (Global Service Parameters, 'CB' in 'EF') and those registered as unique
+ * (GPRegistryEntry.registerService()) are kept in a blob. The OPEN has the
+ * service names of its CVMs ('82' and the key reference) and of the High
+ * Update Array Builder of TS 102 241 9.1 ('A101') registered as unique; its
+ * GlobalService is a permanent entry point of the JCRE.
  */
 
 #include <errno.h>
 #include <string.h>
 #include <open-uicc/softsim/softsim.h>
+#include <open-uicc/softsim/storage.h>
 #include "jcvm_i.h"
 #include "uicc/applet.h"
+#include "uicc/context.h"
+#include "uicc/uicc_pin.h"
 
 #define ARGS struct jc_vm *vm, jc_word *a, jc_word *r
 #define GP "org/globalplatform/"
@@ -27,14 +44,17 @@
 #define PRIV_CARD_LOCK 0x03
 #define PRIV_CARD_TERMINATE 0x04
 #define PRIV_CARD_RESET 0x05
+#define PRIV_CVM_MANAGEMENT 0x06
 #define PRIV_GLOBAL_LOCK 0x0C
 #define PRIV_GLOBAL_REGISTRY 0x0D
+#define PRIV_GLOBAL_SERVICE 0x0F
 
 #define CARD_INFO_ATR_HISTORICAL_BYTES 0x80
 
 #define SW_WRONG_DATA 0x6A80
 #define SW_DATA_NOT_FOUND 0x6A88
-#define SW_FUNCTION_NOT_SUPPORTED 0x6A81
+#define SW_CONDITIONS 0x6985
+#define SW_NO_SPACE 0x6A84
 
 /* the cells of a registry entry */
 enum { E_AID, E_CELLS };
@@ -426,13 +446,9 @@ static int re_set_state(ARGS)
 	return 0;
 }
 
-/* the Global Services of the card: none yet */
-static int re_service(ARGS)
-{
-	(void)a;
-	(void)r;
-	return jc_throw(vm, JC_EXC_ISO, (int16_t)SW_FUNCTION_NOT_SUPPORTED);
-}
+/* registerService(short name), deregisterService(short name): below */
+static int re_register(ARGS);
+static int re_deregister(ARGS);
 
 /* -------- SecureChannel: the sessions of the ISD (gp_isd.c) on the
  * channel of the command, for the caller's applet */
@@ -651,6 +667,778 @@ static int gs_secure_channel(ARGS)
 	return 0;
 }
 
+/* -------- Global Services */
+
+#define GLOBAL_SERVICE_IDENTIFIER 0x80
+#define FAMILY_CVM 0x82
+#define SERVICE_HIGH_UPDATE_ARRAY_BUILDER 0xA101
+/* HighUpdateArrayBuilder.HIGH_UPDATE_ARRAY_MIN_UPDATE_JC: the arrays are
+ * those of the heap, which has no limit of updates */
+#define HIGH_UPDATE_JC 3
+
+/* a service name of an applet: recorded at INSTALL or registered as
+ * unique */
+enum { SVC_RECORDED = 1, SVC_UNIQUE = 2 };
+struct svc {
+	uint8_t aid_len;
+	uint8_t aid[16];
+	uint8_t kind;
+	uint16_t name;
+};
+#define SVC_MAX 32
+#define SVC_REC_LEN 20
+
+static int svc_load(struct svc *t)
+{
+	uint8_t raw[SVC_MAX * SVC_REC_LEN];
+	long size = ss_storage_blob_size(JC_BLOB_GP_SERVICES);
+	int n, i;
+
+	if (size <= 0)
+		return 0;
+	if (size > (long)sizeof(raw) || size % SVC_REC_LEN ||
+	    ss_storage_blob_read(JC_BLOB_GP_SERVICES, 0, raw, (size_t)size) < 0)
+		return 0;
+	n = (int)(size / SVC_REC_LEN);
+	for (i = 0; i < n; i++) {
+		const uint8_t *r = raw + i * SVC_REC_LEN;
+
+		t[i].aid_len = r[0] <= 16 ? r[0] : 16;
+		memcpy(t[i].aid, r + 1, 16);
+		t[i].kind = r[17];
+		t[i].name = (uint16_t)(r[18] << 8 | r[19]);
+	}
+	return n;
+}
+
+static int svc_save(const struct svc *t, int n)
+{
+	uint8_t raw[SVC_MAX * SVC_REC_LEN];
+	int i;
+
+	if (!n)
+		return ss_storage_blob_size(JC_BLOB_GP_SERVICES) > 0 ? ss_storage_blob_delete(JC_BLOB_GP_SERVICES) : 0;
+	memset(raw, 0, sizeof(raw));
+	for (i = 0; i < n; i++) {
+		uint8_t *r = raw + i * SVC_REC_LEN;
+
+		r[0] = t[i].aid_len;
+		memcpy(r + 1, t[i].aid, t[i].aid_len);
+		r[17] = t[i].kind;
+		r[18] = (uint8_t)(t[i].name >> 8);
+		r[19] = (uint8_t)t[i].name;
+	}
+	return ss_storage_blob_write(JC_BLOB_GP_SERVICES, raw, (size_t)n * SVC_REC_LEN);
+}
+
+static bool svc_of(const struct svc *v, const uint8_t *aid, size_t len)
+{
+	return v->aid_len == len && !memcmp(v->aid, aid, len);
+}
+
+/* a registered (or recorded) name serves a requested one: the same, or of
+ * the same family when one of them is the whole family (service id '00') */
+static bool name_match(uint16_t reg, uint16_t want)
+{
+	if (reg == want)
+		return true;
+	return (reg >> 8) == (want >> 8) && (!(reg & 0xFF) || !(want & 0xFF));
+}
+
+/* the key references of the CVMs of the OPEN, in jc_gp_cvm_slot() order */
+static uint8_t cvm_ref(int slot)
+{
+	if (slot < 8)
+		return (uint8_t)(0x01 + slot);
+	if (slot == 8)
+		return 0x11;
+	return (uint8_t)(0x81 + slot - 9);
+}
+
+static int cvm_slot(uint8_t key_ref)
+{
+	int i;
+
+	for (i = 0; i < JC_GP_CVMS; i++)
+		if (cvm_ref(i) == key_ref)
+			return i;
+	return -1;
+}
+
+static struct ss_pin_state *pins(void)
+{
+	static struct ss_pin_state none;
+	struct ss_context *ctx = ss_applet_ctx();
+
+	return ctx ? &ctx->pin_state : &none;
+}
+
+/* a PIN of the card is a CVM of the OPEN */
+static bool open_cvm(uint8_t key_ref)
+{
+	struct ss_pin_cvm st;
+
+	return cvm_slot(key_ref) >= 0 && ss_uicc_pin_cvm_state(pins(), key_ref, &st) == 0;
+}
+
+/* the service names of the OPEN registered as unique */
+static int open_names(uint16_t *out)
+{
+	int n = 0, i;
+
+	out[n++] = SERVICE_HIGH_UPDATE_ARRAY_BUILDER;
+	for (i = 0; i < JC_GP_CVMS; i++)
+		if (open_cvm(cvm_ref(i)))
+			out[n++] = (uint16_t)(FAMILY_CVM << 8 | cvm_ref(i));
+	return n;
+}
+
+/* the provider of a service: none, the OPEN or an applet */
+enum { PROVIDER_NONE, PROVIDER_OPEN, PROVIDER_APPLET };
+
+/* the provider of name among the unique ones: an exact one first, then a
+ * family; *applet set for an applet */
+static int provider_unique(struct jc_vm *vm, uint16_t name, int *applet)
+{
+	uint16_t open[1 + JC_GP_CVMS];
+	struct svc t[SVC_MAX];
+	int no = open_names(open), nt = svc_load(t), pass, i;
+
+	for (pass = 0; pass < 2; pass++) {
+		for (i = 0; i < no; i++)
+			if (pass ? name_match(open[i], name) : open[i] == name)
+				return PROVIDER_OPEN;
+		for (i = 0; i < nt; i++) {
+			if (t[i].kind != SVC_UNIQUE || !(pass ? name_match(t[i].name, name) : t[i].name == name))
+				continue;
+			*applet = jc_applet_find(vm, t[i].aid, t[i].aid_len);
+			if (*applet >= 0)
+				return PROVIDER_APPLET;
+		}
+	}
+	return PROVIDER_NONE;
+}
+
+/* the provider of name for the AID of a Global Services Application (GP
+ * Card Specification 8.1.2) */
+static int provider_at(struct jc_vm *vm, const uint8_t *aid, size_t len, uint16_t name, int *applet)
+{
+	uint16_t open[1 + JC_GP_CVMS];
+	struct svc t[SVC_MAX];
+	struct entry e;
+	bool recorded = false, ok = false;
+	int n, i;
+
+	if (is_isd(aid, len)) {
+		n = open_names(open);
+		for (i = 0; i < n; i++)
+			if (name_match(open[i], name))
+				return PROVIDER_OPEN;
+		return PROVIDER_NONE;
+	}
+	*applet = jc_applet_find(vm, aid, len);
+	if (*applet < 0 || !entry_find(aid, len, &e) || !priv_has(e.inst.privileges, PRIV_GLOBAL_SERVICE))
+		return PROVIDER_NONE;
+	n = svc_load(t);
+	for (i = 0; i < n; i++) {
+		if (t[i].kind != SVC_RECORDED || !svc_of(&t[i], aid, len))
+			continue;
+		recorded = true;
+		ok |= name_match(t[i].name, name);
+	}
+	return !recorded || ok ? PROVIDER_APPLET : PROVIDER_NONE;
+}
+
+/* a permanent JCRE object of a hidden class */
+static int jcre_object(struct jc_vm *vm, const char *cls, jc_ref *out)
+{
+	struct jc_pkg *hp = &vm->pkgs[JC_HIDDEN_SLOT];
+	struct jc_class *hc = NULL;
+	unsigned int i;
+	jc_ref h;
+
+	for (i = 0; i < hp->n_classes; i++)
+		if (hp->classes[i].nat && !strcmp(hp->classes[i].nat->api->name, cls))
+			hc = &hp->classes[i];
+	if (!hc)
+		return jc_throw(vm, JC_EXC_SYSTEM, JC_SE_NO_RESOURCE);
+	h = jc_new_instance(vm, hc, JC_CTX_JCRE);
+	if (!h)
+		return -1;
+	vm->objs[h].flags |= JC_OF_PERM_ENTRY;
+	jc_heap_dirty(vm);
+	*out = h;
+	return 0;
+}
+
+/* the CVM object of a PIN */
+static int cvm_object(struct jc_vm *vm, uint8_t key_ref, jc_word *r)
+{
+	int k = cvm_slot(key_ref);
+
+	r[0] = 0;
+	if (k < 0 || !open_cvm(key_ref))
+		return 0;
+	if (!jc_obj(vm, vm->gp_cvm[k])) {
+		if (jcre_object(vm, "jcre/GpCvm", &vm->gp_cvm[k]) < 0)
+			return -1;
+		jc_put_short(vm->objs[vm->gp_cvm[k]].data, key_ref);
+	}
+	r[0] = (jc_word)vm->gp_cvm[k];
+	return 0;
+}
+
+static int open_service(struct jc_vm *vm, jc_word *r)
+{
+	if (!jc_obj(vm, vm->gp_open) && jcre_object(vm, "jcre/GpOpen", &vm->gp_open) < 0)
+		return -1;
+	r[0] = (jc_word)vm->gp_open;
+	return 0;
+}
+
+/* an object implements an interface of the API */
+static bool implements(struct jc_vm *vm, jc_ref h, const char *iface)
+{
+	struct jc_obj *o = jc_obj(vm, h);
+	struct jc_class *c = o ? jc_obj_class(vm, o) : NULL, *i = jc_api_class(vm, iface);
+
+	return c && i && jc_class_implements(c, i);
+}
+
+/* the GlobalService of a provider */
+static int global_service(struct jc_vm *vm, int provider, int applet, jc_word *r)
+{
+	r[0] = 0;
+	if (provider == PROVIDER_OPEN)
+		return open_service(vm, r);
+	if (provider != PROVIDER_APPLET)
+		return 0;
+	if (jc_applet_shareable_at(vm, applet, (int8_t)GLOBAL_SERVICE_IDENTIFIER, r) < 0)
+		return -1;
+	if (!implements(vm, (jc_ref)r[0], GP "GlobalService"))
+		r[0] = 0;
+	return 0;
+}
+
+/* GPSystem.getService(AID serverAID, short name) */
+static int gs_service(ARGS)
+{
+	uint16_t name = (uint16_t)a[1];
+	uint8_t aid[16];
+	size_t n;
+	int applet = -1, provider;
+
+	r[0] = 0;
+	if (jc_obj(vm, jc_arg_ref(a, 0))) {
+		n = jc_aid_bytes(vm, jc_arg_ref(a, 0), aid);
+		provider = n ? provider_at(vm, aid, n, name, &applet) : PROVIDER_NONE;
+	} else {
+		provider = provider_unique(vm, name, &applet);
+	}
+	return global_service(vm, provider, applet, r);
+}
+
+/* GlobalService.getServiceInterface() of gs for the caller's entry */
+static int service_interface(struct jc_vm *vm, jc_ref gs, uint16_t name, jc_word *r)
+{
+	struct entry self;
+	struct jc_obj *o = jc_obj(vm, gs);
+	struct jc_class *c = o ? jc_obj_class(vm, o) : NULL;
+	struct jc_target t;
+	jc_word args[6], ent[1], ret[2] = { 0, 0 };
+	uint8_t saved = vm->ctx;
+	int rc;
+
+	r[0] = 0;
+	if (!c || !caller_entry(vm, &self) || entry_object(vm, &self, ent) < 0)
+		return c ? -1 : 0;
+	if (jc_resolve_interface(vm, c, jc_api_class(vm, GP "GlobalService"), 0, &t) < 0)
+		return 0;
+	args[0] = (jc_word)gs;
+	args[1] = ent[0];
+	args[2] = (jc_word)(int16_t)name;
+	args[3] = 0;
+	args[4] = 0;
+	args[5] = 0;
+	vm->prev_ctx = vm->ctx;
+	rc = jc_invoke(vm, &t, args, 6, ret, o->ctx);
+	vm->ctx = saved;
+	if (rc < 0)
+		return -1;
+	r[0] = ret[0];
+	return 0;
+}
+
+/* GPSystem.getCVM(byte id): a PIN of the OPEN, else the CVM of a Global
+ * Service registered as unique for the name ('82', id) or for the family */
+static int gs_cvm(ARGS)
+{
+	uint8_t id = (uint8_t)a[0];
+	uint16_t name = (uint16_t)(FAMILY_CVM << 8 | id);
+	jc_word gs[1];
+	int applet = -1, provider;
+
+	r[0] = 0;
+	if (!id)
+		return 0;
+	provider = provider_unique(vm, name, &applet);
+	if (provider == PROVIDER_OPEN)
+		return cvm_object(vm, id, r);
+	if (provider != PROVIDER_APPLET)
+		return 0;
+	if (global_service(vm, provider, applet, gs) < 0)
+		return -1;
+	if (!gs[0])
+		return 0;
+	if (service_interface(vm, (jc_ref)gs[0], name, r) < 0)
+		return -1;
+	if (!implements(vm, (jc_ref)r[0], GP "CVM"))
+		r[0] = 0;
+	return 0;
+}
+
+/* registerService(short name) of an entry: by its application, with the
+ * Global Service privilege, a name recorded for it (or any when none is),
+ * not one of another unique registration (8.1.1) */
+static int re_register(ARGS)
+{
+	uint16_t open[1 + JC_GP_CVMS];
+	struct svc t[SVC_MAX];
+	struct entry e, self;
+	uint16_t name = (uint16_t)a[1];
+	bool recorded = false, ok = false;
+	int n, no, i;
+
+	(void)r;
+	if (entry_of(vm, jc_arg_ref(a, 0), &e) < 0)
+		return -1;
+	if (!caller_entry(vm, &self) || e.idx < 0 || self.inst.aid_len != e.inst.aid_len ||
+	    memcmp(self.inst.aid, e.inst.aid, e.inst.aid_len) || !priv_has(e.inst.privileges, PRIV_GLOBAL_SERVICE) ||
+	    (name >> 8) == 0x80 || (name >> 8) == 0xFF)
+		return iso(vm, SW_CONDITIONS);
+	n = svc_load(t);
+	for (i = 0; i < n; i++) {
+		if (t[i].kind != SVC_RECORDED || !svc_of(&t[i], e.inst.aid, e.inst.aid_len))
+			continue;
+		recorded = true;
+		ok |= t[i].name == name || (!(t[i].name & 0xFF) && t[i].name >> 8 == name >> 8);
+	}
+	if (recorded && !ok)
+		return iso(vm, SW_CONDITIONS);
+	no = open_names(open);
+	for (i = 0; i < no; i++)
+		if (name_match(open[i], name))
+			return iso(vm, SW_CONDITIONS);
+	for (i = 0; i < n; i++)
+		if (t[i].kind == SVC_UNIQUE && name_match(t[i].name, name))
+			return iso(vm, SW_CONDITIONS);
+	if (n == SVC_MAX)
+		return iso(vm, SW_NO_SPACE);
+	memset(&t[n], 0, sizeof(t[n]));
+	t[n].aid_len = e.inst.aid_len;
+	memcpy(t[n].aid, e.inst.aid, e.inst.aid_len);
+	t[n].kind = SVC_UNIQUE;
+	t[n].name = name;
+	return svc_save(t, n + 1) < 0 ? iso(vm, SW_NO_SPACE) : 0;
+}
+
+static int re_deregister(ARGS)
+{
+	struct svc t[SVC_MAX];
+	struct entry e, self;
+	uint16_t name = (uint16_t)a[1];
+	int n, i;
+
+	(void)r;
+	if (entry_of(vm, jc_arg_ref(a, 0), &e) < 0)
+		return -1;
+	if (!caller_entry(vm, &self) || e.idx < 0 || self.inst.aid_len != e.inst.aid_len ||
+	    memcmp(self.inst.aid, e.inst.aid, e.inst.aid_len) || !priv_has(e.inst.privileges, PRIV_GLOBAL_SERVICE))
+		return iso(vm, SW_CONDITIONS);
+	n = svc_load(t);
+	for (i = 0; i < n; i++)
+		if (t[i].kind == SVC_UNIQUE && t[i].name == name && svc_of(&t[i], e.inst.aid, e.inst.aid_len))
+			break;
+	if (i == n)
+		return iso(vm, SW_DATA_NOT_FOUND);
+	for (; i + 1 < n; i++)
+		t[i] = t[i + 1];
+	return svc_save(t, n - 1) < 0 ? iso(vm, SW_NO_SPACE) : 0;
+}
+
+/* the Global Service Parameters of install parameters: 'CB' in 'EF' */
+static const uint8_t *service_params(const uint8_t *p, size_t len, size_t *n)
+{
+	size_t pos = 0, q;
+
+	while (pos + 2 <= len && pos + 2 + p[pos + 1] <= len) {
+		if (p[pos] == 0xEF) {
+			const uint8_t *ef = p + pos + 2;
+			size_t ef_len = p[pos + 1];
+
+			for (q = 0; q + 2 <= ef_len && q + 2 + ef[q + 1] <= ef_len; q += 2u + ef[q + 1])
+				if (ef[q] == 0xCB) {
+					*n = ef[q + 1];
+					return ef + q + 2;
+				}
+		}
+		pos += 2u + p[pos + 1];
+	}
+	return NULL;
+}
+
+uint16_t jc_gp_install_check(const uint8_t *params, size_t len)
+{
+	size_t n = 0;
+	const uint8_t *v = params ? service_params(params, len, &n) : NULL;
+
+	return v && (n < 2 || n % 2 || n / 2 > SVC_MAX) ? SW_WRONG_DATA : SW_OK;
+}
+
+int jc_gp_install_record(const uint8_t *aid, size_t aid_len, const uint8_t *params, size_t len)
+{
+	struct svc t[SVC_MAX];
+	size_t n = 0, i;
+	const uint8_t *v = params ? service_params(params, len, &n) : NULL;
+	int k;
+
+	if (!v)
+		return 0;
+	jc_gp_forget(aid, aid_len);
+	k = svc_load(t);
+	if (k + n / 2 > SVC_MAX)
+		return -ENOSPC;
+	for (i = 0; i + 1 < n; i += 2, k++) {
+		memset(&t[k], 0, sizeof(t[k]));
+		t[k].aid_len = (uint8_t)aid_len;
+		memcpy(t[k].aid, aid, aid_len);
+		t[k].kind = SVC_RECORDED;
+		t[k].name = (uint16_t)(v[i] << 8 | v[i + 1]);
+	}
+	return svc_save(t, k);
+}
+
+void jc_gp_forget(const uint8_t *aid, size_t aid_len)
+{
+	struct svc t[SVC_MAX];
+	int n = svc_load(t), k = 0, i;
+
+	for (i = 0; i < n; i++)
+		if (!svc_of(&t[i], aid, aid_len))
+			t[k++] = t[i];
+	if (k != n)
+		svc_save(t, k);
+}
+
+/* -------- the GlobalService of the OPEN and the HighUpdateArrayBuilder */
+
+/* getServiceInterface(GPRegistryEntry client, short name, byte[], short,
+ * short): for a client entry that is the caller's own (or with Global
+ * Registry), the builder for its name, the CVM of a PIN for ('82', key
+ * reference), that of PIN1 for the family */
+static int op_interface(ARGS)
+{
+	struct entry client, self;
+	uint16_t name = (uint16_t)a[2];
+	int i;
+
+	r[0] = 0;
+	if (!jc_obj(vm, jc_arg_ref(a, 1)) || entry_of(vm, jc_arg_ref(a, 1), &client) < 0) {
+		vm->thrown = 0;
+		return 0;
+	}
+	if (!caller_entry(vm, &self) ||
+	    ((self.inst.aid_len != client.inst.aid_len || memcmp(self.inst.aid, client.inst.aid, self.inst.aid_len)) &&
+	     !priv_has(self.inst.privileges, PRIV_GLOBAL_REGISTRY)))
+		return 0;
+	if (name_match(SERVICE_HIGH_UPDATE_ARRAY_BUILDER, name) && (name >> 8) != FAMILY_CVM) {
+		r[0] = a[0];
+		return 0;
+	}
+	if ((name >> 8) != FAMILY_CVM)
+		return 0;
+	if (name & 0xFF)
+		return cvm_object(vm, (uint8_t)name, r);
+	for (i = 0; i < JC_GP_CVMS; i++)
+		if (open_cvm(cvm_ref(i)))
+			return cvm_object(vm, cvm_ref(i), r);
+	return 0;
+}
+
+static int hua_make(struct jc_vm *vm, jc_word *a, jc_word *r, uint8_t type)
+{
+	int16_t n = a[1];
+	jc_ref x;
+
+	if (n < 0)
+		return jc_throw(vm, JC_EXC_NEGATIVE_SIZE, 0);
+	x = jc_new_array(vm, type, (uint16_t)n, 0, JC_MEM_PERSISTENT, vm->caller_ctx);
+	if (!x)
+		return -1;
+	r[0] = (jc_word)x;
+	return 0;
+}
+
+static int hua_boolean(ARGS)
+{
+	return hua_make(vm, a, r, JC_T_BOOLEAN);
+}
+
+static int hua_byte(ARGS)
+{
+	return hua_make(vm, a, r, JC_T_BYTE);
+}
+
+static int hua_short(ARGS)
+{
+	return hua_make(vm, a, r, JC_T_SHORT);
+}
+
+static int hua_object(ARGS)
+{
+	return hua_make(vm, a, r, JC_T_REFERENCE);
+}
+
+static int hua_property(ARGS)
+{
+	(void)vm;
+	(void)a;
+	r[0] = HIGH_UPDATE_JC;
+	return 0;
+}
+
+/* -------- the CVM objects of the PINs */
+
+#define FORMAT_ASCII 0x01
+#define FORMAT_BCD 0x02
+
+static uint8_t cvm_key(struct jc_vm *vm, jc_word *a)
+{
+	struct jc_obj *o = jc_obj(vm, jc_arg_ref(a, 0));
+
+	return o ? (uint8_t)jc_get_short(o->data) : 0;
+}
+
+static int cvm_state(struct jc_vm *vm, jc_word *a, struct ss_pin_cvm *st)
+{
+	memset(st, 0, sizeof(*st));
+	/* a PIN taken out of the profile: never ready */
+	ss_uicc_pin_cvm_state(pins(), cvm_key(vm, a), st);
+	return 0;
+}
+
+static int cvm_active(ARGS)
+{
+	struct ss_pin_cvm st;
+
+	cvm_state(vm, a, &st);
+	r[0] = st.active;
+	return 0;
+}
+
+static int cvm_submitted(ARGS)
+{
+	struct ss_pin_cvm st;
+
+	cvm_state(vm, a, &st);
+	r[0] = st.submitted;
+	return 0;
+}
+
+static int cvm_verified(ARGS)
+{
+	struct ss_pin_cvm st;
+
+	cvm_state(vm, a, &st);
+	r[0] = st.verified;
+	return 0;
+}
+
+static int cvm_blocked(ARGS)
+{
+	struct ss_pin_cvm st;
+
+	cvm_state(vm, a, &st);
+	r[0] = st.blocked;
+	return 0;
+}
+
+static int cvm_tries(ARGS)
+{
+	struct ss_pin_cvm st;
+
+	cvm_state(vm, a, &st);
+	r[0] = st.tries;
+	return 0;
+}
+
+/* a CVM value in the coding of the PIN (TS 102 221 9.5.1: ASCII digits
+ * padded with 'FF' to 8 bytes): ASCII as it is, BCD expanded to ASCII
+ * (8.2.2.3); HEX does not convert. For a new value, 4 to 8 digits. */
+static bool pin_value(const uint8_t *v, size_t n, uint8_t format, bool update, uint8_t out[8])
+{
+	size_t k = 0, i;
+
+	memset(out, 0xFF, 8);
+	if (format == FORMAT_ASCII) {
+		if (!n || n > 8)
+			return false;
+		for (i = 0; i < n; i++) {
+			if (v[i] < 0x20 || v[i] > 0x7E || (update && (v[i] < '0' || v[i] > '9')))
+				return false;
+			out[i] = v[i];
+		}
+		k = n;
+	} else if (format == FORMAT_BCD) {
+		for (i = 0; i < n; i++) {
+			uint8_t hi = v[i] >> 4, lo = v[i] & 0x0F;
+
+			if (hi > 9 || k + 1 > 8)
+				return false;
+			out[k++] = (uint8_t)('0' + hi);
+			if (lo == 0x0F && i == n - 1)
+				break;
+			if (lo > 9 || k + 1 > 8)
+				return false;
+			out[k++] = (uint8_t)('0' + lo);
+		}
+	} else {
+		return false;
+	}
+	return k > 0 && (!update || k >= 4);
+}
+
+/* (byte[] buf, short off, byte len, byte format): a global array */
+static int cvm_input(struct jc_vm *vm, jc_word *a, uint8_t **d, int8_t *len)
+{
+	struct jc_obj *o = jc_obj(vm, jc_arg_ref(a, 1));
+	uint16_t l;
+
+	*len = (int8_t)a[3];
+	if (o && !(o->flags & JC_OF_GLOBAL))
+		return jc_throw(vm, JC_EXC_SECURITY, 0);
+	if (jc_byte_array(vm, jc_arg_ref(a, 1), JC_ACC_READ, d, &l, NULL) < 0 ||
+	    jc_check_range(vm, a[2], *len < 0 ? 0 : *len, l) < 0)
+		return -1;
+	*d += a[2];
+	return 0;
+}
+
+/* keep a PIN before a change in the open transaction */
+static int cvm_undo(struct jc_vm *vm, uint8_t key_ref)
+{
+	int i, free = -1;
+
+	if (!vm->tx_depth)
+		return 0;
+	for (i = 0; i < JC_GP_UNDO; i++) {
+		if (vm->gp_undo[i].used && vm->gp_undo[i].key_ref == key_ref)
+			return 0;
+		if (!vm->gp_undo[i].used && free < 0)
+			free = i;
+	}
+	if (free < 0)
+		return jc_throw(vm, JC_EXC_TRANSACTION, JC_TE_BUFFER_FULL);
+	if (ss_uicc_pin_cvm_save(pins(), key_ref, vm->gp_undo[free].saved) < 0)
+		return 0;
+	vm->gp_undo[free].used = true;
+	vm->gp_undo[free].key_ref = key_ref;
+	return 0;
+}
+
+void jc_gp_tx_end(struct jc_vm *vm, bool abort)
+{
+	int i;
+
+	for (i = 0; i < JC_GP_UNDO; i++) {
+		if (vm->gp_undo[i].used && abort)
+			ss_uicc_pin_cvm_restore(pins(), vm->gp_undo[i].key_ref, vm->gp_undo[i].saved);
+		memset(&vm->gp_undo[i], 0, sizeof(vm->gp_undo[i]));
+	}
+}
+
+/* a change of the CVM: with the CVM Management privilege for all but
+ * resetState(); in the transaction */
+static int cvm_change(struct jc_vm *vm, jc_word *a, jc_word *r, enum ss_pin_cvm_op op, const uint8_t *value,
+		      uint8_t limit)
+{
+	struct entry self;
+	uint8_t key = cvm_key(vm, a);
+	int rc;
+
+	r[0] = 0;
+	if (op != SS_PIN_CVM_RESET &&
+	    (!caller_entry(vm, &self) || !priv_has(self.inst.privileges, PRIV_CVM_MANAGEMENT)))
+		return 0;
+	if (op != SS_PIN_CVM_UNBLOCK && cvm_undo(vm, key) < 0)
+		return -1;
+	rc = ss_uicc_pin_cvm_change(pins(), key, op, value, limit);
+	r[0] = rc == 1;
+	return 0;
+}
+
+/* update(byte[] buf, short off, byte len, byte format) */
+static int cvm_update(ARGS)
+{
+	uint8_t value[8], *d;
+	int8_t len;
+	int rc;
+
+	if (cvm_input(vm, a, &d, &len) < 0)
+		return -1;
+	if (len < 0 || !pin_value(d, (size_t)len, (uint8_t)a[4], true, value)) {
+		r[0] = 0;
+		return 0;
+	}
+	rc = cvm_change(vm, a, r, SS_PIN_CVM_UPDATE, value, 0);
+	memset(value, 0, sizeof(value));
+	return rc;
+}
+
+static int cvm_reset(ARGS)
+{
+	return cvm_change(vm, a, r, SS_PIN_CVM_RESET, NULL, 0);
+}
+
+static int cvm_block(ARGS)
+{
+	return cvm_change(vm, a, r, SS_PIN_CVM_BLOCK, NULL, 0);
+}
+
+/* resetAndUnblockState(): not in the transaction */
+static int cvm_unblock(ARGS)
+{
+	return cvm_change(vm, a, r, SS_PIN_CVM_UNBLOCK, NULL, 0);
+}
+
+static int cvm_limit(ARGS)
+{
+	return cvm_change(vm, a, r, SS_PIN_CVM_TRY_LIMIT, NULL, (uint8_t)a[1]);
+}
+
+/* verify(byte[] buf, short off, byte len, byte format): CVM_SUCCESS (0)
+ * or CVM_FAILURE (-1); the try counter and the state are not in the
+ * transaction. A null array or one too short is a failed comparison, an
+ * array that is not global none. */
+static int cvm_verify(ARGS)
+{
+	uint8_t value[8], *d = NULL;
+	int8_t len = 0;
+	bool valid;
+	int rc = cvm_input(vm, a, &d, &len), v;
+
+	if (rc < 0 && vm->thrown == vm->sys_exc[JC_EXC_SECURITY])
+		return -1;
+	memset(value, 0xFF, sizeof(value));
+	valid = rc == 0 && len >= 0 && pin_value(d, (size_t)len, (uint8_t)a[4], false, value);
+	v = ss_uicc_pin_cvm_verify(pins(), cvm_key(vm, a), value, valid);
+	memset(value, 0, sizeof(value));
+	if (rc < 0)
+		return -1;
+	r[0] = v == 0 ? 0 : -1;
+	return 0;
+}
+
 /* -------- classes and table */
 
 static const struct jc_api_method m_reg[] = {
@@ -676,6 +1464,31 @@ static const struct jc_api_method m_sc[] = {
 	{ 8, 0, "setSecurityLevel(B)V" },
 	{ 9, 0, "processSecurity([BSSS)S" },
 };
+static const struct jc_api_method m_cvm[] = {
+	{ 1, 0, "isActive()Z" },      { 2, 0, "isSubmitted()Z" },	{ 3, 0, "isVerified()Z" },
+	{ 4, 0, "isBlocked()Z" },     { 5, 0, "getTriesRemaining()B" }, { 6, 0, "update([BSBB)Z" },
+	{ 7, 0, "resetState()Z" },    { 8, 0, "blockState()Z" },	{ 9, 0, "resetAndUnblockState()Z" },
+	{ 10, 0, "setTryLimit(B)Z" }, { 11, 0, "verify([BSBB)S" },
+};
+const struct jc_hidden_def jc_hidden_gpcvm = { "jcre/GpCvm", "java/lang/Object", { GP "CVM" }, 12, 11, m_cvm };
+
+static const struct jc_api_method m_open[] = {
+	{ 1, 0, "getServiceInterface(Lorg/globalplatform/GPRegistryEntry;S[BSS)Ljavacard/framework/Shareable;" },
+	{ 2, 0, "makeHighUpdateBooleanArray(S)[Z" },
+	{ 3, 0, "makeHighUpdateByteArray(S)[B" },
+	{ 4, 0, "makeHighUpdateObjectArray(S)[Ljava/lang/Object;" },
+	{ 5, 0, "makeHighUpdateShortArray(S)[S" },
+	{ 6, 0, "getHighUpdateMinimumUpdateProperty()S" },
+};
+const struct jc_hidden_def jc_hidden_gpopen = {
+	"jcre/GpOpen",
+	"java/lang/Object",
+	{ GP "GlobalService", "uicc/services/highupdatearray/HighUpdateArrayBuilder" },
+	7,
+	6,
+	m_open
+};
+
 const struct jc_hidden_def jc_hidden_gpsc = {
 	"jcre/GpSc", "java/lang/Object", { GP "SecureChannel", GP "SecureChannelx", GP "SecureChannelx2" }, 10, 9, m_sc
 };
@@ -697,6 +1510,8 @@ const struct jc_native jc_natives_gp[] = {
 	N(GP "GPSystem", "getCardInfo([BSS)S", gs_card_info),
 	N(GP "GPSystem", "getCardInfoLength(S)S", gs_card_info_length),
 	N(GP "GPSystem", "getSecureChannel()Lorg/globalplatform/SecureChannel;", gs_secure_channel),
+	N(GP "GPSystem", "getCVM(B)Lorg/globalplatform/CVM;", gs_cvm),
+	N(GP "GPSystem", "getService(Ljavacard/framework/AID;S)Lorg/globalplatform/GlobalService;", gs_service),
 	{ "jcre/GpSc", NULL, jc_no_new, 0, 0, 0 },
 	N("jcre/GpSc", "processSecurity(Ljavacard/framework/APDU;)S", sc_process_apdu),
 	N("jcre/GpSc", "processSecurity([BSSS)S", sc_process_buf),
@@ -714,7 +1529,27 @@ const struct jc_native jc_natives_gp[] = {
 	N("jcre/GpReg", "isAssociated(Ljavacard/framework/AID;)Z", re_associated),
 	N("jcre/GpReg", "isPrivileged(B)Z", re_privileged),
 	N("jcre/GpReg", "setState(B)Z", re_set_state),
-	N("jcre/GpReg", "registerService(S)V", re_service),
-	N("jcre/GpReg", "deregisterService(S)V", re_service),
+	N("jcre/GpReg", "registerService(S)V", re_register),
+	N("jcre/GpReg", "deregisterService(S)V", re_deregister),
+	{ "jcre/GpCvm", NULL, jc_no_new, 1, 0, 0 },
+	N("jcre/GpCvm", "isActive()Z", cvm_active),
+	N("jcre/GpCvm", "isSubmitted()Z", cvm_submitted),
+	N("jcre/GpCvm", "isVerified()Z", cvm_verified),
+	N("jcre/GpCvm", "isBlocked()Z", cvm_blocked),
+	N("jcre/GpCvm", "getTriesRemaining()B", cvm_tries),
+	N("jcre/GpCvm", "update([BSBB)Z", cvm_update),
+	N("jcre/GpCvm", "resetState()Z", cvm_reset),
+	N("jcre/GpCvm", "blockState()Z", cvm_block),
+	N("jcre/GpCvm", "resetAndUnblockState()Z", cvm_unblock),
+	N("jcre/GpCvm", "setTryLimit(B)Z", cvm_limit),
+	N("jcre/GpCvm", "verify([BSBB)S", cvm_verify),
+	{ "jcre/GpOpen", NULL, jc_no_new, 0, 0, 0 },
+	N("jcre/GpOpen", "getServiceInterface(Lorg/globalplatform/GPRegistryEntry;S[BSS)Ljavacard/framework/Shareable;",
+	  op_interface),
+	N("jcre/GpOpen", "makeHighUpdateBooleanArray(S)[Z", hua_boolean),
+	N("jcre/GpOpen", "makeHighUpdateByteArray(S)[B", hua_byte),
+	N("jcre/GpOpen", "makeHighUpdateObjectArray(S)[Ljava/lang/Object;", hua_object),
+	N("jcre/GpOpen", "makeHighUpdateShortArray(S)[S", hua_short),
+	N("jcre/GpOpen", "getHighUpdateMinimumUpdateProperty()S", hua_property),
 	{ NULL, NULL, NULL, 0, 0, 0 },
 };

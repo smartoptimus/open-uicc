@@ -323,6 +323,9 @@ static uint16_t jc_install(const uint8_t *module_aid, size_t module_aid_len, con
 
 	if (!d)
 		return 0x6A88;
+	sw = jc_gp_install_check(params, params_len);
+	if (sw != SW_OK)
+		return sw;
 	/* the application specific parameters ('C9') */
 	while (pos + 2 <= params_len && pos + 2 + params[pos + 1] <= params_len) {
 		if (params[pos] == 0xC9) {
@@ -380,6 +383,8 @@ static uint16_t jc_install(const uint8_t *module_aid, size_t module_aid_len, con
 		sw = SW_UNKNOWN;
 	if (sw == SW_OK && !vm->installed)
 		sw = SW_WRONG_DATA;
+	if (sw == SW_OK && jc_gp_install_record(aid, aid_len, params, params_len) < 0)
+		sw = SW_NO_SPACE;
 	if (sw != SW_OK) {
 		int k = jc_applet_find(vm, aid, aid_len);
 
@@ -408,6 +413,7 @@ static void jc_uninstall(const uint8_t *aid, size_t aid_len)
 	struct jc_class *c, *ev;
 	struct jc_target t;
 
+	jc_gp_forget(aid, aid_len);
 	if (i < 0)
 		return;
 	jc_tk_forget(vm, i);
@@ -692,12 +698,7 @@ int jc_applet_shareable(struct jc_vm *vm, jc_ref server_aid, int8_t param, jc_wo
 {
 	uint8_t aid[16];
 	size_t n = jc_aid_bytes(vm, server_aid, aid);
-	int server, client;
-	jc_word a[2], ret[2] = { 0, 0 };
-	struct jc_obj *o;
-	struct jc_class *c;
-	uint8_t saved = vm->ctx;
-	int8_t cur = vm->current_applet;
+	int server;
 
 	r[0] = 0;
 	if (!jc_obj(vm, server_aid))
@@ -705,6 +706,19 @@ int jc_applet_shareable(struct jc_vm *vm, jc_ref server_aid, int8_t param, jc_wo
 	server = n ? jc_applet_find(vm, aid, n) : -1;
 	if (server < 0)
 		return 0;
+	return jc_applet_shareable_at(vm, server, param, r);
+}
+
+int jc_applet_shareable_at(struct jc_vm *vm, int server, int8_t param, jc_word *r)
+{
+	int client;
+	jc_word a[2], ret[2] = { 0, 0 };
+	struct jc_obj *o;
+	struct jc_class *c;
+	uint8_t saved = vm->ctx;
+	int8_t cur = vm->current_applet;
+
+	r[0] = 0;
 	client = jc_ctx_applet(vm, vm->ctx);
 	a[0] = client >= 0 ? (jc_word)vm->applets[client].aid_obj : 0;
 	a[1] = param;

@@ -75,11 +75,12 @@ sh "$JC_TOOLS/bin/converter.sh" -nobanner -i -classdir "$OUT/classes32" \
 	0xF0:0x55:0x49:0x43:0x43:0x70 1.0 2>&1 | grep -v '^Picked up' || true
 
 # the gp applets: the API of 3.2 and the GlobalPlatform Card API 1.8
-javac -g -source 8 -target 8 -nowarn -cp "$JC_TOOLS/lib/api_classic-3.2.0.jar:$GP_API/gpapi-globalplatform.jar" \
+javac -g -source 8 -target 8 -nowarn \
+	-cp "$JC_TOOLS/lib/api_classic-3.2.0.jar:$GP_API/gpapi-globalplatform.jar:$UICC_API/uicc-api-for-java-card-REL-17_5.jar" \
 	-d "$OUT/classes32" $(find "$HERE/src" -name '*.java' -path '*/gp/*') 2>&1 |
 	grep -v '^warning\|^Note\|^Picked up\|^[0-9]* warning' || true
 sh "$JC_TOOLS/bin/converter.sh" -nobanner -classdir "$OUT/classes32" \
-	-exportpath "$EXP/api_export_files_3.2.0:$GP_API/exports23" -out CAP EXP -d "$OUT/cap" -target 3.2.0 \
+	-exportpath "$EXP/api_export_files_3.2.0:$GP_API/exports23:$UICC_API/exp" -out CAP EXP -d "$OUT/cap" -target 3.2.0 \
 	-applet 0xF0:0x55:0x49:0x43:0x43:0x80:0x01 org.openuicc.jctest.gp.Gp \
 	-applet 0xF0:0x55:0x49:0x43:0x43:0x80:0x02 org.openuicc.jctest.gp.GpApp org.openuicc.jctest.gp \
 	0xF0:0x55:0x49:0x43:0x43:0x80 1.0 2>&1 | grep -v '^Picked up' || true

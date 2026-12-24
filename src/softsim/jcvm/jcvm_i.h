@@ -65,6 +65,12 @@ typedef uint16_t jc_ref;
 #ifndef JC_MAX_FRAMES
 #define JC_MAX_FRAMES 64
 #endif
+/* GlobalPlatform (jc_gp.c): CVM objects of PINs (key references '01' to
+ * '08', '11', '81' to '88'), PINs a transaction may change through them,
+ * the bytes kept for each (SS_PIN_CVM_SAVE_LEN) */
+#define JC_GP_CVMS 17
+#define JC_GP_UNDO 4
+#define JC_GP_CVM_SAVE_LEN 23
 /* bytes of persistent data a transaction can change (commit capacity) */
 #ifndef JC_COMMIT_CAPACITY
 #define JC_COMMIT_CAPACITY 4096
@@ -371,6 +377,8 @@ void jc_put_short(uint8_t *p, int16_t v);
 #define JC_BLOB_HEAP_A 0xCA000001u
 #define JC_BLOB_HEAP_B 0xCA000002u
 #define JC_BLOB_LOAD 0xCA000003u
+/* the Global Services of the GlobalPlatform registry (jc_gp.c) */
+#define JC_BLOB_GP_SERVICES 0xCA000004u
 #define JC_BLOB_PKG(slot) (0xCA000100u + (slot))
 
 int jc_store_load(struct jc_vm *vm);
@@ -519,7 +527,8 @@ extern const struct jc_hidden_def jc_hidden_keydes, jc_hidden_keyaes, jc_hidden_
 	jc_hidden_keyxecprivate, jc_hidden_keysm4;
 extern const struct jc_hidden_def jc_hidden_fileview, jc_hidden_adminfileview;
 extern const struct jc_hidden_def jc_hidden_tkedit, jc_hidden_tkberedit, jc_hidden_tkpro, jc_hidden_tkprsp,
-	jc_hidden_tkenv, jc_hidden_tkenvrsp, jc_hidden_tkreg, jc_hidden_tktcap, jc_hidden_gpreg, jc_hidden_gpsc;
+	jc_hidden_tkenv, jc_hidden_tkenvrsp, jc_hidden_tkreg, jc_hidden_tktcap, jc_hidden_gpreg, jc_hidden_gpsc,
+	jc_hidden_gpcvm, jc_hidden_gpopen;
 extern const struct jc_native jc_natives_uicc[];
 extern const struct jc_native jc_natives_toolkit[];
 extern const struct jc_native jc_natives_gp[];
@@ -719,6 +728,17 @@ struct jc_vm {
 	jc_ref gp_out;
 	/* the SecureChannel object (jc_gp.c) */
 	jc_ref gp_sc;
+	/* the Global Service of the OPEN and the CVM objects of the PINs, by
+	 * jc_gp_cvm_slot() (jc_gp.c) */
+	jc_ref gp_open;
+	jc_ref gp_cvm[JC_GP_CVMS];
+	/* the PINs as they were before a change through a CVM in the open
+	 * transaction (jc_gp.c) */
+	struct {
+		bool used;
+		uint8_t key_ref;
+		uint8_t saved[JC_GP_CVM_SAVE_LEN];
+	} gp_undo[JC_GP_UNDO];
 	/* heap image: the copy holding the newest one, its sequence number */
 	uint8_t store_copy;
 	uint32_t store_seq;
@@ -743,6 +763,16 @@ int jc_assigned_channel(struct jc_vm *vm);
 bool jc_int_supported(void);
 size_t jc_aid_bytes(struct jc_vm *vm, jc_ref aid, uint8_t *out);
 int jc_applet_shareable(struct jc_vm *vm, jc_ref server_aid, int8_t param, jc_word *r);
+/* the same for applet index server */
+int jc_applet_shareable_at(struct jc_vm *vm, int server, int8_t param, jc_word *r);
+/* GlobalPlatform (jc_gp.c): the Global Service Parameters ('CB' in 'EF')
+ * of an INSTALL, checked ('6A80') and recorded for the new applet; the
+ * services of a deleted applet; the end of a transaction (the PINs changed
+ * in it put back if aborted) */
+uint16_t jc_gp_install_check(const uint8_t *params, size_t len);
+int jc_gp_install_record(const uint8_t *aid, size_t aid_len, const uint8_t *params, size_t len);
+void jc_gp_forget(const uint8_t *aid, size_t aid_len);
+void jc_gp_tx_end(struct jc_vm *vm, bool abort);
 /* javacard.framework.Resources */
 int jc_resources(struct jc_vm *vm, jc_word *r);
 int jc_resource_size(struct jc_vm *vm, jc_ref res, int16_t id, jc_word *r);
