@@ -215,6 +215,11 @@ static void run(char **f, int nf, int *counts)
 		ss_ecp_add(&cv, &ps, &pq, &pq);
 		l = ss_ecp_encode(&cv, &ps, true, o);
 		expect(o, (size_t)l, f[13]);
+		/* the result in place of the point */
+		pd = pq;
+		ss_ecp_mul(&cv, &pd, &x, &pd);
+		l = ss_ecp_encode(&cv, &pd, false, o);
+		expect(o, (size_t)l, f[10]);
 		/* a point off the curve */
 		qb[lq - 1] ^= 1;
 		assert(ss_ecp_decode(&cv, &pq, qb, lq) < 0);
@@ -236,6 +241,11 @@ static void run(char **f, int nf, int *counts)
 		assert(ss_ec2m_decode(&cv, &pq, qb, lq) == 0);
 		ss_ec2m_mul(&cv, &ps, &x, &pq);
 		l = ss_ec2m_encode(&cv, &ps, false, o);
+		expect(o, (size_t)l, f[13]);
+		/* the result in place of the point */
+		pd = pq;
+		ss_ec2m_mul(&cv, &pd, &x, &pd);
+		l = ss_ec2m_encode(&cv, &pd, false, o);
 		expect(o, (size_t)l, f[13]);
 		ss_ec2m_add(&cv, &ps, &pr, &pq);
 		l = ss_ec2m_encode(&cv, &ps, false, o);

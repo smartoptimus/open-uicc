@@ -14,7 +14,32 @@ tests need no development kit.
 | `org.openuicc.jctest.server` | `F05549434321` | `F055494343210001` | A shareable interface object, MultiSelectable, AppletEvent |
 | `org.openuicc.jctest.client` | `F05549434322` | `F055494343220001` | The firewall from the client side |
 | `org.openuicc.jctest.ints` | `F05549434330` | `F0554943433001` | The int type (converted with `-i`) |
+| `org.openuicc.jctest.crypto` | `F05549434350` | `F0554943435001` | `javacard.security` and `javacardx.crypto` (API 3.2, converted with `-target 3.2.0`): keys, key pairs, Signature, Cipher, AEADCipher, MessageDigest, KeyAgreement, RandomData, Checksum and the one-shot objects in numbered slots, one operation per command; status words `6Axx` CryptoException (`xx` the reason), `6Bxx` another CardRuntimeException, `6F01`..`6FFF` other exceptions |
 
 The expected answers of `tests/jcvm/*.script` (`jcvm_test.ok`) come from the
 reference implementation: the scripts run against the Oracle Java Card simulator,
-loaded and installed with the same parameters.
+loaded and installed with the same parameters. The key material and the expected
+results of `crypto_*.script` were made with Python libraries (PyCryptodome,
+cryptography, hashlib) and checked on the simulator too. A ciphertext with random
+padding (RSA PKCS #1 v1.5 and OAEP encryption) is shown as its length only (a step
+name ending in `~`), a signature with a random nonce (DSA, ECDSA) is checked by a
+verification in the same command.
+
+Where the answers of this virtual machine differ from the simulator's, the
+simulator does not do what the specifications say, and `jcvm_test.ok` keeps the
+answer of the specification:
+
+| Script | Steps | The simulator | Here |
+|---|---|---|---|
+| `crypto_digest` | `md10-inter`, `md10-final2`, `md11-inter`, `md11-final2` | Wrong SHA3-384 and SHA3-512 values from `doFinal` after `update` of a whole block | The FIPS 202 values (as hashlib) |
+| `crypto_modes` | `x-fin` | `ILLEGAL_USE` from `doFinal` of AES-XTS with ciphertext stealing after `update` | IEEE 1619 ciphertext stealing over the held-back blocks |
+| `crypto_mac` | `m14k0-sign16`, `m14k0-sign33`, `m14k0-sign2` | Wrong ISO 9797-1 MAC algorithm 3 (retail MAC) over more than one block | ISO 9797-1 algorithm 3: single DES chaining, Triple DES on the last block |
+| `crypto_aead` | `aF3k2-fin8`, `aF3k4-fin8` | A tag from `doFinal` after an `init` that failed, of the state before it | `ILLEGAL_USE`: no message started since the last successful `init` |
+| `crypto_f2m_sect233r1` | all after `sect233r1-gen` | `ILLEGAL_VALUE` for a binary field that is not one of the `LENGTH_EC_F2M_*` lengths, also with all parameters set | Any binary field: the parameters set in the keys are used |
+| `crypto_xec` | `ed-kp-gen` and the steps after it | `NO_SUCH_ALGORITHM` from `KeyPair.genKeyPair(NamedParameterSpec)` for any curve | The keys generated on the named curve |
+| `crypto_keypair` | `kpe-e` | The RSA public exponent always 65537 | An exponent set before `genKeyPair()` is kept (API `KeyPair.genKeyPair()`) |
+
+The simulator also stops answering on some steps, which the scripts therefore
+leave out of one run: `Cipher.init(null, ...)` (here `ILLEGAL_VALUE`, as the
+simulator answers for `Signature.init`), RSA PSS signatures with CRT keys, and too
+many engine objects or keys at the same time.

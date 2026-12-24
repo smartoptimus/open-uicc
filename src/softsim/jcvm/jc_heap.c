@@ -30,6 +30,7 @@
 #include <open-uicc/softsim/mem.h>
 #include <open-uicc/softsim/utils.h>
 #include "uicc/utils.h"
+#include "jc_crypto.h"
 #include "jcvm_i.h"
 
 /* bytes an object costs besides its contents */
@@ -193,6 +194,7 @@ static void free_obj(struct jc_vm *vm, jc_ref r)
 	}
 	memset(o, 0, sizeof(*o));
 	vm->dirty = true;
+	jc_crypto_freed(vm, r);
 }
 
 /* ------------------------------------------------------------------------
@@ -311,6 +313,7 @@ void jc_heap_clear_transient(struct jc_vm *vm, uint8_t mem, int ctx)
 		if (o->data)
 			memset(o->data, 0, content_size(o));
 	}
+	jc_crypto_clear(vm, mem, ctx);
 }
 
 size_t jc_heap_available(struct jc_vm *vm, uint8_t mem)
@@ -391,6 +394,11 @@ static void gc_scan(struct gc *g, jc_ref r)
 }
 
 /* statics of the packages, applets, JCRE objects */
+static void gc_root_cb(void *g, jc_ref r)
+{
+	gc_root(g, r);
+}
+
 static void gc_roots(struct gc *g)
 {
 	struct jc_vm *vm = g->vm;
@@ -427,6 +435,8 @@ static void gc_roots(struct gc *g)
 				gc_root(g, (jc_ref)*w);
 	}
 	gc_root(g, vm->thrown);
+	/* the keys the engines were initialized with */
+	jc_crypto_roots(vm, gc_root_cb, g);
 }
 
 /* Whether an object of context ctx is reachable from the static fields of

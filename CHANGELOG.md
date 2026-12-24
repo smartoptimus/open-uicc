@@ -200,6 +200,27 @@ CC BY-SA 4.0.
   `jcvm` against the answers of the reference implementation, card test
   `javacard/javacard_basic` (feature `javacard`) through the ISD with SCP03. Option
   `CONFIG_DISABLE_JCVM`.
+- `javacard.security` and `javacardx.crypto` of API 3.2 in the Java Card virtual
+  machine: KeyBuilder with all key types (DES, AES, SEED, HMAC, generic secret, RSA
+  and RSA CRT, DSA, DH, EC over prime and binary fields, XEC with
+  NamedParameterSpec, shared domain parameters, transient keys), KeyPair with
+  generation (default curves and groups, DSA parameters, RSA with a set exponent);
+  MessageDigest, InitializedMessageDigest, RandomData, Checksum (ISO 3309 CRC 16 and
+  CRC 32); Signature with DES/AES MACs (ISO 9797-1 algorithms 1 and 3 with all
+  paddings, CMAC), HMAC, RSA (PKCS #1 v1.5, PSS, ISO 9796-2 scheme 1 with
+  SignatureMessageRecovery), DSA, ECDSA (DER and plain), Ed25519 and Ed448, signing
+  of pre-computed hashes; Cipher with DES, AES, SEED in ECB, CBC, CFB, CTR, XTS and
+  all paddings, RSA PKCS #1 v1.5, OAEP and no padding; AEADCipher with GCM and CCM;
+  KeyAgreement with ECDH (cofactor, plain, x and y), PACE generic mapping, DH, X25519
+  and X448; the one-shot objects. An engine keeps its state outside the heap; a card
+  reset clears it but keeps its key. The test applet `org.openuicc.jctest.crypto`
+  and 24 scripts of `jcvm` with answers checked against the reference
+  implementation (the differences, where the simulator does not follow the
+  specifications, are listed in `tests/javacard/README.md`).
+- Fixed: a point multiplied in place on a binary curve (`ss_ec2m_mul()` with the
+  result in place of the point) came out wrong. A command answered `6Cxx` again
+  after its repetition with that Le is no longer repeated without end
+  (`ss_application_apdu_transact()`).
 - The test algorithm of TS 34.108 §8.1.2 ("XOR-3G") as algorithm `02` of `a001`/`a012`:
   RES of a configurable length, CK, IK, AK, no SQN check, resynchronisation on AMF
   `FFFF`; the GSM context gives c2/c3 of it. A laboratory option bit in the key file

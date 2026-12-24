@@ -16,9 +16,13 @@
  *   restart                            a card reset, the virtual machine
  *                                      started again from storage
  *   NAME HEX                           a command
+ *   NAME~ HEX                          a command with random data in its
+ *                                      answer (a ciphertext): only the
+ *                                      length of the data and the status
  *
  * and the output, one line per step, is compared with the answers of the
- * reference implementation for the same script (the .ok file). Load,
+ * reference implementation for the same script (the .ok file; the
+ * crypto_*.script differences are listed in tests/javacard/README.md). Load,
  * install and delete go to the load file handler and the modules directly,
  * as the Issuer Security Domain passes them on.
  */
@@ -45,10 +49,36 @@ static const struct {
 } caps[] = {
 	{ "basic", cap_basic, sizeof(cap_basic) },    { "lib", cap_lib, sizeof(cap_lib) },
 	{ "server", cap_server, sizeof(cap_server) }, { "client", cap_client, sizeof(cap_client) },
-	{ "ints", cap_ints, sizeof(cap_ints) },
+	{ "ints", cap_ints, sizeof(cap_ints) },	      { "crypto", cap_crypto, sizeof(cap_crypto) },
 };
 
-static const char *const scripts[] = { "basic", "shared", "ints" };
+static const char *const scripts[] = { "basic",
+				       "shared",
+				       "ints",
+				       "crypto_digest",
+				       "crypto_keys",
+				       "crypto_keys2",
+				       "crypto_cipher",
+				       "crypto_modes",
+				       "crypto_mac",
+				       "crypto_aead",
+				       "crypto_rsa_pkcs1",
+				       "crypto_rsa_pss",
+				       "crypto_rsa_iso",
+				       "crypto_rsa_crt",
+				       "crypto_rsa_cipher",
+				       "crypto_ec_p224",
+				       "crypto_ec_p256",
+				       "crypto_ec_p384",
+				       "crypto_ec_p521",
+				       "crypto_ec_bp320",
+				       "crypto_f2m_sect163k1",
+				       "crypto_f2m_sect233r1",
+				       "crypto_dsa",
+				       "crypto_dh",
+				       "crypto_xec",
+				       "crypto_keypair",
+				       "crypto_misc" };
 
 static size_t unhex(uint8_t *out, size_t max, const char *s)
 {
@@ -227,7 +257,11 @@ static void run(struct ss_context **pctx, const char *path)
 			size_t len = unhex(cmd, sizeof(cmd), w[1]), r;
 
 			r = ss_application_apdu_transact(*pctx, rsp, sizeof(rsp), cmd, &len);
-			printf("%s: %s\n", w[0], ss_hexdump(rsp, r));
+			if (w[0][strlen(w[0]) - 1] == '~' && r >= 2)
+				/* random data (a ciphertext): its length and the status */
+				printf("%s: (%zu) %s\n", w[0], r - 2, ss_hexdump(rsp + r - 2, 2));
+			else
+				printf("%s: %s\n", w[0], ss_hexdump(rsp, r));
 		}
 	}
 	fclose(f);
@@ -244,6 +278,13 @@ int main(void)
 	ctx = ss_new_ctx();
 	assert(ss_jcvm_init() == 0);
 	ss_reset(ctx);
+	if (getenv("JCVM_SCRIPT")) {
+		/* one script of another place, for writing the tests */
+		run(&ctx, getenv("JCVM_SCRIPT"));
+		ss_free_ctx(ctx);
+		ss_jcvm_exit();
+		return 0;
+	}
 	for (i = 0; i < sizeof(scripts) / sizeof(scripts[0]); i++) {
 		snprintf(path, sizeof(path), "%s/%s.script", JCVM_TEST_DIR, scripts[i]);
 		printf("== %s\n", scripts[i]);

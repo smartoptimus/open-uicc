@@ -30,6 +30,7 @@
 #include <open-uicc/softsim/mem.h>
 #include <open-uicc/softsim/storage.h>
 #include <open-uicc/softsim/utils.h>
+#include "jc_crypto.h"
 #include "jcvm_i.h"
 
 struct jc_vm jc_vm;
@@ -867,6 +868,7 @@ static uint16_t load_finish(struct jc_vm *vm)
 	vm->ctx = JC_CTX_JCRE;
 	rc = jc_link_package(vm, img, len, (uint8_t)slot, true, &p);
 	if (rc) {
+		SS_LOGP(SJCVM, LERROR, "load file %s not linked: %d\n", ss_hexdump(vm->load_aid, vm->load_aid_len), rc);
 		vm->thrown = 0;
 		SS_FREE(img);
 		return rc == -ENOMEM ? SW_NO_SPACE : SW_WRONG_DATA;
@@ -1113,6 +1115,8 @@ void ss_jcvm_exit(void)
 					SS_FREE(c->nat->vt_nargs);
 					SS_FREE(c->nat->st_nargs);
 					SS_FREE(c->nat);
+					/* the token map of an API class is ours */
+					SS_FREE((void *)c->tokmap);
 				}
 				if (c->ifaces) {
 					unsigned int k;
@@ -1128,6 +1132,7 @@ void ss_jcvm_exit(void)
 			jc_unlink_package(vm, p);
 		}
 	}
+	jc_crypto_exit(vm);
 	jc_heap_free_all(vm);
 	SS_FREE(vm->stack);
 	SS_FREE(vm->frames);

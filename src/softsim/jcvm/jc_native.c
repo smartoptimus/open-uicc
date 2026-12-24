@@ -19,12 +19,40 @@
 #include <open-uicc/softsim/mem.h>
 #include "jcvm_i.h"
 
-static const struct jc_native *const tables[] = { jc_natives_lang, jc_natives_framework, jc_natives_apdu };
+static const struct jc_native *const tables[] = { jc_natives_lang, jc_natives_framework, jc_natives_apdu,
+						  jc_natives_keys, jc_natives_engines,	 jc_natives_cipher,
+						  jc_natives_sign };
 
 /* the classes of the runtime: append only (their ids are in storage) */
 static const struct jc_hidden_def *const hidden[] = {
 	&jc_hidden_pinx,
 	&jc_hidden_pinx_pre,
+	/* javacard.security and javacardx.crypto */
+	&jc_hidden_keydes,
+	&jc_hidden_keyaes,
+	&jc_hidden_keyseed,
+	&jc_hidden_keyhmac,
+	&jc_hidden_keygeneric,
+	&jc_hidden_keyrsapublic,
+	&jc_hidden_keyrsaprivate,
+	&jc_hidden_keyrsacrt,
+	&jc_hidden_keydsapublic,
+	&jc_hidden_keydsaprivate,
+	&jc_hidden_keydhpublic,
+	&jc_hidden_keydhprivate,
+	&jc_hidden_keyecpublic,
+	&jc_hidden_keyecprivate,
+	&jc_hidden_keyecparams,
+	&jc_hidden_keyxecpublic,
+	&jc_hidden_keyxecprivate,
+	&jc_hidden_md,
+	&jc_hidden_imd,
+	&jc_hidden_rd,
+	&jc_hidden_ck,
+	&jc_hidden_cipher,
+	&jc_hidden_aead,
+	&jc_hidden_ka,
+	&jc_hidden_sig,
 };
 
 #define N_HIDDEN (sizeof(hidden) / sizeof(hidden[0]))
@@ -141,6 +169,17 @@ static int sig_words(const char *sig, bool is_static, uint8_t *nargs, uint8_t *n
 	return 0;
 }
 
+/* a class name of a table, or a prefix ending in '*' for several classes
+ * of the runtime */
+static bool class_matches(const char *pattern, const char *cls)
+{
+	size_t n = strlen(pattern);
+
+	if (n && pattern[n - 1] == '*')
+		return !strncmp(pattern, cls, n - 1);
+	return !strcmp(pattern, cls);
+}
+
 static const struct jc_native *find_native(const char *cls, const char *sig)
 {
 	unsigned int t;
@@ -149,7 +188,8 @@ static const struct jc_native *find_native(const char *cls, const char *sig)
 		const struct jc_native *n;
 
 		for (n = tables[t]; n->cls; n++)
-			if (!strcmp(n->cls, cls) && ((!sig && !n->sig) || (sig && n->sig && !strcmp(n->sig, sig))))
+			if (class_matches(n->cls, cls) &&
+			    ((!sig && !n->sig) || (sig && n->sig && !strcmp(n->sig, sig))))
 				return n;
 	}
 	return NULL;
@@ -284,6 +324,44 @@ static int bind_ifaces(struct jc_vm *vm, struct jc_class *c, const struct jc_api
 	return 0;
 }
 
+/* An API class may give a method it inherits another virtual method token
+ * than its superclass does (InitializedMessageDigest and the one-shot
+ * digests: doIntermediateMessageDigest() came later). Such a class gets a
+ * token map onto its superclass's tokens, as a class of CAP format 2.3. */
+static int api_tokmap(struct jc_class *c)
+{
+	const struct jc_api_class *ac = c->nat->api;
+	uint8_t *map;
+	bool differs = false;
+	unsigned int i;
+
+	if (!c->super || !c->super->nat || !ac->vt_count)
+		return 0;
+	map = JC_ALLOC(uint8_t, ac->vt_count);
+	if (!map)
+		return -ENOMEM;
+	memset(map, 0xFF, ac->vt_count);
+	for (i = 0; i < ac->n_methods; i++) {
+		const struct jc_api_method *m = &ac->methods[i];
+		int t;
+
+		if (m->is_static || m->token >= ac->vt_count)
+			continue;
+		t = vtoken_of(c->super, m->sig);
+		if (t >= 0)
+			map[m->token] = (uint8_t)t;
+		if (t >= 0 && t != m->token)
+			differs = true;
+	}
+	if (!differs) {
+		SS_FREE(map);
+		return 0;
+	}
+	c->tokmap = map;
+	c->tokmap_len = ac->vt_count;
+	return 0;
+}
+
 int jc_native_bind(struct jc_vm *vm)
 {
 	unsigned int i;
@@ -326,8 +404,12 @@ int jc_native_bind(struct jc_vm *vm)
 		if (rc)
 			return rc;
 	}
-	for (i = 0; i < jc_api_class_count; i++)
+	for (i = 0; i < jc_api_class_count; i++) {
 		cells_of(jc_api_class_at(vm, i));
+		rc = api_tokmap(jc_api_class_at(vm, i));
+		if (rc)
+			return rc;
+	}
 	for (i = 0; i < N_HIDDEN; i++)
 		cells_of(&hp->classes[i]);
 	for (i = 0; i < jc_api_class_count; i++) {

@@ -732,6 +732,7 @@ size_t ss_application_apdu_transact(struct ss_context *ctx, uint8_t *response_bu
 	size_t len = *request_len, out = 0;
 	uint16_t le;
 	uint8_t sw1;
+	bool resent = false;
 
 	if (!response_buf_ok(response_buf_len))
 		return 0;
@@ -760,8 +761,10 @@ size_t ss_application_apdu_transact(struct ss_context *ctx, uint8_t *response_bu
 		if ((sw1 == 0x62 || sw1 == 0x63) && apdu->rsp_len)
 			break;
 
-		if (sw1 == 0x6C) {
-			/* the same command again with the right Le */
+		if (sw1 == 0x6C && !resent) {
+			/* the same command again with the right Le, once: a
+			 * second '6Cxx' goes to the caller as it is */
+			resent = true;
 			prev = apdu;
 			apdu = ss_apdu_new(ctx);
 			apdu->le = prev->sw & 0xFF;

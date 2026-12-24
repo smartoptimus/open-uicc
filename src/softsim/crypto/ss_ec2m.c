@@ -374,12 +374,15 @@ void ss_ec2m_mul(const struct ss_ec2m_curve *c, struct ss_ec2m_point *r, const s
 	size_t bits = ss_mpi_bits(k), i;
 	struct ss_ec2m_point g;
 
-	if (!pt) {
+	/* r may be the same point as pt: work on a copy */
+	if (pt) {
+		g = *pt;
+	} else {
 		memset(&g, 0, sizeof(g));
 		gf_copy(g.x, c->gx);
 		gf_copy(g.y, c->gy);
-		pt = &g;
 	}
+	pt = &g;
 	memset(r, 0, sizeof(*r));
 	if (bits == 0 || pt->inf) {
 		r->inf = true;

@@ -5,13 +5,18 @@ add_library(jcvm STATIC
 	jc_api_tables.c
 	jc_apdu.c
 	jc_cap.c
+	jc_cipher.c
+	jc_curves.c
+	jc_engines.c
 	jc_framework.c
 	jc_heap.c
 	jc_interp.c
+	jc_keys.c
 	jc_lang.c
 	jc_link.c
 	jc_native.c
 	jc_runtime.c
+	jc_sign.c
 	jc_store.c
 )
 

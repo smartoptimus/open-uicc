@@ -414,6 +414,7 @@ enum jc_exc {
 	JC_EXC_CARD_RUNTIME,
 	JC_EXC_CARD,
 	JC_EXC_USER,
+	JC_EXC_CRYPTO,
 	JC_EXC_COUNT
 };
 
@@ -475,6 +476,10 @@ struct jc_native {
 extern const struct jc_native jc_natives_lang[];
 extern const struct jc_native jc_natives_framework[];
 extern const struct jc_native jc_natives_apdu[];
+extern const struct jc_native jc_natives_keys[];
+extern const struct jc_native jc_natives_engines[];
+extern const struct jc_native jc_natives_cipher[];
+extern const struct jc_native jc_natives_sign[];
 /* a class of the runtime that is not part of the API: an implementation of
  * API interfaces, with virtual methods of its own after those of its API
  * superclass (jc_native.c lists them) */
@@ -488,6 +493,13 @@ struct jc_hidden_def {
 };
 extern const struct jc_hidden_def jc_hidden_pinx;
 extern const struct jc_hidden_def jc_hidden_pinx_pre;
+extern const struct jc_hidden_def jc_hidden_keydes, jc_hidden_keyaes, jc_hidden_keyseed, jc_hidden_keyhmac,
+	jc_hidden_keygeneric, jc_hidden_keyrsapublic, jc_hidden_keyrsaprivate, jc_hidden_keyrsacrt,
+	jc_hidden_keydsapublic, jc_hidden_keydsaprivate, jc_hidden_keydhpublic, jc_hidden_keydhprivate,
+	jc_hidden_keyecpublic, jc_hidden_keyecprivate, jc_hidden_keyecparams, jc_hidden_keyxecpublic,
+	jc_hidden_keyxecprivate;
+extern const struct jc_hidden_def jc_hidden_md, jc_hidden_imd, jc_hidden_rd, jc_hidden_ck, jc_hidden_cipher,
+	jc_hidden_aead, jc_hidden_ka, jc_hidden_sig;
 int jc_no_new(struct jc_vm *vm, jc_word *args, jc_word *ret);
 const char *jc_exc_class_name(enum jc_exc e);
 
@@ -619,6 +631,8 @@ struct jc_vm {
 	bool reselecting;
 	uint32_t epoch;
 	int8_t last_deselected[JC_CHANNELS];
+	/* the state of the cryptographic engines (jc_crypto.h) */
+	struct jc_engine *engines;
 	/* heap image: the copy holding the newest one, its sequence number */
 	uint8_t store_copy;
 	uint32_t store_seq;

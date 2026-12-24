@@ -15,12 +15,18 @@ OUT=${1:?output directory}
 : "${JC_TOOLS:?set JC_TOOLS to the Java Card Development Kit Tools}"
 API=$JC_TOOLS/lib/api_classic-3.0.5.jar
 EXP=$OUT/exp
-mkdir -p "$OUT/classes" "$EXP"
+mkdir -p "$OUT/classes" "$OUT/classes32" "$EXP"
 # the export files of the API come with the tools
-(cd "$EXP" && unzip -oq "$JC_TOOLS/lib/tools.jar" 'api_export_files_3.0.5/*')
+(cd "$EXP" && unzip -oq "$JC_TOOLS/lib/tools.jar" 'api_export_files_3.0.5/*' 'api_export_files_3.2.0/*')
 EXPORTS=$EXP/api_export_files_3.0.5
 
-javac -g -source 8 -target 8 -nowarn -cp "$API" -d "$OUT/classes" $(find "$HERE/src" -name '*.java') 2>&1 |
+# the crypto applet uses the API of 3.2 (one-shot objects, AEADCipher,
+# NamedParameterSpec), the others that of 3.0.5
+javac -g -source 8 -target 8 -nowarn -cp "$API" -d "$OUT/classes" \
+	$(find "$HERE/src" -name '*.java' ! -path '*/crypto/*') 2>&1 |
+	grep -v '^warning\|^Note\|^Picked up\|^[0-9]* warning' || true
+javac -g -source 8 -target 8 -nowarn -cp "$JC_TOOLS/lib/api_classic-3.2.0.jar" -d "$OUT/classes32" \
+	$(find "$HERE/src" -name '*.java' -path '*/crypto/*') 2>&1 |
 	grep -v '^warning\|^Note\|^Picked up\|^[0-9]* warning' || true
 
 # convert <package> <package AID> <version> [-applet AID class]... [-i]
@@ -42,6 +48,10 @@ convert org.openuicc.jctest.client 0xF0:0x55:0x49:0x43:0x43:0x22 1.0 \
 	-applet 0xF0:0x55:0x49:0x43:0x43:0x22:0x00:0x01 org.openuicc.jctest.client.Client
 convert org.openuicc.jctest.ints 0xF0:0x55:0x49:0x43:0x43:0x30 1.0 -i \
 	-applet 0xF0:0x55:0x49:0x43:0x43:0x30:0x01 org.openuicc.jctest.ints.Ints
+sh "$JC_TOOLS/bin/converter.sh" -nobanner -classdir "$OUT/classes32" -exportpath "$EXP/api_export_files_3.2.0" \
+	-out CAP EXP -d "$OUT/cap" -target 3.2.0 -applet 0xF0:0x55:0x49:0x43:0x43:0x50:0x01 \
+	org.openuicc.jctest.crypto.Crypto org.openuicc.jctest.crypto 0xF0:0x55:0x49:0x43:0x43:0x50 1.0 2>&1 |
+	grep -v '^Picked up' || true
 
 cap() {
 	find "$OUT/cap" -path "*/$1/javacard/*.cap" | head -1
@@ -49,4 +59,5 @@ cap() {
 
 python3 -I "$HERE/../jcvm/cap2c.py" \
 	cap_basic="$(cap jctest/basic)" cap_lib="$(cap jctest/lib)" cap_server="$(cap jctest/server)" \
-	cap_client="$(cap jctest/client)" cap_ints="$(cap jctest/ints)" > "$HERE/../jcvm/caps.h"
+	cap_client="$(cap jctest/client)" cap_ints="$(cap jctest/ints)" cap_crypto="$(cap jctest/crypto)" \
+	> "$HERE/../jcvm/caps.h"

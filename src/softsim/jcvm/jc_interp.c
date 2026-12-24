@@ -40,6 +40,7 @@ static const char *const exc_class[JC_EXC_COUNT] = {
 	[JC_EXC_CARD_RUNTIME] = "javacard/framework/CardRuntimeException",
 	[JC_EXC_CARD] = "javacard/framework/CardException",
 	[JC_EXC_USER] = "javacard/framework/UserException",
+	[JC_EXC_CRYPTO] = "javacard/security/CryptoException",
 };
 
 const char *jc_exc_class_name(enum jc_exc e)
