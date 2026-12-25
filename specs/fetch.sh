@@ -1,0 +1,139 @@
+#!/bin/sh
+# SPDX-License-Identifier: CC-BY-SA-4.0
+#
+# Download the freely available specifications open-uicc is written from
+# into specs/docs/ (ignored by git). The documents keep their publishers'
+# copyright and terms of use; they are not part of open-uicc.
+#
+# Usage: sh specs/fetch.sh [pattern...]
+#   Without patterns everything is downloaded. A pattern selects the entries
+#   whose group or name contains it, e.g. "etsi", "3gpp2", "31.102".
+#   The RFCs and the NIST publications are in specs/rfc and specs/nist.
+#   Files already present are kept.
+
+set -eu
+
+here=$(cd "$(dirname "$0")" && pwd)
+out="$here/docs"
+etsi=https://www.etsi.org/deliver/etsi_ts
+tgpp=https://www.3gpp.org/ftp/Specs/archive
+arib=https://www.arib.or.jp/english/html/overview/doc/STD-T64v6_90/Specification
+tgpp2=https://www.3gpp2.org/Public_html/Specs
+
+# group name location
+#   url:<url>              fixed address
+#   3gpp:<release letter>  the newest version of that release in the 3GPP
+#                          archive (h = Release 17)
+list() {
+	cat <<EOF
+etsi 101220 url:$etsi/101200_101299/101220/17.02.00_60/ts_101220v170200p.pdf
+etsi 102221 url:$etsi/102200_102299/102221/17.04.00_60/ts_102221v170400p.pdf
+etsi 102222 url:$etsi/102200_102299/102222/17.00.00_60/ts_102222v170000p.pdf
+etsi 102223 url:$etsi/102200_102299/102223/17.02.00_60/ts_102223v170200p.pdf
+etsi 102225 url:$etsi/102200_102299/102225/17.00.00_60/ts_102225v170000p.pdf
+etsi 102226 url:$etsi/102200_102299/102226/17.02.00_60/ts_102226v170200p.pdf
+etsi 102241 url:$etsi/102200_102299/102241/17.05.01_60/ts_102241v170501p.pdf
+etsi 102310 url:$etsi/102300_102399/102310/09.01.00_60/ts_102310v090100p.pdf
+3gpp 31.101 3gpp:h
+3gpp 31.102 3gpp:h
+3gpp 31.103 3gpp:h
+3gpp 31.111 3gpp:h
+3gpp 31.115 3gpp:h
+3gpp 31.116 3gpp:h
+3gpp 31.130 3gpp:h
+3gpp 31.133 3gpp:h
+3gpp 31.213 3gpp:h
+3gpp 23.003 3gpp:h
+3gpp 23.032 3gpp:h
+3gpp 23.038 3gpp:h
+3gpp 23.040 3gpp:h
+3gpp 23.041 3gpp:h
+3gpp 24.008 3gpp:h
+3gpp 24.229 3gpp:h
+3gpp 24.501 3gpp:h
+3gpp 33.102 3gpp:h
+3gpp 33.220 3gpp:h
+3gpp 33.402 3gpp:h
+3gpp 33.501 3gpp:h
+3gpp 34.108 3gpp:f
+3gpp 35.206 3gpp:h
+3gpp 35.207 3gpp:h
+3gpp 35.208 3gpp:h
+3gpp 35.231 3gpp:h
+3gpp 35.232 3gpp:h
+3gpp 43.019 3gpp:6
+3gpp 51.011 3gpp:4
+3gpp 51.014 3gpp:4
+3gpp2 C.S0065-C url:$arib/ARIB_STD-T64-C.S0065-Cv1.0.pdf
+3gpp2 C.S0023-D url:$arib/ARIB_STD-T64-C.S0023-Dv3.0.pdf
+3gpp2 C.S0016-D url:$arib/ARIB_STD-T64-C.S0016-Dv2.0.pdf
+3gpp2 C.S0074-B url:$arib/ARIB_STD-T64-C.S0074-Bv1.0.pdf
+3gpp2 S.S0053-0 url:$arib/ARIB_STD-T64-S.S0053-0v2.0.pdf
+3gpp2 S.S0055-A url:$arib/ARIB_STD-T64-S.S0055-Av4.0.pdf
+3gpp2 S.S0078-A url:$tgpp2/S.S0078-A_v4.0_080118.pdf
+3gpp2 S.S0083-A url:$tgpp2/S.S0083-A_v1.0_040826.pdf
+3gpp2 S.S0086-B url:$tgpp2/S.S0086-B_v2.0_080222.pdf
+3gpp2 S.S0110-0 url:$tgpp2/S.S0110-0_v1.0_060224.pdf
+3gpp2 X.S0022-A url:$tgpp2/X.S0022-A_v1.0_070424.pdf
+EOF
+}
+
+selected() {
+	entry=$1
+	shift
+	[ $# -eq 0 ] && return 0
+	for p in "$@"; do
+		case "$entry" in
+		*"$p"*) return 0 ;;
+		esac
+	done
+	return 1
+}
+
+# The newest archive file of a 3GPP specification for one release letter.
+# Version digits run 0-9 then a-z, which sorts right as plain text.
+tgpp_url() {
+	num=$1
+	rel=$2
+	compact=$(echo "$num" | tr -d .)
+	dir="$tgpp/${num%%.*}_series/$num"
+	file=$(curl -fsSL "$dir/" | grep -oE "$compact-$rel[0-9a-z]{2}\\.zip" |
+		sort -u | tail -1)
+	[ -n "$file" ] || return 1
+	echo "$dir/$file"
+}
+
+failed=0
+entries=$(list)
+while read -r group name where; do
+	selected "$group $name" "$@" || continue
+	case "$where" in
+	url:*)
+		url=${where#url:}
+		;;
+	3gpp:*)
+		if ! url=$(tgpp_url "$name" "${where#3gpp:}"); then
+			echo "not found: $group $name" >&2
+			failed=1
+			continue
+		fi
+		;;
+	esac
+	mkdir -p "$out/$group"
+	dest="$out/$group/${url##*/}"
+	if [ -s "$dest" ]; then
+		echo "have $group/${url##*/}"
+		continue
+	fi
+	echo "get  $group/${url##*/}"
+	if ! curl -fsSL --retry 2 -o "$dest.part" "$url"; then
+		rm -f "$dest.part"
+		echo "failed: $url" >&2
+		failed=1
+		continue
+	fi
+	mv "$dest.part" "$dest"
+done <<EOF
+$entries
+EOF
+exit "$failed"

@@ -210,6 +210,11 @@ Documentation
 [`docs/`](docs/README.md): the API and how to integrate the library, every setting of
 the card and the files that hold it, the structure of the code, the tests.
 
+[`specs/`](specs/README.md): the specifications the code is written from, with their
+versions, where to get them and where the code uses them. The RFCs and the NIST
+publications used are in the repository; `specs/fetch.sh` downloads the free ETSI,
+3GPP and 3GPP2 documents.
+
 Code
 ----
 
@@ -217,7 +222,8 @@ All of the code is written in this repository from the specifications: the libra
 its public headers, the tools, the tests and the test profile, which is made from
 the personalization script.
 
-Every file carries `SPDX-License-Identifier: CC-BY-SA-4.0` and no copyright notice.
+Every file carries `SPDX-License-Identifier: CC-BY-SA-4.0` and no copyright notice,
+except the specifications in `specs/rfc` and `specs/nist`.
 Third-party code: none. Other implementations serve at most as test partners (pySim,
 GlobalPlatformPro); test vectors come from the specifications.
 
@@ -233,3 +239,8 @@ reuse it, give attribution as "open-uicc, https://github.com/smartoptimus/open-u
 state the license and any changes, and share your adaptation under CC BY-SA 4.0 (or,
 as Creative Commons allows, under GPLv3: CC BY-SA 4.0 is one-way compatible with
 GPLv3).
+
+The specifications in [`specs/`](specs/README.md) are not part of open-uicc and are not
+licensed under CC BY-SA 4.0: the RFCs keep the IETF Trust's terms, the NIST
+publications are works of the United States Government. The license applies to
+everything else.

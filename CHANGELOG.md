@@ -428,3 +428,8 @@ CC BY-SA 4.0.
 - Master image and cards: the master card is packed as an image before it is locked;
   each card is made from it with its own ICCID, IMSI, K, OPc and PINs, then locked and
   tested with its own card description (`utils/image.py`).
+- Specifications: `specs/README.md` lists every specification the code is written from
+  (version, title, where the code uses it); the RFCs and NIST publications used are in
+  `specs/rfc` and `specs/nist` under their own terms, not CC BY-SA 4.0;
+  `specs/fetch.sh` downloads the free ETSI, 3GPP and 3GPP2 documents into
+  `specs/docs/`, which git ignores.

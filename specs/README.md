@@ -1,0 +1,199 @@
+<!-- SPDX-License-Identifier: CC-BY-SA-4.0 -->
+# Specifications
+
+These are the specifications open-uicc is written from. The code, tests and
+profile follow them; where a clause matters, the source comments name it
+(`TS 102 221 11.1.9`, `C.S0023 2.6.4`, ...). Every entry links to where the
+document can be downloaded; the version is the one the code follows
+(Release 17 for ETSI and 3GPP).
+
+## Licensing
+
+**The documents are not part of open-uicc and are not licensed under
+CC BY-SA 4.0.** Each keeps its publisher's copyright and terms of use.
+
+- [`rfc/`](rfc) holds the RFCs used, unmodified, as the IETF Trust Legal
+  Provisions (BCP 78) allow. Copyright: the IETF Trust and the authors, as
+  each RFC states.
+- [`nist/`](nist) holds the NIST publications used (FIPS, SP 800). They are
+  works of the United States Government and not subject to copyright in the
+  United States.
+- ETSI, 3GPP, 3GPP2 (and ARIB), GlobalPlatform, Oracle, ISO, IEC, ANSI and
+  GSMA do not allow their documents to be reproduced without permission, so
+  they are not in the repository; the links below lead to them. Most are free
+  of charge. [`fetch.sh`](fetch.sh) downloads the free ETSI, 3GPP and 3GPP2
+  documents into `specs/docs/`, which git ignores:
+
+```
+sh specs/fetch.sh               # everything it knows
+sh specs/fetch.sh 102221 3gpp2  # only what matches
+```
+
+## ETSI (smart card platform)
+
+Free of charge from the [ETSI deliverables](https://www.etsi.org/standards).
+
+| Specification | Version | Title | In open-uicc |
+|---|---|---|---|
+| [ETSI TS 101 220](https://www.etsi.org/deliver/etsi_ts/101200_101299/101220/17.02.00_60/ts_101220v170200p.pdf) | V17.2.0 | Smart Cards; ETSI numbering system for telecommunication application providers | BER-TLV and COMPREHENSION-TLV tags, AIDs, TAR values (`ctlv`, `btlv`, CAT, OTA) |
+| [ETSI TS 102 221](https://www.etsi.org/deliver/etsi_ts/102200_102299/102221/17.04.00_60/ts_102221v170400p.pdf) | V17.4.0 | Smart Cards; UICC-Terminal interface; Physical and logical characteristics | ATR, APDU coding and dispatch, file system, FCP, security attributes, PINs, logical channels, SUSPEND UICC (`src/softsim/uicc`) |
+| [ETSI TS 102 222](https://www.etsi.org/deliver/etsi_ts/102200_102299/102222/17.00.00_60/ts_102222v170000p.pdf) | V17.0.0 | Integrated Circuit Cards (ICC); Administrative commands for telecommunications applications | CREATE/DELETE/RESIZE FILE, TERMINATE, life cycle (`uicc_admin.c`) |
+| [ETSI TS 102 223](https://www.etsi.org/deliver/etsi_ts/102200_102299/102223/17.02.00_60/ts_102223v170200p.pdf) | V17.2.0 | Smart Cards; Card Application Toolkit (CAT) | TERMINAL PROFILE, proactive commands, ENVELOPE, event download (`uicc_cat.c`, `cat_re.c`, `proactive.c`) |
+| [ETSI TS 102 225](https://www.etsi.org/deliver/etsi_ts/102200_102299/102225/17.00.00_60/ts_102225v170000p.pdf) | V17.0.0 | Smart Cards; Secured packet structure for UICC based applications | Command and response packets, SPI, KIc/KID, counters (`uicc_remote_cmd.c`, `utils_ota.c`) |
+| [ETSI TS 102 226](https://www.etsi.org/deliver/etsi_ts/102200_102299/102226/17.02.00_60/ts_102226v170200p.pdf) | V17.2.0 | Smart Cards; Remote APDU structure for UICC based applications | RFM, RAM, INSTALL parameters, expanded format (`uicc_remote_cmd.c`, `gp_isd.c`) |
+| [ETSI TS 102 241](https://www.etsi.org/deliver/etsi_ts/102200_102299/102241/17.05.01_60/ts_102241v170501p.pdf) | V17.5.1 | Smart Cards; UICC Application Programming Interface (UICC API) for Java Card | `uicc.*` API, CAT Runtime Environment, SUSPEND, High Update Array (`src/softsim/jcvm`, `cat_re.c`) |
+| [ETSI TS 102 310](https://www.etsi.org/deliver/etsi_ts/102300_102399/102310/09.01.00_60/ts_102310v090100p.pdf) | V9.1.0 | Smart Cards; Extensible Authentication Protocol support in the UICC | DF_EAPs, EAP-SIM/AKA/AKA' on the card (`uicc_eap.c`) |
+| [ETSI TS 102 268](https://www.etsi.org/deliver/etsi_ts/102200_102299/102268/07.03.00_60/ts_102268v070300p.pdf) | V7.3.0 | Smart Cards; Test specification for UICC Application Programming Interface for Java Card | Reference for the Java Card tests |
+
+## 3GPP
+
+Free of charge from the [3GPP archive](https://www.3gpp.org/ftp/Specs/archive/)
+(Word documents in zip files; ETSI publishes the same texts as PDF, as
+ETSI TS 1xx xxx).
+
+| Specification | Version | Title | In open-uicc |
+|---|---|---|---|
+| [3GPP TS 31.101](https://www.3gpp.org/ftp/Specs/archive/31_series/31.101/31101-h10.zip) | V17.1.0 | UICC-terminal interface; Physical and logical characteristics | 3GPP additions to TS 102 221 |
+| [3GPP TS 31.102](https://www.3gpp.org/ftp/Specs/archive/31_series/31.102/31102-hi0.zip) | V17.18.0 | Characteristics of the USIM application | ADF.USIM, its EFs, AUTHENTICATE, GET IDENTITY, DF.5GS (`uicc_auth.c`, `uicc_suci.c`, test profile) |
+| [3GPP TS 31.103](https://www.3gpp.org/ftp/Specs/archive/31_series/31.103/31103-h10.zip) | V17.1.0 | Characteristics of the IMS SIM (ISIM) application | ADF.ISIM (`uicc_auth.c`, test profile) |
+| [3GPP TS 31.111](https://www.3gpp.org/ftp/Specs/archive/31_series/31.111/31111-he0.zip) | V17.14.0 | USIM Application Toolkit (USAT) | USAT commands and envelopes, event list values, USSD download, geographical location (`uicc_cat.c`, `cat_re.c`, `jc_usim.c`) |
+| [3GPP TS 31.115](https://www.3gpp.org/ftp/Specs/archive/31_series/31.115/31115-h00.zip) | V17.0.0 | Secured packet structure for (U)SIM Toolkit applications | SMS-PP, Cell Broadcast and USSD transport of secured packets (`uicc_sms_rx.c`, `uicc_remote_cmd.c`, `uicc_cat.c`) |
+| [3GPP TS 31.116](https://www.3gpp.org/ftp/Specs/archive/31_series/31.116/31116-h00.zip) | V17.0.0 | Remote APDU structure for (U)SIM Toolkit applications | 3GPP part of RFM and RAM |
+| [3GPP TS 31.130](https://www.3gpp.org/ftp/Specs/archive/31_series/31.130/31130-h40.zip) | V17.4.0 | (U)SIM API for Java Card | `uicc.usim.*` (`jc_toolkit.c`, `jc_usim.c`); the Annex A sources and Annex B export files build the test applet |
+| [3GPP TS 31.133](https://www.3gpp.org/ftp/Specs/archive/31_series/31.133/31133-h00.zip) | V17.0.0 | IMS SIM (ISIM) API for Java Card | Reference |
+| [3GPP TS 31.213](https://www.3gpp.org/ftp/Specs/archive/31_series/31.213/31213-h00.zip) | V17.0.0 | Test specification for (U)SIM API for Java Card | Reference for the Java Card tests |
+| [3GPP TS 23.003](https://www.3gpp.org/ftp/Specs/archive/23_series/23.003/23003-hb0.zip) | V17.11.0 | Numbering, addressing and identification | IMSI, SUCI, NAI (`uicc_suci.c`, EAP) |
+| [3GPP TS 23.032](https://www.3gpp.org/ftp/Specs/archive/23_series/23.032/23032-h20.zip) | V17.2.0 | Universal Geographical Area Description (GAD) | Shapes and velocity of GeoLocationInfo (`jc_usim.c`) |
+| [3GPP TS 23.038](https://www.3gpp.org/ftp/Specs/archive/23_series/23.038/23038-h00.zip) | V17.0.0 | Alphabets and language-specific information | Data coding schemes of SMS, CB and USSD |
+| [3GPP TS 23.040](https://www.3gpp.org/ftp/Specs/archive/23_series/23.040/23040-h30.zip) | V17.3.0 | Technical realization of the Short Message Service (SMS) | SMS TPDUs, concatenation (`sms.c`, `uicc_sms_rx.c`, `uicc_sms_tx.c`) |
+| [3GPP TS 23.041](https://www.3gpp.org/ftp/Specs/archive/23_series/23.041/23041-h70.zip) | V17.7.0 | Technical realization of Cell Broadcast Service (CBS) | CB pages (`uicc_cat.c`) |
+| [3GPP TS 24.008](https://www.3gpp.org/ftp/Specs/archive/24_series/24.008/24008-h90.zip) | V17.9.0 | Mobile radio interface Layer 3 specification; Core network protocols; Stage 3 | Location information, cause values |
+| [3GPP TS 24.229](https://www.3gpp.org/ftp/Specs/archive/24_series/24.229/24229-hj0.zip) | V17.19.0 | IP multimedia call control protocol based on SIP and SDP; Stage 3 | ISIM data |
+| [3GPP TS 24.501](https://www.3gpp.org/ftp/Specs/archive/24_series/24.501/24501-hi1.zip) | V17.18.1 | Non-Access-Stratum (NAS) protocol for 5G System (5GS); Stage 3 | SUCI coding (`uicc_suci.c`) |
+| [3GPP TS 33.102](https://www.3gpp.org/ftp/Specs/archive/33_series/33.102/33102-h00.zip) | V17.0.0 | 3G security; Security architecture | AKA, SQN management of Annex C (`uicc_auth.c`) |
+| [3GPP TS 33.220](https://www.3gpp.org/ftp/Specs/archive/33_series/33.220/33220-h40.zip) | V17.4.0 | Generic Authentication Architecture (GAA); Generic Bootstrapping Architecture (GBA) | GBA context |
+| [3GPP TS 33.402](https://www.3gpp.org/ftp/Specs/archive/33_series/33.402/33402-h00.zip) | V17.0.0 | 3GPP System Architecture Evolution (SAE); Security aspects of non-3GPP accesses | EAP-AKA' key derivation |
+| [3GPP TS 33.501](https://www.3gpp.org/ftp/Specs/archive/33_series/33.501/33501-hg0.zip) | V17.16.0 | Security architecture and procedures for 5G system | SUCI ECIES profiles A and B of Annex C (`uicc_suci.c`) |
+| [3GPP TS 34.108](https://www.3gpp.org/ftp/Specs/archive/34_series/34.108/34108-f20.zip) | V15.2.0 | Common test environments for User Equipment (UE); Conformance testing | XOR test algorithm (`auth_xor`) |
+| [3GPP TS 35.206](https://www.3gpp.org/ftp/Specs/archive/35_series/35.206/35206-h00.zip) | V17.0.0 | MILENAGE algorithm set: Algorithm specification | MILENAGE (`src/softsim/milenage`) |
+| [3GPP TS 35.207](https://www.3gpp.org/ftp/Specs/archive/35_series/35.207/35207-h00.zip) | V17.0.0 | MILENAGE algorithm set: Implementers' test data | Test vectors |
+| [3GPP TS 35.208](https://www.3gpp.org/ftp/Specs/archive/35_series/35.208/35208-h00.zip) | V17.0.0 | MILENAGE algorithm set: Design conformance test data | Test vectors |
+| [3GPP TS 35.231](https://www.3gpp.org/ftp/Specs/archive/35_series/35.231/35231-h00.zip) | V17.0.0 | Tuak algorithm set: Algorithm specification | Tuak (`src/softsim/milenage`) |
+| [3GPP TS 35.232](https://www.3gpp.org/ftp/Specs/archive/35_series/35.232/35232-h00.zip) | V17.0.0 | Tuak algorithm set: Implementers' test data | Test vectors |
+| [3GPP TS 43.019](https://www.3gpp.org/ftp/Specs/archive/43_series/43.019/43019-600.zip) | V6.0.0 | SIM API for Java Card; Stage 2 | Reference (`sim.*` is not implemented) |
+| [3GPP TS 51.011](https://www.3gpp.org/ftp/Specs/archive/51_series/51.011/51011-4f0.zip) | V4.15.0 | Specification of the SIM-ME interface | The GSM interface (class `A0`) of the R-UIM (`uicc_2g.c`) |
+| [3GPP TS 51.014](https://www.3gpp.org/ftp/Specs/archive/51_series/51.014/51014-450.zip) | V4.5.0 | Specification of the SIM Application Toolkit for the SIM-ME interface | Toolkit on the GSM interface |
+
+## 3GPP2 (cdma2000)
+
+Free of charge from [3GPP2](https://www.3gpp2.org/Public_html/Specs/index.cfm);
+ARIB publishes the same texts as ARIB STD-T64, and the ARIB copies were read.
+
+| Specification | Version | Title | In open-uicc |
+|---|---|---|---|
+| [3GPP2 C.S0065](https://www.arib.or.jp/english/html/overview/doc/STD-T64v6_90/Specification/ARIB_STD-T64-C.S0065-Cv1.0.pdf) | C v1.0 | cdma2000 Application on UICC for Spread Spectrum Systems (CSIM) | ADF.CSIM (`uicc_csim*.c`) |
+| [3GPP2 C.S0023](https://www.arib.or.jp/english/html/overview/doc/STD-T64v6_90/Specification/ARIB_STD-T64-C.S0023-Dv3.0.pdf) | D v3.0 | Removable User Identity Module for Spread Spectrum Systems (R-UIM) | The R-UIM, cdma2000 commands, EFs (`uicc_2g.c`, `uicc_csim*.c`) |
+| [3GPP2 C.S0016](https://www.arib.or.jp/english/html/overview/doc/STD-T64v6_90/Specification/ARIB_STD-T64-C.S0016-Dv2.0.pdf) | D v2.0 | Over-the-Air Service Provisioning for Spread Spectrum Systems (OTASP/OTAPA) | OTASP blocks, key exchanges, secure mode (`uicc_csim_otasp.c`) |
+| [3GPP2 C.S0074](https://www.arib.or.jp/english/html/overview/doc/STD-T64v6_90/Specification/ARIB_STD-T64-C.S0074-Bv1.0.pdf) | B v1.0 | UICC-Terminal interface; Physical and Logical Characteristics for cdma2000 Spread Spectrum Systems | cdma2000 additions to TS 102 221 |
+| [3GPP2 C.S0004, C.S0005](https://www.3gpp2.org/Public_html/Specs/index.cfm) | — | Signaling Link Access Control (LAC); Upper Layer (Layer 3) Signaling | Message and record formats of the tests |
+| [3GPP2 S.S0053](https://www.arib.or.jp/english/html/overview/doc/STD-T64v6_90/Specification/ARIB_STD-T64-S.S0053-0v2.0.pdf) | 0 v2.0 | Common Cryptographic Algorithms | CAVE (`uicc_csim_cave.c`) |
+| [3GPP2 S.S0054](https://www.3gpp2.org/Public_html/Specs/index.cfm) | 0 v2.0 | Interface Specification for Common Cryptographic Algorithms | CAVE interfaces |
+| [3GPP2 S.S0055](https://www.arib.or.jp/english/html/overview/doc/STD-T64v6_90/Specification/ARIB_STD-T64-S.S0055-Av4.0.pdf) | A v4.0 | Enhanced Cryptographic Algorithms | 3GPP2 AKA, ESP_AES (`uicc_csim*.c`) |
+| [3GPP2 S.S0078](https://www.3gpp2.org/Public_html/Specs/S.S0078-A_v4.0_080118.pdf) | A v4.0 | Common Security Algorithms | EHMAC-SHA-1, BCMCS (`uicc_csim_services.c`) |
+| [3GPP2 S.S0083](https://www.3gpp2.org/Public_html/Specs/S.S0083-A_v1.0_040826.pdf) | A v1.0 | Broadcast-Multicast Service Security Framework | BCMCS keys |
+| [3GPP2 S.S0086](https://www.3gpp2.org/Public_html/Specs/S.S0086-B_v2.0_080222.pdf) | B v2.0 | IMS Security Framework | IMS service keys |
+| [3GPP2 S.S0110](https://www.3gpp2.org/Public_html/Specs/S.S0110-0_v1.0_060224.pdf) | 0 v1.0 | IP-based Location Services Security | S-SAFE, TLS-PSK (`uicc_csim_services.c`) |
+| [3GPP2 X.S0022](https://www.3gpp2.org/Public_html/Specs/X.S0022-A_v1.0_070424.pdf) | A v1.0 | Broadcast and Multicast Service in cdma2000 Wireless IP Network | BCMCS |
+
+## GlobalPlatform
+
+Free of charge from the
+[GlobalPlatform specifications library](https://globalplatform.org/specs-library/)
+after accepting its license.
+
+| Specification | Version | In open-uicc |
+|---|---|---|
+| [GlobalPlatform Card Specification](https://globalplatform.org/specs-library/card-specification-v2-3-1/) | 2.3.1 | ISD, INSTALL, LOAD, DELETE, STORE DATA, privileges, life cycles, SCP02 (`gp_isd.c`) |
+| [Secure Channel Protocol '03', Amendment D](https://globalplatform.org/specs-library/secure-channel-protocol-03-amendment-d-v1-2/) | 1.2 | SCP03 (`scp03.c`) |
+| [GlobalPlatform Card API (`org.globalplatform`)](https://globalplatform.org/specs-library/globalplatform-card-api-org-globalplatform/) | 1.8 | `jc_gp.c`; its export files build the test applets |
+| [Secure Element Access Control](https://globalplatform.org/specs-library/secure-element-access-control-v1-1/) | 1.1 | ARA-M (`applet_ara.c`) |
+| [UICC Configuration](https://globalplatform.org/specs-library/uicc-configuration-v2/) | 2.0 | Privileges and security domains of a UICC |
+
+## Java Card (Oracle)
+
+Free of charge from Oracle under the Oracle license:
+[specifications](https://www.oracle.com/java/technologies/javacard-specs-downloads.html),
+[development kit](https://www.oracle.com/java/technologies/javacard-downloads.html)
+(tools, export files, API jar; used to build the test applets, not in the
+repository), [API documentation](https://docs.oracle.com/en/java/javacard/3.2/jcapi/api_classic/index.html).
+
+| Specification | Version | In open-uicc |
+|---|---|---|
+| Java Card Platform, Virtual Machine Specification, Classic Edition | 3.1 | Byte code interpreter, CAP files, firewall (`src/softsim/jcvm`) |
+| Java Card Platform, Runtime Environment Specification, Classic Edition | 3.1 | Applet life cycle, transactions, transient memory, shareable interfaces |
+| Java Card Platform, Application Programming Interface, Classic Edition | 3.2 | `java.lang`, `javacard.*`, `javacardx.crypto` natives |
+
+## Cryptography
+
+| Specification | Title | In repository | In open-uicc |
+|---|---|---|---|
+| [FIPS 197](https://doi.org/10.6028/NIST.FIPS.197-upd1) | Advanced Encryption Standard (AES) | [nist/](nist/NIST.FIPS.197-upd1.pdf) | `src/softsim/crypto` |
+| [FIPS 46-3](https://csrc.nist.gov/pubs/fips/46-3/final) | Data Encryption Standard (DES), withdrawn | [nist/](nist/fips46-3.pdf) | `ss_des.c` |
+| [NIST SP 800-67 Rev. 2](https://doi.org/10.6028/NIST.SP.800-67r2) | Triple Data Encryption Algorithm (TDEA) Block Cipher | [nist/](nist/NIST.SP.800-67r2.pdf) | `ss_des.c` |
+| [FIPS 180-4](https://doi.org/10.6028/NIST.FIPS.180-4) | Secure Hash Standard (SHA-1, SHA-2) | [nist/](nist/NIST.FIPS.180-4.pdf) | `src/softsim/crypto` |
+| [FIPS 202](https://doi.org/10.6028/NIST.FIPS.202) | SHA-3 Standard | [nist/](nist/NIST.FIPS.202.pdf) | `src/softsim/crypto` |
+| [FIPS 186-4](https://doi.org/10.6028/NIST.FIPS.186-4) | Digital Signature Standard (DSA, RSA, ECDSA, curves) | [nist/](nist/NIST.FIPS.186-4.pdf) | ECDSA, DSA, RSA keys |
+| [NIST SP 800-38A](https://doi.org/10.6028/NIST.SP.800-38A) | Block cipher modes of operation | [nist/](nist/nistspecialpublication800-38a.pdf) | `src/softsim/crypto` |
+| [NIST SP 800-38B](https://doi.org/10.6028/NIST.SP.800-38B) | CMAC | [nist/](nist/NIST.SP.800-38B.pdf) | AES-CMAC (OTA, SCP03) |
+| [NIST SP 800-38C](https://doi.org/10.6028/NIST.SP.800-38C) | CCM | [nist/](nist/nistspecialpublication800-38c.pdf) | `src/softsim/crypto` |
+| [NIST SP 800-38D](https://doi.org/10.6028/NIST.SP.800-38D) | GCM and GMAC | [nist/](nist/nistspecialpublication800-38d.pdf) | `src/softsim/crypto` |
+| [NIST SP 800-108r1](https://doi.org/10.6028/NIST.SP.800-108r1-upd1) | Key derivation using pseudorandom functions | [nist/](nist/NIST.SP.800-108r1-upd1.pdf) | SCP03 key derivation |
+| ANSI X9.62, X9.63 ([ANSI webstore](https://webstore.ansi.org/)) | ECDSA; key agreement and KDF with elliptic curves | — | ECDSA, ECIES of SUCI; the same KDF is in the free [SEC 1](https://www.secg.org/sec1-v2.pdf) |
+| ISO/IEC 9796-2, 9797-1, 10118-3 ([ISO](https://www.iso.org/)) | Signatures with message recovery; MAC algorithms; hash functions | — | Java Card signatures, DES MACs |
+| ISO/IEC 13239 ([ISO](https://www.iso.org/)) | HDLC procedures | — | CRC of OTA |
+| GM/T 0002, 0003, 0004, 0009 ([GB/T 32907, 32918, 32905](https://openstd.samr.gov.cn/)) | SM4, SM2, SM3, SM2 usage | — | SM2, SM3, SM4 (`src/softsim/crypto`) |
+
+## RFCs
+
+All in [`rfc/`](rfc); the links lead to the RFC Editor.
+
+| RFC | Title | In open-uicc |
+|---|---|---|
+| [RFC 1321](https://www.rfc-editor.org/info/rfc1321) | The MD5 Message-Digest Algorithm | `src/softsim/crypto`, CSIM services |
+| [RFC 2104](https://www.rfc-editor.org/info/rfc2104) | HMAC: Keyed-Hashing for Message Authentication | `src/softsim/crypto` |
+| [RFC 2195](https://www.rfc-editor.org/info/rfc2195) | IMAP/POP AUTHorize Extension (CRAM-MD5) | CSIM application authentication |
+| [RFC 2202](https://www.rfc-editor.org/info/rfc2202) | Test Cases for HMAC-MD5 and HMAC-SHA-1 | Test vectors |
+| [RFC 2246](https://www.rfc-editor.org/info/rfc2246) | The TLS Protocol Version 1.0 | TLS PRF of CSIM services |
+| [RFC 2617](https://www.rfc-editor.org/info/rfc2617) | HTTP Authentication: Basic and Digest Access Authentication | CSIM application authentication |
+| [RFC 2831](https://www.rfc-editor.org/info/rfc2831) | Using Digest Authentication as a SASL Mechanism | CSIM application authentication |
+| [RFC 3012](https://www.rfc-editor.org/info/rfc3012) | Mobile IPv4 Challenge/Response Extensions | CSIM Mobile IP |
+| [RFC 3711](https://www.rfc-editor.org/info/rfc3711) | The Secure Real-time Transport Protocol (SRTP) | BCMCS keys |
+| [RFC 3748](https://www.rfc-editor.org/info/rfc3748) | Extensible Authentication Protocol (EAP) | `uicc_eap.c` |
+| [RFC 3986](https://www.rfc-editor.org/info/rfc3986) | Uniform Resource Identifier (URI): Generic Syntax | CSIM application authentication |
+| [RFC 4186](https://www.rfc-editor.org/info/rfc4186) | EAP-SIM | `uicc_eap.c` |
+| [RFC 4187](https://www.rfc-editor.org/info/rfc4187) | EAP-AKA | `uicc_eap.c` |
+| [RFC 4231](https://www.rfc-editor.org/info/rfc4231) | Identifiers and Test Vectors for HMAC-SHA-224, -256, -384 and -512 | Test vectors |
+| [RFC 4269](https://www.rfc-editor.org/info/rfc4269) | The SEED Encryption Algorithm | `src/softsim/crypto` |
+| [RFC 4282](https://www.rfc-editor.org/info/rfc4282) | The Network Access Identifier | EAP identities |
+| [RFC 4493](https://www.rfc-editor.org/info/rfc4493) | The AES-CMAC Algorithm | Test vectors |
+| [RFC 5114](https://www.rfc-editor.org/info/rfc5114) | Additional Diffie-Hellman Groups | `src/softsim/crypto` |
+| [RFC 5639](https://www.rfc-editor.org/info/rfc5639) | ECC Brainpool Standard Curves | `src/softsim/crypto` |
+| [RFC 7748](https://www.rfc-editor.org/info/rfc7748) | Elliptic Curves for Security (X25519) | SUCI profile A (`uicc_suci.c`) |
+| [RFC 8017](https://www.rfc-editor.org/info/rfc8017) | PKCS #1: RSA Cryptography Specifications Version 2.2 | RSA of Java Card |
+| [RFC 8032](https://www.rfc-editor.org/info/rfc8032) | Edwards-Curve Digital Signature Algorithm (EdDSA) | `src/softsim/crypto` |
+| [RFC 9048](https://www.rfc-editor.org/info/rfc9048) | EAP-AKA' | `uicc_eap.c` |
+
+## ISO/IEC, IEC, GSMA
+
+Purchased from their publishers; not free.
+
+| Specification | Title | In open-uicc |
+|---|---|---|
+| ISO/IEC 7816-3 ([ISO](https://www.iso.org/)) | Cards with contacts; Electrical interface and transmission protocols | ATR, T=0 |
+| ISO/IEC 7816-4 ([ISO](https://www.iso.org/)) | Organization, security and commands for interchange | Commands, status words, secure messaging |
+| ISO/IEC 8825-1 = [ITU-T X.690](https://www.itu.int/rec/T-REC-X.690) (free) | ASN.1 encoding rules (BER, DER) | BER-TLV |
+| IEC 61162-1 ([IEC webstore](https://webstore.iec.ch/)) | Maritime navigation; Digital interfaces (NMEA 0183) | NMEA sentences of GeoLocationInfo (`jc_usim.c`) |
+| GSMA SGP.22 ([GSMA](https://www.gsma.com/solutions-and-impact/technologies/esim/)) | RSP Technical Specification (free) | Reference (eUICC is not implemented) |
+
+Not used: COMP128 (proprietary GSMA algorithms; the GSM context of the USIM
+uses the conversion functions of TS 33.102).
