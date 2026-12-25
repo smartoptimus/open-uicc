@@ -268,6 +268,7 @@ NAMES = {
     "7f10": "DF.TELECOM (TS 102 222 7)",
     "6f53": "EF.RMA, remote management actions (TS 102 222 7.2)",
     "6f54": "EF.SUME, SET UP MENU elements (TS 102 222 7.1)",
+    "7f20": "DF_GSM (3GPP TS 51.011 10.3)",
     "7ff0": "ADF.USIM (3GPP TS 31.102)",
     "7ff1": "ADF.ISIM (3GPP TS 31.103)",
     "5fc0": "DF.5GS (TS 31.102 4.4.11)",
@@ -289,6 +290,7 @@ NAMES = {
     "a011": "service identifiers of toolkit applications (internal)",
     "a01d": "icons and text attributes of toolkit menu entries (internal)",
     "a01e": "historical bytes of the ATR set by an application (internal)",
+    "a01f": "K, OPc, algorithm of the SIM's RUN GSM ALGORITHM (internal)",
     "a120": "SQN: largest accepted jump, delta (internal)",
 }
 USIM_NAMES = {
@@ -303,6 +305,11 @@ ISIM_NAMES = {
     "6f02": "EF.IMPI", "6f03": "EF.DOMAIN", "6f04": "EF.IMPU", "6f06": "EF.ARR", "6f07": "EF.IST",
     "6f09": "EF.P-CSCF", "6fad": "EF.AD",
 }
+GSM_NAMES = {
+    "6f05": "EF.LP", "6f07": "EF.IMSI", "6f20": "EF.Kc", "6f30": "EF.PLMNsel", "6f31": "EF.HPPLMN",
+    "6f38": "EF.SST", "6f46": "EF.SPN", "6f52": "EF.KcGPRS", "6f53": "EF.LOCIGPRS", "6f74": "EF.BCCH",
+    "6f78": "EF.ACC", "6f7b": "EF.FPLMN", "6f7e": "EF.LOCI", "6fad": "EF.AD", "6fae": "EF.Phase",
+}
 # made by the card itself: SFI tables and the DF name table
 CARD_MADE = (SFI_TABLE, "a1df1d01")
 
@@ -314,6 +321,8 @@ def file_name(f):
         return ISIM_NAMES.get(f.fid, "")
     if "/7ff0/" in f.name:
         return USIM_NAMES.get(f.fid, "")
+    if "/7f20/" in f.name:
+        return GSM_NAMES.get(f.fid, "")
     return NAMES.get(f.fid, "")
 
 
@@ -329,6 +338,7 @@ SECTIONS = [
     ("/3f00/7ff0/5fc0/", "DF.5GS in ADF.USIM (TS 31.102 4.4.11)"),
     ("/3f00/7ff0", "ADF.USIM (3GPP TS 31.102): the DF with its DF name, then its EFs"),
     ("/3f00/7ff1", "ADF.ISIM (3GPP TS 31.103)"),
+    ("/3f00/7f20", "DF_GSM (3GPP TS 51.011 10.3): the SIM on the GSM interface (class 'A0')"),
     ("/3f00/a", "Files of the card itself (docs/configuration.md section 1): keys, PINs,\n"
      "# OTA, GlobalPlatform, SUSPEND, SUCI, SQN. A real card's COS has its own ways\n# for these."),
     ("/3f00/", "The MF and its EFs (ETSI TS 102 221 13)"),

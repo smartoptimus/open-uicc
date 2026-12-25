@@ -48,6 +48,8 @@ values change the behaviour of the card.
 | `3f00/2f08` | EF.UMPC | Power class and options. Default `3C 05 02 00 00`: 60 mA, T_OP 5, additional info bit 2 = SUSPEND UICC supported | TS 102 221 §13.6 |
 | `3f00/7f10/6f54` | EF.SUME | Title of SET UP MENU: alpha identifier, icon, text attribute TLVs. Default "open-uicc" | TS 102 222 §7.1 |
 | `3f00/7f10/6f53` | EF.RMA | Proactive commands that remote scripts reference ([below](#3f007f106f53-efrma)) | TS 102 222 §7.2 |
+| `3f00/7f20` | DF_GSM | The SIM on the GSM interface (class `A0`): RUN GSM ALGORITHM works with DF_GSM or one of its EFs current and CHV1, with the keys of `a01f`, else `a001` ([below](#3f00a01f-keys-of-the-sim-optional)) | TS 51.011 §9.2.16 |
+| `3f00/7f20/6f07`, `6f38`, `6fae` | EF.IMSI, EF.SST, EF.Phase | The SIM's IMSI (test profile: the USIM's, 001010000000001), services (1 CHV1 disable, 7 PLMN selector, 17 SPN, 25–27 data download and menu selection, 29 proactive SIM, 38 GPRS), phase `03` (phase 2, PROFILE DOWNLOAD required). EF.LP, EF.Kc, EF.PLMNsel, EF.HPPLMN, EF.SPN, EF.BCCH, EF.ACC, EF.FPLMN, EF.LOCI, EF.AD, EF.KcGPRS, EF.LOCIGPRS hold the values of TS 51.011 for a new card; the access conditions are those of TS 51.011 by records 2, 4 and 5 of the MF's EF.ARR | TS 51.011 §10.3 |
 | `3f00/7ff0/6f07` | EF.IMSI | Subscriber identity | TS 31.102 §4.2.2 |
 | `3f00/7ff0/6f38` | EF.UST | Services of the USIM. Service 27 (GSM access): AUTHENTICATE in the GSM context is refused (`6B00`) without it, and the 3G context returns Kc only with it | TS 31.102 §4.2.8, §7.1.2 |
 | `3f00/7ff0/6f38` (services 122–126) | EF.UST | 122 5GS mobility management information, 123 5G security parameters, 124 subscription identifier privacy, 125 SUCI calculated by the USIM (GET IDENTITY answers `6985` without 124 and 125), 126 UAC access identities. The file has 17 bytes (services up to 136) | TS 31.102 §4.2.8, §7.5 |
@@ -100,10 +102,21 @@ without `a012`).
 | 16 | 16 | OPc, or OP if the flag is `01` |
 | 32 | 1 | Flag: `00` = the field holds OPc, `01` = the field holds OP (the card calculates OPc for each AUTHENTICATE) |
 | 33 | 1 | Algorithm: `00` MILENAGE (3GPP TS 35.206), `01` Tuak (TS 35.231, keys in `a00b`), `02` the test algorithm of TS 34.108 §8.1.2 ("XOR", for test equipment: K only, the SQN not checked, AMF `FFFF` asks for a resynchronisation) |
-| 34 | 1 | Options (optional): bit 1 = the SQN is not checked (a laboratory option: every SQN is accepted, SEQ_MS still follows the highest one) |
+| 34 | 1 | Options (optional): bit 1 = the SQN is not checked (a laboratory option: every SQN is accepted, SEQ_MS still follows the highest one); bit 2 = the SIM's RUN GSM ALGORITHM gives SRES by derivation function #2 of TS 55.205 (the first 32 bits of RES) in place of #1 (c2) |
 | 35 | 1 | RES length of the test algorithm in bytes, 4 to 16 (optional; absent or `00`: 16) |
 
 Default: K = `000102…0f`, OPc = `101112…1f`, flag `00`, MILENAGE.
+
+#### `3f00/a01f`: keys of the SIM (optional)
+
+Transparent, the layout of `a001` (34 to 36 bytes). With it the SIM's RUN GSM ALGORITHM
+(TS 51.011 §9.2.16, DF_GSM) uses K, OPc or OP, the algorithm and the options of this
+file; without it those of `a001`. SRES and Kc are the GSM context of the algorithm:
+SRES = c2(RES) (or the first 32 bits of RES with option bit 2), Kc = c3(CK, IK) (TS 33.102
+§6.8.1.2); with MILENAGE this is GSM-MILENAGE (TS 55.205), with the test algorithm the
+GSM mode of TS 34.108 §8.1.2. The USIM's AUTHENTICATE in the GSM context always uses `a001`
+and c2. EF.ARR record 7. The test profile has none: the SIM and the USIM share `a001`.
+`utils/image.py` writes a card's K and OPc into `a01f` too when the image has it.
 
 #### `3f00/a014`: MILENAGE constants of the operator (optional)
 
@@ -603,7 +616,7 @@ unreachable by SELECT. The access rules come from EF.ARR (`3f00/2f06`):
 
 | EF.ARR record | Files | Test profile | Production profile |
 |---|---|---|---|
-| 7 | Secret files: `a001` (K, OPc), `a003` (PIN, PUK, ADM values), `a004` (OTA keys), `a008` (SCP03 keys), `a00b` (Tuak keys), `a00f` (OTA key sets), `a012` (ISIM K, OPc), `a014` (MILENAGE constants), `a017` (EAP keys), `a018` (A-key, SSD and the other CDMA keys), `a01a` (packet data secrets), `a01b` (BAKs), `a01c` (application credentials) | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | READ: NEVER, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM |
+| 7 | Secret files: `a001` (K, OPc), `a003` (PIN, PUK, ADM values), `a004` (OTA keys), `a008` (SCP03 keys), `a00b` (Tuak keys), `a00f` (OTA key sets), `a012` (ISIM K, OPc), `a014` (MILENAGE constants), `a01f` (SIM K, OPc), `a017` (EAP keys), `a018` (A-key, SSD and the other CDMA keys), `a01a` (packet data secrets), `a01b` (BAKs), `a01c` (application credentials) | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | READ: NEVER, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM |
 | 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a00d`, `a00e`, `a010`, `a011`, `a013`, `a015`, `a016`, `a01d`, `a01e`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
 
 The card reads its own keys without an access check: AUTHENTICATE, VERIFY and the

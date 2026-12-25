@@ -16,6 +16,8 @@ struct ss_milenage_result;
 /* The application values of ss_uicc_auth_app() */
 #define SS_AUTH_APP_USIM 0
 #define SS_AUTH_APP_ISIM 1
+/* the SIM's RUN GSM ALGORITHM (ss_uicc_auth_gsm only) */
+#define SS_AUTH_APP_SIM 2
 
 int ss_uicc_auth_cmd_authenticate_even_fn(struct ss_apdu *apdu);
 

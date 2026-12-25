@@ -1,12 +1,18 @@
 /*
  * SPDX-License-Identifier: CC-BY-SA-4.0
  *
- * The GSM interface (class 'A0') of the card for the R-UIM of 3GPP2
- * C.S0023-D: the commands of TS 51.011 9.2 (SELECT by file ID with the
- * response of 9.2.1, STATUS, GET RESPONSE, the file and CHV commands, SEEK,
- * INVALIDATE, REHABILITATE, SLEEP and the toolkit commands) with the status
- * words of 9.4, and the cdma2000 commands of C.S0023 2.6.2 on the CSIM's
- * implementation (uicc_csim*.c).
+ * The GSM interface (class 'A0') of the card: the SIM of TS 51.011 and the
+ * R-UIM of 3GPP2 C.S0023-D. The commands of TS 51.011 9.2 (SELECT by file
+ * ID with the response of 9.2.1, STATUS, GET RESPONSE, the file and CHV
+ * commands, SEEK, INVALIDATE, REHABILITATE, SLEEP, RUN GSM ALGORITHM and the
+ * toolkit commands) with the status words of 9.4, and the cdma2000 commands
+ * of C.S0023 2.6.2 on the CSIM's implementation (uicc_csim*.c).
+ *
+ * DF_GSM '7F20' is a DF of the MF with the EFs of TS 51.011 10.3 (made by
+ * the personalization). RUN GSM ALGORITHM, which shares INS '88' with RUN
+ * CAVE, runs in DF_GSM or a file of it after CHV1: A3/A8 by the GSM context
+ * of the keys of 3F00/A01F or A001 (uicc_auth.c), GSM-MILENAGE (TS 55.205)
+ * with MILENAGE.
  *
  * DF_CDMA '7F25' is the ADF of the CSIM: their files are mapped as C.S0065
  * annex A allows, so the R-UIM and the CSIM share every EF. The ADFs ('7FFX')
@@ -34,6 +40,7 @@
 #include "fs_utils.h"
 #include "sw.h"
 #include "uicc_2g.h"
+#include "uicc_auth.h"
 #include "uicc_btlv_file.h"
 #include "uicc_cat.h"
 #include "uicc_csim.h"
@@ -41,8 +48,10 @@
 #include "uicc_ins.h"
 #include "uicc_lchan.h"
 #include "uicc_pin.h"
+#include "utils.h"
 
 #define DF_CDMA 0x7F25
+#define DF_GSM 0x7F20
 #define MF_FID 0x3F00
 
 /* Status words of TS 51.011 9.4 */
@@ -625,6 +634,40 @@ static int cmd_terminal_response(struct ss_apdu *apdu)
 	return cat_cmd(apdu, ss_uicc_cat_cmd_term_resp);
 }
 
+/* Whether DF_GSM or a file in it is current: the MF, then DF_GSM */
+static bool in_gsm(const struct ss_lchan *lchan)
+{
+	const struct ss_file *f;
+	size_t n = 0;
+
+	SS_LIST_FOR_EACH(&lchan->fs_path, f, const struct ss_file, list) {
+		if (n++ == 1)
+			return f->fid == DF_GSM && is_df(f);
+	}
+	return false;
+}
+
+/* RUN GSM ALGORITHM (TS 51.011 9.2.16): RAND in, SRES and Kc out; CHV1 */
+static int cmd_run_gsm(struct ss_apdu *apdu)
+{
+	uint8_t out[12];
+
+	if (apdu->hdr.p1 != 0x00 || apdu->hdr.p2 != 0x00)
+		return SS_SW_ERR_P1P2;
+	if (apdu->lc != 16)
+		return SS_SW_ERR_LENGTH;
+	if (!ss_uicc_pin_verified(SS_PIN_1, apdu->lchan))
+		return SW_ACCESS;
+	if (ss_uicc_auth_gsm(SS_AUTH_APP_SIM, apdu->cmd, out, out + 4) < 0) {
+		ss_memzero(out, sizeof(out));
+		return SS_SW_ERR_UNKNOWN;
+	}
+	memcpy(apdu->rsp, out, sizeof(out));
+	apdu->rsp_len = sizeof(out);
+	ss_memzero(out, sizeof(out));
+	return 0;
+}
+
 /* ------------------------------------------------------------------------
  * The cdma2000 commands (C.S0023 2.6.2): the CSIM's, from DF_CDMA after
  * CHV1
@@ -772,11 +815,13 @@ static const struct ss_command commands[] = {
 	C2G("MMD CONFIGURATION REQUEST", 0xC4, cmd_mmd, 4),
 	C2G("MMD DOWNLOAD REQUEST", 0xC6, cmd_mmd, 4),
 };
+static const struct ss_command run_gsm = C2G("RUN GSM ALGORITHM", 0x88, cmd_run_gsm, 4);
 /* clang-format on */
 
-/* The command of a 'A0' APDU: one of TS 51.011, or the CSIM's command for
- * a cdma2000 one, whose header is then the CSIM's. NULL with apdu->sw set
- * ('6D00', '9804' outside DF_CDMA or without CHV1, '6B00'). */
+/* The command of a 'A0' APDU: one of TS 51.011 (INS '88' in DF_GSM: RUN
+ * GSM ALGORITHM), or the CSIM's command for a cdma2000 one, whose header is
+ * then the CSIM's. NULL with apdu->sw set ('6D00', '9804' outside DF_GSM
+ * and DF_CDMA or without CHV1, '6B00'). */
 const struct ss_command *ss_uicc_2g_match(struct ss_apdu *apdu)
 {
 	const struct cdma_map *m;
@@ -787,6 +832,10 @@ const struct ss_command *ss_uicc_2g_match(struct ss_apdu *apdu)
 			SS_LOGP(SCMD, LINFO, "%s\n", commands[i].name);
 			return &commands[i];
 		}
+	if (apdu->hdr.ins == run_gsm.ins && in_gsm(apdu->lchan)) {
+		SS_LOGP(SCMD, LINFO, "%s\n", run_gsm.name);
+		return &run_gsm;
+	}
 	m = cdma_of(apdu->hdr.ins);
 	if (!m) {
 		apdu->sw = SS_SW_ERR_INS;

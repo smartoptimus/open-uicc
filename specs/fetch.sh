@@ -61,6 +61,8 @@ etsi 102310 url:$etsi/102300_102399/102310/09.01.00_60/ts_102310v090100p.pdf
 3gpp 35.208 3gpp:h
 3gpp 35.231 3gpp:h
 3gpp 35.232 3gpp:h
+3gpp 55.205 3gpp:h
+3gpp 43.020 3gpp:h
 3gpp 43.019 3gpp:6
 3gpp 51.011 3gpp:4
 3gpp 51.014 3gpp:4

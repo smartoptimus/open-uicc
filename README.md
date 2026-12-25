@@ -40,6 +40,13 @@ What the card does
   fast re-authentication, KDF negotiation, MSK and EMSK in EF.EAPKEYS; AUTHENTICATE
   with the EVEN and the ODD instruction code.
 
+**SIM, 3GPP TS 51.011, on the GSM interface (class `A0`)**
+- DF_GSM `7F20` with the EFs of TS 51.011 10.3 (IMSI, Kc, SST, Phase, LOCI, GPRS
+  files, ...), the commands of TS 51.011 9.2 with their responses and status words.
+- RUN GSM ALGORITHM: GSM-MILENAGE of TS 55.205 (SRES derivation function #1 or #2), the
+  GSM context of Tuak or of the test algorithm of TS 34.108; keys of the SIM's own or
+  the USIM's. COMP128 is not there (proprietary algorithms of the GSMA).
+
 **CSIM, 3GPP2 C.S0065 (cdma2000)**
 - CAVE of S.S0053: the SSD update (BASE STATION CHALLENGE, UPDATE SSD, CONFIRM SSD),
   RUN CAVE for global and unique challenges, GENERATE KEY/VPM (CMEA key and voice
@@ -146,8 +153,8 @@ What the card does
 `uicc.usim.*` API of TS 31.130 the SUCI of a calculator in the 5G NSWO context, `sim.*` of
 TS 43.019, Java Card RMI and extended length APDUs; access
 rules from the file system (ARF) in the ARA-M's answers,
-R-MAC for SCP02 and SCP81, supplementary security domains, BIP, eUICC (SGP.22/32); a SIM
-(DF_GSM and its algorithms) on the GSM interface, which the R-UIM (class `A0`) has.
+R-MAC for SCP02 and SCP81, supplementary security domains, BIP, eUICC (SGP.22/32); COMP128
+for the SIM's RUN GSM ALGORITHM.
 
 Building
 --------

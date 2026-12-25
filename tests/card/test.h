@@ -34,7 +34,7 @@ struct card_conf {
 	/* digits */
 	char imsi[16];
 	char iccid[21];
-	/* features: usim, isim, csim, ruim, suci, suspend, gp, aram, eap, ota, lchan, tuak, 5gs */
+	/* features: usim, isim, csim, ruim, gsm, suci, suspend, gp, aram, eap, ota, lchan, tuak, 5gs */
 	char features[256];
 	/* AKA: "milenage" or "tuak" */
 	char aka[16];
@@ -101,6 +101,14 @@ struct card_conf {
 	uint8_t csim_aka_k[16];
 	bool have_csim_aka_k;
 	uint8_t csim_res_len;
+	/* SIM: the A3/A8 of RUN GSM ALGORITHM ("milenage", "tuak", "none"; the
+	 * USIM's aka if not given), its keys (else k and opc) and the SRES
+	 * derivation function of GSM-MILENAGE (1, or 2) */
+	char gsm_aka[16];
+	uint8_t gsm_k[16];
+	uint8_t gsm_opc[16];
+	bool have_gsm_keys;
+	uint8_t gsm_sres;
 };
 
 struct test {

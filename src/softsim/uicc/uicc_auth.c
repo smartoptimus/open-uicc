@@ -15,7 +15,10 @@
  * has keys of its own when 3F00/A012 is there (the layout of A001), and
  * its own SQN when 3F00/A013 is there too (SEQ_MS of each IND, then the
  * delta). With 3F00/A014 MILENAGE uses the constants c1..c5 and r1..r5 of
- * the operator (TS 35.206 4.1). Secrets are wiped after use.
+ * the operator (TS 35.206 4.1). The SIM's RUN GSM ALGORITHM (TS 51.011
+ * 9.2.16, uicc_2g.c) runs the GSM context with the keys of 3F00/A01F when
+ * it is there (the layout of A001), else those of A001: GSM-MILENAGE (TS
+ * 55.205) with MILENAGE. Secrets are wiped after use.
  */
 
 #include <errno.h>
@@ -41,6 +44,7 @@
 #define KEY_FILE_FID 0xA001
 #define ISIM_KEY_FILE_FID 0xA012
 #define ISIM_SEQ_FILE_FID 0xA013
+#define SIM_KEY_FILE_FID 0xA01F
 /* MILENAGE constants of the operator (TS 35.206 4.1): c1..c5, then r1..r5 */
 #define CONSTS_FILE_FID 0xA014
 #define CONSTS_FILE_LEN (5 * 16 + 5)
@@ -65,6 +69,7 @@ static const uint8_t aid_isim[] = { 0xA0, 0x00, 0x00, 0x00, 0x87, 0x10, 0x04 };
 enum app {
 	APP_USIM,
 	APP_ISIM,
+	APP_SIM,
 };
 
 /* Which application is active on the channel, with the current directory
@@ -147,6 +152,8 @@ static int read_mf_file(uint16_t fid, uint8_t *out, size_t len)
 #define KEY_FILE_OPT_OFFSET 34
 #define KEY_FILE_RESLEN_OFFSET 35
 #define KEY_OPT_SQN_UNCHECKED 0x01
+/* the SIM's A3: SRES derivation function #2 of TS 55.205 */
+#define KEY_OPT_SRES2 0x02
 #define TUAK_FILE_FID 0xA00B
 /* 3F00/A00B: flags (01: TOP, else TOPc), K length, RES length, iterations,
  * TOP or TOPc (32), K (32, the first K length bytes used) */
@@ -164,10 +171,15 @@ static bool mf_file(uint16_t fid)
 	return there;
 }
 
-/* The key file of the application: A012 for the ISIM if there, else A001 */
+/* The key file of the application: A012 for the ISIM, A01F for the SIM if
+ * there, else A001 */
 static uint16_t key_fid(enum app app)
 {
-	return app == APP_ISIM && mf_file(ISIM_KEY_FILE_FID) ? ISIM_KEY_FILE_FID : KEY_FILE_FID;
+	if (app == APP_ISIM && mf_file(ISIM_KEY_FILE_FID))
+		return ISIM_KEY_FILE_FID;
+	if (app == APP_SIM && mf_file(SIM_KEY_FILE_FID))
+		return SIM_KEY_FILE_FID;
+	return KEY_FILE_FID;
 }
 
 /* The SQN of the ISIM in A013, with its keys in A012 */
@@ -283,8 +295,12 @@ static int load_key(struct ss_milenage_key *key, enum app app)
 	}
 	ss_memzero(raw, sizeof(raw));
 options:
-	if (rc == 0)
-		key->sqn_unchecked = (key_byte(fid, KEY_FILE_OPT_OFFSET, 0) & KEY_OPT_SQN_UNCHECKED) != 0;
+	if (rc == 0) {
+		uint8_t opt = key_byte(fid, KEY_FILE_OPT_OFFSET, 0);
+
+		key->sqn_unchecked = (opt & KEY_OPT_SQN_UNCHECKED) != 0;
+		key->gsm_sres2 = app == APP_SIM && (opt & KEY_OPT_SRES2) != 0;
+	}
 	return rc;
 }
 

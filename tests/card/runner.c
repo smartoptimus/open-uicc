@@ -269,6 +269,7 @@ static bool conf_line(char *line, const char *where)
 	STR("iccid", conf.iccid);
 	STR("features", conf.features);
 	STR("aka", conf.aka);
+	STR("gsm_aka", conf.gsm_aka);
 	HEX("adm", conf.adm, NULL);
 	HEX("pin1", conf.pin1, NULL);
 	HEX("puk1", conf.puk1, NULL);
@@ -293,6 +294,12 @@ static bool conf_line(char *line, const char *where)
 	if (!strcmp(k, "op")) {
 		conf_hex(conf_op, sizeof(conf_op), NULL, v);
 		have_op = true;
+	} else if (!strcmp(k, "gsm_k")) {
+		conf.have_gsm_keys = hex2bin(conf.gsm_k, 16, v) == 16;
+	} else if (!strcmp(k, "gsm_opc")) {
+		conf.have_gsm_keys = conf.have_gsm_keys && hex2bin(conf.gsm_opc, 16, v) == 16;
+	} else if (!strcmp(k, "gsm_sres")) {
+		conf.gsm_sres = (uint8_t)atoi(v);
 	} else if (!strcmp(k, "res_len")) {
 		conf.res_len = (uint8_t)atoi(v);
 	} else if (!strcmp(k, "tuak_iterations")) {
@@ -492,6 +499,9 @@ int main(int argc, char **argv)
 	/* OP given: OPc for MILENAGE (TS 35.206 4.1) */
 	if (have_op && !strcmp(conf.aka, "milenage"))
 		ss_milenage_opc(conf.opc, conf.k, conf_op);
+	/* the SIM's A3/A8: that of the USIM unless the description says */
+	if (!conf.gsm_aka[0])
+		snprintf(conf.gsm_aka, sizeof(conf.gsm_aka), "%s", conf.aka);
 	/* the library's log of a sim: card only with --log */
 	if (!log)
 		ss_log_mask = 0;

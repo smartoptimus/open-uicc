@@ -433,3 +433,12 @@ CC BY-SA 4.0.
   `specs/rfc` and `specs/nist` under their own terms, not CC BY-SA 4.0;
   `specs/fetch.sh` downloads the free ETSI, 3GPP and 3GPP2 documents into
   `specs/docs/`, which git ignores.
+- SIM on the GSM interface (class `A0`, 3GPP TS 51.011): DF_GSM `7F20` with the EFs of
+  10.3 in the test profile (IMSI, Kc, PLMNsel, HPPLMN, SST, SPN, BCCH, ACC, FPLMN, LOCI,
+  AD, Phase, KcGPRS, LOCIGPRS) and RUN GSM ALGORITHM (9.2.16) in DF_GSM after CHV1:
+  GSM-MILENAGE of TS 55.205 with SRES derivation function #1 or #2 (option bit 2 of the
+  key file), the GSM context of Tuak and of the test algorithm of TS 34.108; keys in
+  the optional `3f00/a01f`, else `a001`. INS `88` is RUN CAVE in DF_CDMA. Tests
+  `gsm` (the 19 test sets of TS 55.205) and card tests `gsm/gsm_files`,
+  `gsm/gsm_algorithm` (descriptions: `gsm_aka`, `gsm_k`, `gsm_opc`, `gsm_sres`); the
+  example profiles and `utils/image.py` write DF_GSM's EF.IMSI (and `a01f`) too.

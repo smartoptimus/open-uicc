@@ -29,8 +29,9 @@ locked.
 card writes the APDU script of one card for a card loaded with the image:
 in the initialization state nothing to verify (an operational image: VERIFY
 ADM with the master's ADM, $adm of the card description), then EF.ICCID,
-EF.IMSI, the IMS identities of the ISIM when they are the ones derived from
-the IMSI (3GPP TS 23.003 13.3, 13.4B, 13.2), K and OPc, the PINs. The first
+EF.IMSI (of the USIM and of DF_GSM), the IMS identities of the ISIM when they
+are the ones derived from the IMSI (3GPP TS 23.003 13.3, 13.4B, 13.2), K and
+OPc (in a001, and in a01f of the SIM when the image has it), the PINs. The first
 part uses only standard commands (ETSI TS 102 221, 3GPP TS 31.102/31.103)
 and works on any card; the keys and the PINs are in this card's own files
 (docs/configuration.md 1.3), a physical card's COS has its own way for them.
@@ -377,6 +378,14 @@ def card_script(root, v):
     s.select("6f07")
     s.update(f, encode_imsi(v["imsi"], f.size() or 9), True)
 
+    if (mf / "7f20" / "6f07").exists():
+        f = tree.File(mf / "7f20" / "6f07", root)
+        s.comment(f"DF_GSM, EF.IMSI: {v['imsi']} (3GPP TS 51.011 10.3.2)")
+        s.select_mf()
+        s.select("7f20")
+        s.select("6f07")
+        s.update(f, encode_imsi(v["imsi"], f.size() or 9), True)
+
     if isim:
         old, new = ims_names(old_imsi, mnc_len), ims_names(v["imsi"], mnc_len)
         names = {"6f02": "EF.IMPI", "6f04": "EF.IMPU", "6f03": "EF.DOMAIN"}
@@ -421,6 +430,14 @@ def card_script(root, v):
     s.select_mf()
     s.select("a001")
     s.update(tree.File(mf / "a001", root), v["k"] + second + flag + bytes([alg])[:len(a001) - 33], False)
+    if (mf / "a01f").exists():
+        a01f = tree.read_hex(mf / "a01f")
+        if len(a01f) > 33 and a01f[33] != 0:
+            raise Error(f"{root}: a01f names another algorithm than MILENAGE; not supported here")
+        s.comment("/3f00/a01f  the same K and " + ("OP" if v.get("op") else "OPc") +
+                  " for the SIM's RUN GSM ALGORITHM (its options kept)")
+        s.select("a01f")
+        s.update(tree.File(mf / "a01f", root), v["k"] + second + flag + a01f[33:], False)
 
     a003 = tree.File(mf / "a003", root)
     old = tree.read_hex(mf / "a003")

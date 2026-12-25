@@ -150,11 +150,12 @@ int ss_aka_gsm(const struct ss_milenage_key *key, const uint8_t rand[16], uint8_
 		rc = f2345(key, opc, rand, res, &res_len, ck, ik, NULL, NULL);
 	if (rc == 0) {
 		/* c2: XRES padded to 128 bits, the four 32-bit words XORed
-		 * (for a 64-bit RES the first two); c3: the halves of CK and
-		 * IK XORed */
+		 * (for a 64-bit RES the first two), or the first word (TS
+		 * 55.205 SRES derivation function #2); c3: the halves of CK
+		 * and IK XORed */
 		if (sres) {
 			for (i = 0; i < 4; i++)
-				sres[i] = res[i] ^ res[i + 4] ^ res[i + 8] ^ res[i + 12];
+				sres[i] = key->gsm_sres2 ? res[i] : res[i] ^ res[i + 4] ^ res[i + 8] ^ res[i + 12];
 		}
 		if (kc) {
 			for (i = 0; i < 8; i++)

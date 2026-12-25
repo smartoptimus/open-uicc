@@ -71,16 +71,17 @@ c2=$T/cards/8999901000000000021/files/3f00
 [ "$(cat "$c1/2fe2")" = 989909010000000010f3 ] || fail "card 1: EF.ICCID $(cat "$c1/2fe2")"
 [ "$(cat "$c1/7ff0/6f07")" = 080910101032547698 ] || fail "card 1: EF.IMSI $(cat "$c1/7ff0/6f07")"
 [ "$(cat "$c2/7ff0/6f07")" = 0801101089674523f1 ] || fail "card 2: EF.IMSI $(cat "$c2/7ff0/6f07")"
+[ "$(cat "$c2/7f20/6f07")" = 0801101089674523f1 ] || fail "card 2: EF.IMSI of DF_GSM $(cat "$c2/7f20/6f07")"
 grep -q "^ffeeddccbbaa99887766554433221100fedcba9876543210fedcba9876543210" "$c2/a001" || fail "card 2: K, OPc"
 grep -q "0a3837363534333231" "$c2/a003" || fail "card 2: ADM"
 # the MF of each card is operational now
 grep -q "8a0105" "$c1.def" || fail "card 1 not activated"
 # only these files differ from the locked master
-want="2fe2 6f02 6f04 6f07 a001 a003"
+want="2fe2 6f02 6f04 6f07 6f07 a001 a003"
 got=$(diff -rq "$T/locked" "$T/cards/8999901000000000021/files" | awk '{print $2}' | xargs -n1 basename | sort | xargs)
 [ "$got" = "$want" ] || fail "card 2 changed: $got"
 got=$(diff -rq "$T/locked" "$T/cards/8999901000000000013/files" | awk '{print $2}' | xargs -n1 basename | sort | xargs)
-[ "$got" = "2fe2 6f02 6f04 6f07 a001" ] || fail "card 1 changed: $got"
+[ "$got" = "2fe2 6f02 6f04 6f07 6f07 a001" ] || fail "card 1 changed: $got"
 
 # a wrong check digit in an ICCID is refused, the other cards are still made
 cat >"$T/bad.csv" <<'EOF'

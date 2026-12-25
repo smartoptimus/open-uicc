@@ -78,10 +78,12 @@ ETSI TS 1xx xxx).
 | [3GPP TS 35.206](https://www.3gpp.org/ftp/Specs/archive/35_series/35.206/35206-h00.zip) | V17.0.0 | MILENAGE algorithm set: Algorithm specification | MILENAGE (`src/softsim/milenage`) |
 | [3GPP TS 35.207](https://www.3gpp.org/ftp/Specs/archive/35_series/35.207/35207-h00.zip) | V17.0.0 | MILENAGE algorithm set: Implementers' test data | Test vectors |
 | [3GPP TS 35.208](https://www.3gpp.org/ftp/Specs/archive/35_series/35.208/35208-h00.zip) | V17.0.0 | MILENAGE algorithm set: Design conformance test data | Test vectors |
+| [3GPP TS 55.205](https://www.3gpp.org/ftp/Specs/archive/55_series/55.205/55205-h00.zip) | V17.0.0 | Specification of the GSM-MILENAGE algorithms: An example algorithm set for the GSM Authentication and Key Generation functions A3 and A8 | RUN GSM ALGORITHM of the SIM (`uicc_2g.c`, `ss_aka_gsm`); its test sets in `tests/gsm` |
+| [3GPP TS 43.020](https://www.3gpp.org/ftp/Specs/archive/43_series/43.020/43020-h10.zip) | V17.1.0 | Security related network functions | A3 and A8 of the SIM (reference) |
 | [3GPP TS 35.231](https://www.3gpp.org/ftp/Specs/archive/35_series/35.231/35231-h00.zip) | V17.0.0 | Tuak algorithm set: Algorithm specification | Tuak (`src/softsim/milenage`) |
 | [3GPP TS 35.232](https://www.3gpp.org/ftp/Specs/archive/35_series/35.232/35232-h00.zip) | V17.0.0 | Tuak algorithm set: Implementers' test data | Test vectors |
 | [3GPP TS 43.019](https://www.3gpp.org/ftp/Specs/archive/43_series/43.019/43019-600.zip) | V6.0.0 | SIM API for Java Card; Stage 2 | Reference (`sim.*` is not implemented) |
-| [3GPP TS 51.011](https://www.3gpp.org/ftp/Specs/archive/51_series/51.011/51011-4f0.zip) | V4.15.0 | Specification of the SIM-ME interface | The GSM interface (class `A0`) of the R-UIM (`uicc_2g.c`) |
+| [3GPP TS 51.011](https://www.3gpp.org/ftp/Specs/archive/51_series/51.011/51011-4f0.zip) | V4.15.0 | Specification of the SIM-ME interface | The GSM interface (class `A0`): DF_GSM, its EFs and RUN GSM ALGORITHM of the SIM, the commands of the R-UIM (`uicc_2g.c`) |
 | [3GPP TS 51.014](https://www.3gpp.org/ftp/Specs/archive/51_series/51.014/51014-450.zip) | V4.5.0 | Specification of the SIM Application Toolkit for the SIM-ME interface | Toolkit on the GSM interface |
 
 ## 3GPP2 (cdma2000)
@@ -195,5 +197,10 @@ Purchased from their publishers; not free.
 | IEC 61162-1 ([IEC webstore](https://webstore.iec.ch/)) | Maritime navigation; Digital interfaces (NMEA 0183) | NMEA sentences of GeoLocationInfo (`jc_usim.c`) |
 | GSMA SGP.22 ([GSMA](https://www.gsma.com/solutions-and-impact/technologies/esim/)) | RSP Technical Specification (free) | Reference (eUICC is not implemented) |
 
-Not used: COMP128 (proprietary GSMA algorithms; the GSM context of the USIM
-uses the conversion functions of TS 33.102).
+Not used: COMP128 (the GSMA's example A3/A8 algorithms, given only to GSMA
+members under a confidentiality agreement); the SIM runs GSM-MILENAGE and the GSM
+context of the other algorithms.
+
+For the GSM part none of the documents may be redistributed (3GPP and ETSI): TS 51.011,
+51.014, 55.205, 43.020, 33.102 and 34.108 are linked above and `fetch.sh` downloads
+them.

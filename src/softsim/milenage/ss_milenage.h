@@ -63,6 +63,9 @@ struct ss_milenage_key {
 	int sqn_unchecked;
 	/* MILENAGE with constants of the operator */
 	int has_consts;
+	/* GSM context: SRES derivation function #2 of 3GPP TS 55.205 (the
+	 * first 32 bits of RES) in place of c2 */
+	int gsm_sres2;
 	struct ss_milenage_consts consts;
 };
 
@@ -95,7 +98,9 @@ struct ss_milenage_result {
 int ss_aka_key_valid(const struct ss_milenage_key *key);
 
 /*! GSM context of a USIM (TS 33.102 6.8.1.2): SRES = c2(RES), Kc = c3(CK,
- *  IK) with the algorithm of the key; outputs may be NULL */
+ *  IK) with the algorithm of the key; with MILENAGE this is GSM-MILENAGE
+ *  (TS 55.205), SRES derivation function #1, or #2 with gsm_sres2. Outputs
+ *  may be NULL */
 int ss_aka_gsm(const struct ss_milenage_key *key, const uint8_t rand[16], uint8_t sres[4], uint8_t kc[8]);
 
 int ss_milenage_usim_check(const struct ss_milenage_key *key, struct ss_milenage_seq *seq,

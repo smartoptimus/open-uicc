@@ -1,0 +1,65 @@
+SELECT DF_GSM: 9f16 
+GET RESPONSE: 9000 000000007f2002000000000009b1000f0400838a838a
+ENABLE CHV1: 9000 
+SELECT DF_GSM: 9f16 
+RUN GSM ALGORITHM before CHV1: 9804 
+VERIFY CHV1: 9000 
+SELECT EF.IMSI: 9f0f 
+GET RESPONSE: 9000 000000096f07040014f0ff01020000
+READ BINARY: 9000 080910100000000010
+RUN GSM ALGORITHM, P1 01: 6b00 
+RUN GSM ALGORITHM, 15 bytes: 6700 
+RUN GSM ALGORITHM (A001): 9f0c 
+  SRES 0fd9d448
+  Kc   5553f1ed5925c6c1
+SELECT MF: 9f16 
+RUN GSM ALGORITHM in the MF: 9804 
+SELECT USIM: 9000 
+AUTHENTICATE, GSM context: 9000 040fd9d448085553f1ed5925c6c1
+SELECT DF_GSM: 9f16 
+test set 1, SRES #1: 9f0c 
+test set 1, SRES #2: 9f0c 
+test set 2, SRES #1, OP: 9f0c 
+test set 2, SRES #2, OP: 9f0c 
+test set 3, SRES #1: 9f0c 
+test set 3, SRES #2: 9f0c 
+test set 4, SRES #1, OP: 9f0c 
+test set 4, SRES #2, OP: 9f0c 
+test set 5, SRES #1: 9f0c 
+test set 5, SRES #2: 9f0c 
+test set 6, SRES #1, OP: 9f0c 
+test set 6, SRES #2, OP: 9f0c 
+test set 7, SRES #1: 9f0c 
+test set 7, SRES #2: 9f0c 
+test set 8, SRES #1, OP: 9f0c 
+test set 8, SRES #2, OP: 9f0c 
+test set 9, SRES #1: 9f0c 
+test set 9, SRES #2: 9f0c 
+test set 10, SRES #1, OP: 9f0c 
+test set 10, SRES #2, OP: 9f0c 
+test set 11, SRES #1: 9f0c 
+test set 11, SRES #2: 9f0c 
+test set 12, SRES #1, OP: 9f0c 
+test set 12, SRES #2, OP: 9f0c 
+test set 13, SRES #1: 9f0c 
+test set 13, SRES #2: 9f0c 
+test set 14, SRES #1, OP: 9f0c 
+test set 14, SRES #2, OP: 9f0c 
+test set 15, SRES #1: 9f0c 
+test set 15, SRES #2: 9f0c 
+test set 16, SRES #1, OP: 9f0c 
+test set 16, SRES #2, OP: 9f0c 
+test set 17, SRES #1: 9f0c 
+test set 17, SRES #2: 9f0c 
+test set 18, SRES #1, OP: 9f0c 
+test set 18, SRES #2, OP: 9f0c 
+test set 19, SRES #1: 9f0c 
+test set 19, SRES #2: 9f0c 
+SELECT USIM: 9000 
+AUTHENTICATE, GSM context: 9000 040fd9d448085553f1ed5925c6c1
+SELECT DF_GSM: 9f16 
+test algorithm, RES of 8 bytes: 9f0c 
+test algorithm, RES of 16 bytes: 9f0c 
+  SRES 850a89be
+  Kc   57b95ebad48e6535
+done
