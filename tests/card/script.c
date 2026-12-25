@@ -32,7 +32,7 @@
  *
  * Expected data: hex (spaces allowed) where '*' stands for any bytes, '#N'
  * for N bytes of any value; nothing for no data. The SW is 4 hex digits,
- * 'x' matches any digit. $adm, $pin1, $puk1 are replaced by the values of
+ * 'x' matches any digit. $adm, $pin1, $puk1, $pin2, $puk2 are replaced by the values of
  * the card description, $<name> by a value saved with save.
  */
 
@@ -89,9 +89,8 @@ static void expand(char *line, size_t size)
 		const char *name;
 		const uint8_t *value;
 	} vars[] = {
-		{ "$adm", conf.adm },
-		{ "$pin1", conf.pin1 },
-		{ "$puk1", conf.puk1 },
+		{ "$adm", conf.adm },	{ "$pin1", conf.pin1 }, { "$puk1", conf.puk1 },
+		{ "$pin2", conf.pin2 }, { "$puk2", conf.puk2 },
 	};
 	char hex[17], var[1 + sizeof(saved[0].name) + 1];
 	size_t i;

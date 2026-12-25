@@ -53,8 +53,8 @@ part of T=0 (TS 102 221 7.3): GET RESPONSE after `61xx`, the command again after
 | Level | Tests | What happens to the card |
 |---|---|---|
 | safe (always) | all others | Nothing that a phone would not also do: the SQN of AKA and the OTA counter move forward; a SUSPEND is resumed |
-| `--modify` | `pin/pin_wrong_right`, `pin/pin_change`, `admin/create_delete` | One wrong PIN1 (the right one follows); PIN1 changed and changed back; PIN1 enabled for the test and disabled again if it was; an EF `2FFE` created and deleted |
-| `--destructive` | `pin/pin_block` | PIN1 blocked with wrong values, then unblocked with the PUK of the description. A wrong PUK in the description costs a PUK try |
+| `--modify` | `pin/pin_wrong_right`, `pin/pin_change`, `admin/create_delete`, the MODIFY tests of `c51017` | One wrong PIN1 (the right one follows); PIN1 changed and changed back; PIN1 enabled for the test and disabled again if it was; an EF `2FFE` created and deleted |
+| `--destructive` | `pin/pin_block`, the CHV tests of `c51017` | PIN1 blocked with wrong values, then unblocked with the PUK of the description. A wrong PUK in the description costs a PUK try |
 
 A safe test is skipped when PIN1 has fewer than 2 tries left. Check the PIN1
 and the PUK of the description before `--modify` or `--destructive`.
@@ -79,6 +79,7 @@ and the PUK of the description before `--modify` or `--destructive`.
 | `gsm` | Feature `gsm`. `gsm_files`: on the GSM interface (class `A0`), SELECT of DF_GSM `7F20` with its response after `9FXX`, VERIFY CHV1 when it is enabled, EF.IMSI (transparent, 9 bytes, READ CHV1) against `imsi`, EF.Phase (`00`, `02` or `03`), EF.SST, STATUS of DF_GSM. `gsm_algorithm`: RUN GSM ALGORITHM with a random RAND, SRES and Kc by GET RESPONSE against GSM-MILENAGE (`gsm_sres`), the GSM context of Tuak or COMP128-1 with `gsm_k`, `gsm_opc` (else `k`, `opc`), not answered in the MF; skipped with `gsm_aka = none` | TS 51.011 9.2, 10.3; TS 55.205 |
 | `javacard` | Feature `javacard` and the SCP03 keys of the description. `javacard_basic` (MODIFY): LOAD of the test applet Basic of `tests/javacard` through the ISD, INSTALL [for install and make selectable] with application data, SELECT and commands of the virtual machine and `javacard.framework` (short arithmetic, exceptions, static fields, transient arrays, transactions, OwnerPIN), a card reset with the transient arrays cleared and the static fields kept, DELETE with the instance; the answers of the reference implementation | Java Card VM 3.1 ch. 6, 7; RES 3, 4.6, 5, 7, 11; GP 11.2, 11.5, 11.6 |
 | `c31122` | Feature `usim`; the procedures of the USIM conformance test specification that a reader can run. `c31122_efs` (7.1, 8.3): each EF of TS 31.102 clause 4 under ADF.USIM and its DFs with fixed file IDs (table `tests/card/c31122_efs.h`), selected by path through `7FFF`: the mandatory ones there, EF.IMSI unless service 130 is available and EF.SUPI_NAI only then; of each EF there the file ID, the structure, the file size or record length, the SFI (an empty `88` where the table gives none), a reference to EF.ARR and the access conditions of READ and UPDATE in that record (ALW, PIN, PIN2, ADM as the table says). `c31122_ps_do` (7.2): the usage qualifiers of the PS template DO are `00` or `08`. `c31122_authenticate` (7.3.1, 7.3.2.1): `6982` before PIN1 when it is enabled, refused with the MF current, `9862` for a wrong MAC, the GSM context answered or `9864`, AUTS for SQN 0, RES, CK and IK for a fresh SQN. `c31122_gsm_session` (8.1.1): STATUS of class `A0` after the USIM `6E00`, of class `80` `9000`. `c31122_voltage` (8.2.2): the class indicator after T=15 in the ATR is `03`, `06` or `07`. `c31122_clock` (8.2.3): the minimum application clock frequency at most `1E`. `c31122_mf_files` (8.4.1): EF.ARR under the MF; the 3GPP applications in EF.DIR have a label and no path. GET IDENTITY (7.3.3) is suite `suci`; PPS (8.2.1) is beyond a reader driver | 3GPP TS 31.122 V17.4.0 7, 8; TS 31.102 4, 7.1; TS 31.101 4.1, 5, 7, 8.1 |
+| `c51017` | Feature `gsm`; the procedures of the SIM conformance test specification on the GSM interface. Each sets up its initial conditions itself (the contents of EF.Kc, EF.ADN, EF.ACM; CHV1 enabled; CHV2 enabled, through ENABLE PIN in the USIM when it is disabled) and puts the card back; ADM through VERIFY PIN of TS 102 221; the PINs of the description stand for the CHVs of the test SIM. Safe: `c51017_fid` (6.3.1.1, 6.6.3: the file type of each file of TS 51.011 10.7 by its file ID, the structure of the EFs), `c51017_df` (6.3.2), `c51017_ef` (6.3.3: the body or all records of each EF that CHV1 lets read, nothing past the end), `c51017_selection` (6.3.4: current directory and EF, the valid selections from each last selected file), `c51017_reserved` (6.3.5), `c51017_sleep` (6.6.2.17), `c51017_get_response` (6.6.2.18: the MF as the first command, nothing after STATUS). Modify: `c51017_access` (6.4.2), `c51017_mapping` (6.6.1), `c51017_select`, `c51017_status`, `c51017_read_binary`, `c51017_update_binary`, `c51017_read_record`, `c51017_update_record` (the record modes on EF.ADN and the cyclic EF.ACM), `c51017_seek`, `c51017_increase`, `c51017_invalidate`, `c51017_rehabilitate` (EF.LOCI), `c51017_run_gsm` (6.6.2.1 to 6.6.2.8, 6.6.2.14 to 6.6.2.16). Destructive: `c51017_verify_chv`, `c51017_change_chv`, `c51017_disable_chv`, `c51017_enable_chv`, `c51017_unblock_chv` (6.6.2.9 to 6.6.2.13 procedure 1) block CHV1 and unblock it with the PUK of the description; procedure 2 of 6.6.2.13, which blocks the UNBLOCK CHV1 for good, is not run | 3GPP TS 51.017 V4.2.0 6.3 to 6.6; TS 51.011 |
 | `admin` | CREATE FILE, UPDATE and READ BINARY, DELETE FILE with ADM; skipped when the MF does not allow it | TS 102 222 |
 
 The OTA counter is taken from the clock (seconds since 1970), so it is higher
@@ -96,6 +97,7 @@ are skipped or fail. The description of the test profile in `files/` is
 | `name` | text for the output |
 | `adm` | ADM (key reference `0A`) as sent in VERIFY, 8 bytes |
 | `pin1`, `puk1` | PIN1 and its PUK, 8 bytes, digits in ASCII padded with `FF` |
+| `pin2`, `puk2` | PIN2 (CHV2) and its PUK, the same way; for suite `c51017` |
 | `imsi` | digits; compared with EF.IMSI and the SUPI of the SUCI |
 | `iccid` | digits as on the card label (the start is compared) |
 | `features` | words, see below |
@@ -168,7 +170,7 @@ on a fresh copy of `files/`; those that only send APDUs (`needs usim`, not
 | `needs <feature>` or `needs sim` | skip the script without it |
 | `level modify` or `level destructive` | skip it without `--modify` / `--destructive` |
 
-`$adm`, `$pin1` and `$puk1` stand for the values of the card description. `#` starts
+`$adm`, `$pin1`, `$puk1`, `$pin2` and `$puk2` stand for the values of the card description. `#` starts
 a comment.
 
 ## Adding a test

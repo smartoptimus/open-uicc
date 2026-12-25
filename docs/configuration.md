@@ -86,6 +86,7 @@ values change the behaviour of the card.
 | `3f00/2f00` | EF.DIR | Applications on the card (USIM `A0000000871002…`, ISIM `A0000000871004…`, CSIM `A0000003431002…`), their labels | TS 102 221 §13.1 |
 | `3f00/2f06` | EF.ARR (MF) | Access rules. FCP tag `8B` of each file points to a record of this file. Record 6: proprietary files, record 7: secret files ([section 1.4](#14-access-to-the-secret-files)) | TS 102 221 §9.2.3 |
 | `3f00/2f08` | EF.UMPC | Power class and options. Default `3C 05 02 00 00`: 60 mA, T_OP 5, additional info bit 2 = SUSPEND UICC supported | TS 102 221 §13.6 |
+| `3f00/7f10/6f3a` | EF.ADN | Abbreviated dialling numbers of the GSM interface: 10 records of 30 bytes, empty; READ and UPDATE CHV1, INVALIDATE and REHABILITATE CHV2 (record 10 of the MF's EF.ARR) | TS 51.011 §10.5.1 |
 | `3f00/7f10/6f54` | EF.SUME | Title of SET UP MENU: alpha identifier, icon, text attribute TLVs. Default "open-uicc" | TS 102 222 §7.1 |
 | `3f00/7f10/6f53` | EF.RMA | Proactive commands that remote scripts reference ([below](#3f007f106f53-efrma)) | TS 102 222 §7.2 |
 | `3f00/7f20` | DF_GSM | The SIM on the GSM interface (class `A0`), from a reset until the USIM is selected (then `6E00`, TS 31.101 4.1): RUN GSM ALGORITHM works with DF_GSM or one of its EFs current and CHV1 (`9408` elsewhere, `6710` for a length not 16), with the keys of `a01f`, else `a001` ([below](#3f00a01f-keys-of-the-sim-optional)). EFs coded alike in the SIM and the USIM are link EFs of the USIM's ([file body sharing](#file-body-sharing-link-efs-of-the-sim-and-the-usim)) | TS 51.011 §9.2.16, §9.4 |
@@ -97,6 +98,7 @@ values change the behaviour of the card.
 | `3f00/7ff0/5fc0/4f01`–`4f06` | DF.5GS | 5GS location information (3GPP, non-3GPP), NAS security contexts, 5G authentication keys, UAC access identities. Written by the terminal; the card does not interpret them | TS 31.102 §4.4.11 |
 | `3f00/7ff0/6f06` | EF.ARR (USIM) | Access rules of the files in the USIM | TS 31.102 §4.2.48 |
 | `3f00/7ff0/6f3c` | EF.SMS | Short messages, 4 records of 176 bytes (service n°10). A record written with status `03` goes to the toolkit applications (TS 31.130 FORMATTED_SMS_PP_UPD / UNFORMATTED_SMS_PP_UPD) | TS 31.102 §4.2.25 |
+| `3f00/7ff0/6f39` | EF.ACM | Accumulated call meter: cyclic, 5 records of 3 bytes, SFI `1C`; READ, UPDATE and INCREASE with PIN1 (record 8 of the USIM's EF.ARR: INCREASE by a rule on the command header `32`). DF_GSM `6f39` is its link EF (record 9 of the MF's EF.ARR) | TS 31.102 §4.2.9; TS 51.011 §10.3.17 |
 | `3f00/7ff0/6f42` | EF.SMSP | SMS parameters, service centre address; READ and UPDATE with PIN1 | TS 31.102 §4.2.27 |
 | `3f00/7ff1/6f02`, `6f04`, `6f03` | EF.IMPI, EF.IMPU, EF.DOMAIN | IMS identities | TS 31.103 §4.2 |
 | `3f00/2f00` (template `73`) | EF.DIR | The EAP clients of an application: EAP types `80`, their DF_EAPs `81` (2 bytes each, in the same order), a label `82`. AUTHENTICATE takes EAP packets only with one of these DFs current. The test profile: the ISIM with EAP-SIM (18) in `5F30`, EAP-AKA (23) in `5F40`, EAP-AKA' (50) in `5F41`; records of 50 bytes | TS 102 310 §5.2 |
@@ -667,8 +669,8 @@ Record 7 coded as TLV (TS 102 221 §9.2.4, 40 bytes, padded with `FF`):
 
 | Rule | Hex |
 |---|---|
-| READ: ADM (test profile) | `800101 A40683010A950108` `800102 A40683010A950108` `800100 A40683010A950108` |
-| READ: NEVER (production) | `800101 9700` `800102 A40683010A950108` `800100 A40683010A950108` |
+| READ: ADM (test profile) | `800101 A40683010A950108` `800102 A40683010A950108` `800118 A40683010A950108` |
+| READ: NEVER (production) | `800101 9700` `800102 A40683010A950108` `800118 A40683010A950108` |
 
 How to change the rule:
 
@@ -678,7 +680,7 @@ How to change the rule:
   rule applies from the next SELECT of the file. Test:
   [`tests/secret_access`](../tests/secret_access/secret_access_test.c).
 * **For one file only.** Change the record number in FCP tag `8B` of that file (for
-  example `8B 03 2F06 06`), or point it to another free record (8 to 14).
+  example `8B 03 2F06 06`), or point it to another free record (11 to 14; 9 and 10 serve EF.ACM and EF.ADN of the GSM interface).
 
 Rollback: EF.ARR itself is updated with ADM (its record 2). An ADM holder can
 therefore write READ: ADM back into record 7. To make READ: NEVER permanent, set FCP

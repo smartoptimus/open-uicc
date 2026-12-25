@@ -3118,9 +3118,9 @@ cy-inc-max: 6402
 cy-inc0: 0003000a000131323334ffffffff31323334353637389000
 cy-rec1c: 0003009000
 cy-rec2c: 0003009000
-cy-deact: 6403
-cy-read-deact: 0003009000
-cy-act: 6403
+cy-deact: 9000
+cy-read-deact: 6406
+cy-act: 9000
 cy-read-act: 0003009000
 bt-sel: 6404
 bt-set: 6402

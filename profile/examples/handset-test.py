@@ -289,7 +289,7 @@ comment("Access rules: record 8 of EF.ARR of the MF, 7 of ADF.USIM: READ with\n"
         "EF.EST, EF.ACL: TS 31.102 4.2)")
 comment("=" * 74)
 emit()
-ARR7 = pad("800101A406830101950108" + "800102A406830181950108" + "800100A40683010A950108", 40)
+ARR7 = pad("800101A406830101950108" + "800102A406830181950108" + "800118A40683010A950108", 40)
 # the MF's record 7 is that of the secret files; the MF gets record 8
 select("2F06")
 write_record(8, ARR7)
@@ -378,10 +378,18 @@ RECS = {
     "6FCA": {1: "0000000000"},
     "6FCB": {1: "01" + "00" + ff(14)},
 }
+# EFs that perso.apdu makes already, with the same coding: only their content
+IN_PERSO = {"6F39"}
 UST = set()
 for fid, name, st, size, n, arr, sfi, content, services in USIM_EFS:
-    ef("/3f00/%s/%s  %s" % (USIM_DIR.lower(), fid.lower(), name), fid, st, size, n, arr, sfi, content,
-       RECS.get(fid))
+    if fid in IN_PERSO:
+        comment("/3f00/%s/%s  %s (made by perso.apdu)" % (USIM_DIR.lower(), fid.lower(), name))
+        select(USIM_DIR, fid)
+        for no, data in sorted((RECS.get(fid) or {}).items()):
+            write_record(no, pad(data, size), st == "C")
+    else:
+        ef("/3f00/%s/%s  %s" % (USIM_DIR.lower(), fid.lower(), name), fid, st, size, n, arr, sfi, content,
+           RECS.get(fid))
     UST.update(services)
     select(USIM_DIR)
 emit()

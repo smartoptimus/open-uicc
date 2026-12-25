@@ -473,3 +473,22 @@ CC BY-SA 4.0.
 - Fixed: CREATE FILE with an object of a two-byte tag in the FCP template made the card
   read past the template while it removed the objects of file body sharing (found by
   the fuzzer); objects whose length does not fit are now refused (`6A80`).
+- Card test suite `c51017`: the procedures of the SIM conformance test specification
+  (TS 51.017 6.3 to 6.6) on the GSM interface, for the simulator and cards in a reader;
+  each sets up its initial conditions and puts the card back. The card description
+  takes `pin2` and `puk2`.
+- GSM interface: GET RESPONSE as the first command after a reset answers the MF's
+  response; GET RESPONSE only after a command that answered `9FXX` (`6F00` after STATUS).
+- Test profile: EF.ACM in the USIM (cyclic, INCREASE with PIN1) with its link EF in
+  DF_GSM, EF.ADN in DF_TELECOM, records 9 and 10 of the MF's EF.ARR and 8 of the USIM's.
+- Test profile: the `80 01 00` access rules of the EF.ARR records (an access mode byte
+  that covers no command) are `80 01 18`: DEACTIVATE and ACTIVATE FILE (INVALIDATE and
+  REHABILITATE on the GSM interface) with ADM, as TS 31.102 and TS 51.011 give them.
+- UNBLOCK PIN enables the PIN and satisfies its access condition level (TS 102 221
+  11.1.13.1.1). On the GSM interface ENABLE CHV satisfies CHV1 (TS 51.011 9.2.10).
+- GSM interface (TS 51.011, TS 51.017): READ and UPDATE BINARY past the end answer
+  `67XX` with the bytes there are (not `6CXX`), an offset past the end `6B00`; UPDATE
+  RECORD of a cyclic EF in another mode than PREVIOUS `6B00`; after SELECT of a cyclic
+  EF the record pointer is on record 1, the last updated.
+- Fixed: loading a persistent Java Card object of length 0 passed a null pointer to
+  `memcpy()` (UBSan).

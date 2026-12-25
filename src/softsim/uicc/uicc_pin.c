@@ -308,6 +308,12 @@ int ss_uicc_pin_cmd_unblock_pin(struct ss_apdu *apdu)
 	if (sw == 0) {
 		memcpy(slot.rec.pin, apdu->cmd + SECRET_LEN, SECRET_LEN);
 		slot.rec.unblock_tries = 0;
+		/* 11.1.13.1.1: the PIN is enabled and the access condition level
+		 * satisfied */
+		if (disableable(slot.rec.key_ref))
+			slot.rec.enabled = true;
+		ss_uicc_lchan_pin_set(apdu->lchan, slot.rec.key_ref);
+		bit_clear(apdu->lchan->pin_state->submitted, slot.rec.key_ref);
 		sw = accept(&slot);
 		SS_LOGP(SPIN, LINFO, "PIN %02x unblocked\n", slot.rec.key_ref);
 	}

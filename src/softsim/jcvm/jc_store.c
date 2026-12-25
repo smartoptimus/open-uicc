@@ -320,7 +320,8 @@ static int load_objects(struct jc_vm *vm, struct in *in)
 
 			if (!d)
 				return -EINVAL;
-			memcpy(o->data, d, size);
+			if (size)
+				memcpy(o->data, d, size);
 			vm->heap_used += size;
 		} else {
 			vm->transient_used += size;

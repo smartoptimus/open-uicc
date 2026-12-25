@@ -31,6 +31,9 @@ struct card_conf {
 	uint8_t adm[8];
 	uint8_t pin1[8];
 	uint8_t puk1[8];
+	/* the second PIN (CHV2) and its PUK */
+	uint8_t pin2[8];
+	uint8_t puk2[8];
 	/* digits */
 	char imsi[16];
 	char iccid[21];

@@ -273,6 +273,8 @@ static bool conf_line(char *line, const char *where)
 	HEX("adm", conf.adm, NULL);
 	HEX("pin1", conf.pin1, NULL);
 	HEX("puk1", conf.puk1, NULL);
+	HEX("pin2", conf.pin2, NULL);
+	HEX("puk2", conf.puk2, NULL);
 	HEX("k", conf.k, &conf.k_len);
 	HEX("opc", conf.opc, NULL);
 	HEX("ota_tar", conf.ota_tar, NULL);

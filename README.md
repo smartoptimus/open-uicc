@@ -199,7 +199,8 @@ Tests
 - `uicc-test` checks a card as the terminal and the network see it: files, PINs, AKA,
   channels, SUCI, CAT, OTA, SUSPEND, SCP03, SCP02, and the USIM conformance procedures of
   TS 31.122 (every EF of TS 31.102 clause 4 against its table, access rules, AUTHENTICATE,
-  the ATR, EF.DIR). The same tests and the APDU scripts of
+  the ATR, EF.DIR) and the SIM conformance procedures of TS 51.017 on the GSM interface
+  (files, selection, access conditions, every command of TS 51.011). The same tests and the APDU scripts of
   [`tests/scripts`](tests/scripts) run against this library and against a physical
   card in a reader ([docs/card-tests.md](docs/card-tests.md)).
 - Unit tests for the layers below the commands, fuzz targets on command sessions

@@ -144,6 +144,7 @@ void ss_reset(struct ss_context *ctx)
 	memset(&ctx->proactive, 0, sizeof(ctx->proactive));
 	memset(&ctx->term_cap, 0, sizeof(ctx->term_cap));
 	ctx->usim_session = false;
+	ctx->after_reset = true;
 #ifndef CONFIG_DISABLE_SMS
 	/* the terminal reads every file again after a reset (TS 102 223
 	 * 6.4.7); a borrowed list belongs to its owner */
@@ -727,6 +728,7 @@ static int apdu_transact(struct ss_context *ctx, struct ss_apdu *apdu)
 	if (!ctx->usim_session && apdu->hdr.cla != 0xA0 && usim_on_a_channel(ctx))
 		ctx->usim_session = true;
 out:
+	ctx->after_reset = false;
 	complete_sw(ctx, apdu);
 	SS_LOGP(SLCHAN, LDEBUG, "R-APDU %04X %s\n", apdu->sw, ss_hexdump(apdu->rsp, apdu->rsp_len));
 	restore_path(apdu, &backup);

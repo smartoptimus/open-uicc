@@ -35,6 +35,7 @@
 #include "apdu.h"
 #include "applet.h"
 #include "command.h"
+#include "context.h"
 #include "fcp.h"
 #include "fs.h"
 #include "fs_utils.h"
@@ -354,7 +355,12 @@ static int cmd_select(struct ss_apdu *apdu)
 		return SS_SW_ERR_MEMORY;
 	}
 	ss_path_reset(&path);
+	/* the record pointer of a cyclic EF on its last updated record, record 1
+	 * (TS 51.011 9.2.1) */
 	lchan->current_record = 0;
+	if (!is_df(tip(&lchan->fs_path)) && tip(&lchan->fs_path)->fcp_file_descr &&
+	    tip(&lchan->fs_path)->fcp_file_descr->structure == SS_FCP_CYCLIC)
+		lchan->current_record = 1;
 	ss_access_populate(lchan);
 	ss_uicc_btlv_abort(lchan);
 	/* DF_CDMA, or a file in it: the CSIM is the application */
@@ -392,7 +398,9 @@ static int cmd_status(struct ss_apdu *apdu)
 	return 0;
 }
 
-/* GET RESPONSE of the response kept after '9FXX' */
+/* GET RESPONSE of the response kept after '9FXX' (a command with data
+ * that answered with data); as the first command after the reset that of
+ * the MF, which the reset selects (TS 51.011 9.2.18, TS 51.017 6.6.2.18) */
 static int cmd_get_response(struct ss_apdu *apdu)
 {
 	const struct ss_apdu *last = apdu->lchan->last_apdu;
@@ -400,7 +408,24 @@ static int cmd_get_response(struct ss_apdu *apdu)
 
 	if (apdu->hdr.p1 != 0x00 || apdu->hdr.p2 != 0x00)
 		return SS_SW_ERR_P1P2;
-	if (!last || !last->rsp_len)
+	if (!last && apdu->ctx->after_reset) {
+		struct ss_list mf;
+		uint8_t r[22];
+		size_t n;
+
+		ss_list_init(&mf);
+		ss_fs_init(&mf);
+		if (ss_list_empty(&mf))
+			return SS_SW_ERR_UNKNOWN;
+		n = df_response(&mf, r);
+		ss_path_reset(&mf);
+		if (want > n)
+			return SS_SW_ERR_LENGTH | (int)n;
+		memcpy(apdu->rsp, r, want);
+		apdu->rsp_len = want;
+		return 0;
+	}
+	if (!last || !last->rsp_len || !last->lc)
 		return SS_SW_ERR_UNKNOWN;
 	if (want > last->rsp_len) {
 		apdu->lchan->last_apdu_keep = true;
@@ -425,12 +450,30 @@ static int file_cmd(struct ss_apdu *apdu, int (*handler)(struct ss_apdu *))
 		return SS_SW_ERR_P1P2;
 	if (ss_list_empty(&apdu->lchan->fs_path) || is_df(tip(&apdu->lchan->fs_path)))
 		return SW_NO_EF;
+	/* a cyclic EF is updated in PREVIOUS mode only (TS 51.011 9.2.6) */
+	if (ins == TS_102_221_INS_UPDATE_RECORD && tip(&apdu->lchan->fs_path)->fcp_file_descr &&
+	    tip(&apdu->lchan->fs_path)->fcp_file_descr->structure == SS_FCP_CYCLIC && apdu->hdr.p2 != 0x03)
+		return SS_SW_ERR_P1P2;
 	apdu->hdr.cla = 0x00;
 	sw = handler(apdu);
 	if (!sw && apdu->sw)
 		sw = apdu->sw;
 	apdu->sw = 0;
-	/* an offset or a record past the end: out of range (TS 51.011 9.4.4) */
+	if (ins == TS_102_221_INS_READ_BINARY || ins == TS_102_221_INS_UPDATE_BINARY) {
+		size_t size = ss_storage_get_file_len(&apdu->lchan->fs_path);
+		size_t off = (size_t)(apdu->hdr.p1 << 8 | apdu->hdr.p2);
+
+		/* past the end: P3 wrong ('67XX' with the bytes there are, where
+		 * TS 31.101 has '6CXX'; TS 51.011 9.4.6, TS 51.017 6.6.2.3); an
+		 * offset past the end: P1 P2 wrong */
+		if ((sw & 0xFF00) == 0x6C00 || (sw == SS_SW_ERR_LENGTH && off < size)) {
+			apdu->rsp_len = 0;
+			return SS_SW_ERR_LENGTH | (int)(size - off > 0xFF ? 0xFF : size - off);
+		}
+		if (sw == SS_SW_ERR_P1P2)
+			return SS_SW_ERR_P1P2;
+	}
+	/* a record past the end: out of range (TS 51.011 9.4.4) */
 	if (sw == SS_SW_ERR_P1P2)
 		return SW_OUT_OF_RANGE;
 	return file_sw(sw);
@@ -575,6 +618,7 @@ static int set_chv1(struct ss_apdu *apdu, bool enable)
 {
 	uint8_t tries, puk;
 	bool on;
+	int sw;
 
 	if (apdu->hdr.p1 != 0x00 || apdu->hdr.p2 != 0x01)
 		return SS_SW_ERR_P1P2;
@@ -584,7 +628,12 @@ static int set_chv1(struct ss_apdu *apdu, bool enable)
 		return SW_CHV_BLOCKED;
 	if (on == enable)
 		return SW_CHV_CONTRADICTION;
-	return chv_cmd(apdu, enable ? ss_uicc_pin_cmd_enable_pin : ss_uicc_pin_cmd_disable_pin, 8, false);
+	sw = chv_cmd(apdu, enable ? ss_uicc_pin_cmd_enable_pin : ss_uicc_pin_cmd_disable_pin, 8, false);
+	/* the CHV1 given is presented: access with CHV1 after ENABLE CHV (TS
+	 * 51.011 9.2.10, TS 51.017 6.6.2.11) */
+	if (sw == 0 && enable)
+		ss_uicc_lchan_pin_set(apdu->lchan, SS_PIN_1);
+	return sw;
 }
 
 static int cmd_disable_chv(struct ss_apdu *apdu)

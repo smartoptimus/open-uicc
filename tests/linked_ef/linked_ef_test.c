@@ -91,8 +91,8 @@ int main(void)
 	/* the SIM writes EF.LOCI, the USIM reads it */
 	assert(send("SELECT DF_GSM", "a0a40000027f20") == 0x9f16);
 	assert(send("GET RESPONSE", "a0c0000016") == 0x9000);
-	/* 15 EFs, 7 of them linked */
-	assert(rsp[14] == 0 && rsp[15] == 15);
+	/* 16 EFs, 8 of them linked */
+	assert(rsp[14] == 0 && rsp[15] == 16);
 	assert(send("SELECT EF.LOCI (SIM)", "a0a40000026f7e") == 0x9f0f);
 	assert(send("UPDATE BINARY", "a0d600000b 1122334400f1100001ff00") == 0x9000);
 	assert(send("SELECT USIM", "00a4040c07a0000000871002") == 0x9000);
@@ -194,7 +194,7 @@ int main(void)
 	printf("card reset\n");
 	assert(send("SELECT DF_GSM", "a0a40000027f20") == 0x9f16);
 	assert(send("GET RESPONSE", "a0c0000016") == 0x9000);
-	assert(rsp[15] == 16);
+	assert(rsp[15] == 17);
 	ss_reset(ctx);
 	printf("card reset\n");
 	assert(send("VERIFY ADM", "002000 0a08 31323334ffffffff") == 0x9000);
