@@ -10,7 +10,8 @@
  *   with P1/P2 not '00' ('6B00') and a length not 16 ('6700'); from an EF
  *   of DF_GSM, the answer fetched by GET RESPONSE after '9F0C';
  * - with the keys of A001 the answer is the USIM's GSM context (TS 31.102
- *   7.1.2.1, the same K and OPc);
+ *   7.1.2.1, the same K and OPc); after the USIM session class 'A0' is not
+ *   supported until a reset (TS 31.101 4.1: '6E00');
  * - with keys of the SIM in A01F: the 19 test sets of GSM-MILENAGE (TS
  *   55.205 6.3), SRES derivation function #1 and, with option bit 2 of
  *   the key file, #2; OP in place of OPc for the even ones; the USIM keeps
@@ -89,6 +90,14 @@ static void sim_keys(const uint8_t *k, const uint8_t *opc, uint8_t flag, uint8_t
 	assert(ss_storage_write_file(&path, data, 0, sizeof(data)) == 0);
 	ss_path_reset(&path);
 	memset(data, 0, sizeof(data));
+}
+
+/* A reset and CHV1 (enabled by the test): a new GSM session */
+static void new_session(void)
+{
+	ss_reset(ctx);
+	printf("card reset\n");
+	assert(send("VERIFY CHV1", "a020000108 31323334ffffffff") == 0x9000);
 }
 
 /* RUN GSM ALGORITHM and GET RESPONSE: SRES and Kc into out */
@@ -170,6 +179,11 @@ int main(void)
 	memcpy(usim + 4, rsp + 6, 8);
 	assert(memcmp(out, usim, 12) == 0);
 
+	/* TS 31.101 4.1: after a USIM session no GSM session until a reset */
+	assert(send("STATUS (class A0) after the USIM", "a0f2000016") == 0x6e00);
+	assert(send("STATUS (class 80)", "80f2000000") == 0x9000);
+	new_session();
+
 	/* GSM-MILENAGE in A01F */
 	assert(send("SELECT DF_GSM", "a0a40000027f20") == 0x9f16);
 	for (i = 0; i < sizeof(gsm_milenage) / sizeof(gsm_milenage[0]); i++) {
@@ -215,6 +229,7 @@ int main(void)
 	assert(rsp_len == 14 && memcmp(rsp + 1, usim, 4) == 0 && memcmp(rsp + 6, usim + 4, 8) == 0);
 
 	/* the test algorithm of TS 34.108 */
+	new_session();
 	assert(send("SELECT DF_GSM", "a0a40000027f20") == 0x9f16);
 	hex(k, 16, gsm_milenage[0].ki);
 	memset(opc, 0, sizeof(opc));

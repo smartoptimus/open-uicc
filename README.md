@@ -49,6 +49,8 @@ What the card does
 - File body sharing as on commercial cards: an EF of DF_GSM can be a link EF of the
   USIM's EF (IMSI, LOCI, ...), named in CREATE FILE by the vendors' file mirroring
   object (AID and path); link counts, logical deletion of a data EF still in use.
+- After the USIM is selected the GSM interface is closed until the next reset (TS 31.101
+  4.1: commands of class `A0` answer `6E00`).
 
 **CSIM, 3GPP2 C.S0065 (cdma2000)**
 - CAVE of S.S0053: the SSD update (BASE STATION CHALLENGE, UPDATE SSD, CONFIRM SSD),
@@ -157,7 +159,11 @@ What the card does
 TS 43.019, Java Card RMI and extended length APDUs; access
 rules from the file system (ARF) in the ARA-M's answers,
 R-MAC for SCP02 and SCP81, supplementary security domains, BIP, eUICC (SGP.22/32); COMP128-2
-and COMP128-3 for the SIM's RUN GSM ALGORITHM.
+and COMP128-3 for the SIM's RUN GSM ALGORITHM (described for implementers in
+[docs/comp128-2-3.md](docs/comp128-2-3.md)).
+
+The specifications used are listed with download links in [specs/README.md](specs/README.md),
+the conformance test specifications (TS 31.122, TS 51.017, TS 31.048) included.
 
 Building
 --------

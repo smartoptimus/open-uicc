@@ -104,7 +104,9 @@ int main(void)
 	assert(send("VERIFY ADM", "002000 0a08 31323334ffffffff") == 0x9000);
 	assert(send("SELECT EF.IMSI (USIM)", "00a4000c026f07") == 0x9000);
 	assert(send("UPDATE BINARY", "00d6000009 082999990000000010") == 0x9000);
-	assert(send("SELECT DF_GSM", "a0a40000023f00") == 0x9f16);
+	/* a new session for the SIM (TS 31.101 4.1) */
+	ss_reset(ctx);
+	printf("card reset\n");
 	assert(send("SELECT DF_GSM", "a0a40000027f20") == 0x9f16);
 	assert(send("SELECT EF.IMSI (SIM)", "a0a40000026f07") == 0x9f0f);
 	assert(send("GET RESPONSE", "a0c000000f") == 0x9000);
@@ -137,6 +139,7 @@ int main(void)
 		assert(ss_storage_write_file(&path, rule, 14 * 40, sizeof(rule)) == 0);
 		ss_path_reset(&path);
 	}
+	assert(send("VERIFY ADM", "002000 0a08 31323334ffffffff") == 0x9000);
 	assert(send("SELECT MF", "00a4000c023f00") == 0x9000);
 	assert(send("SELECT DF_GSM", "00a4000c027f20") == 0x9000);
 	assert(send("a link of a record EF to a transparent EF",
@@ -186,8 +189,17 @@ int main(void)
 	assert(send("RESIZE FILE of the data EF", "80d400000a 62088302012480020010") == 0x6985);
 	assert(send("DELETE FILE of the data EF", "00e40000020124") == 0x9000);
 	assert(send("SELECT the data EF: gone", "00a4000c020124") == 0x6a82);
-	assert(send("STATUS of DF_GSM", "a0f2000016") == 0x9000);
+	/* the number of EFs of DF_GSM in a GSM session, then back */
+	ss_reset(ctx);
+	printf("card reset\n");
+	assert(send("SELECT DF_GSM", "a0a40000027f20") == 0x9f16);
+	assert(send("GET RESPONSE", "a0c0000016") == 0x9000);
 	assert(rsp[15] == 16);
+	ss_reset(ctx);
+	printf("card reset\n");
+	assert(send("VERIFY ADM", "002000 0a08 31323334ffffffff") == 0x9000);
+	assert(send("SELECT MF", "00a4000c023f00") == 0x9000);
+	assert(send("SELECT DF_GSM", "00a4000c027f20") == 0x9000);
 	assert(send("a new file with its FID", "00e0000018 621682024121830201248a01058b032f060f800200048800") ==
 	       0x6a89);
 	assert(send("SELECT the link EF", "00a4000c020125") == 0x9000);
@@ -213,6 +225,8 @@ int main(void)
 	assert(send("DELETE FILE of the DF", "00e40000025111") == 0x9000);
 
 	/* a write through a link, undone */
+	ss_reset(ctx);
+	printf("card reset\n");
 	assert(ss_storage_begin() == 0);
 	assert(send("SELECT DF_GSM", "a0a40000027f20") == 0x9f16);
 	assert(send("SELECT EF.LOCI (SIM)", "a0a40000026f7e") == 0x9f0f);

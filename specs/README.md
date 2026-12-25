@@ -86,6 +86,21 @@ ETSI TS 1xx xxx).
 | [3GPP TS 51.011](https://www.3gpp.org/ftp/Specs/archive/51_series/51.011/51011-4f0.zip) | V4.15.0 | Specification of the SIM-ME interface | The GSM interface (class `A0`): DF_GSM, its EFs and RUN GSM ALGORITHM of the SIM, the commands of the R-UIM (`uicc_2g.c`) |
 | [3GPP TS 51.014](https://www.3gpp.org/ftp/Specs/archive/51_series/51.014/51014-450.zip) | V4.5.0 | Specification of the SIM Application Toolkit for the SIM-ME interface | Toolkit on the GSM interface |
 
+## Conformance test specifications
+
+The test procedures the card tests (`tests/card`, also for physical cards) follow, and
+the scripts that can be run against the card.
+
+| Specification | Version | Title | In open-uicc |
+|---|---|---|---|
+| [3GPP TS 31.122](https://www.3gpp.org/ftp/Specs/archive/31_series/31.122/31122-h40.zip) | V17.4.0 | USIM conformance test specification | Card test suite `c31122`: EFs of the USIM against TS 31.102 clause 4, PIN key references, AUTHENTICATE, GET IDENTITY, the TS 31.101 checks of clause 8 |
+| [3GPP TS 51.017](https://www.3gpp.org/ftp/Specs/archive/51_series/51.017/51017-420.zip) | V4.2.0 | Subscriber Identity Module (SIM); conformance test specification | Card test suite `c51017`: the commands of TS 51.011 on the GSM interface |
+| [3GPP TS 31.048](https://www.3gpp.org/ftp/Specs/archive/31_series/31.048/31048-510.zip) | V5.1.0 | Security mechanisms for the (U)SIM application toolkit; Test specification | The secured packets of the OTA card tests; its Annex E scripts (remote file management and security) with `profile/examples/ts31048.apdu` |
+| [3GPP TS 23.048](https://www.3gpp.org/ftp/Specs/archive/23_series/23.048/23048-590.zip) | V5.9.0 | Security mechanisms for the (U)SIM application toolkit; Stage 2 | The base of TS 31.048 (now TS 31.115, 31.116, ETSI TS 102 225, 102 226) |
+| [3GPP TS 51.013](https://www.3gpp.org/ftp/Specs/archive/51_series/51.013/51013-h00.zip) | V17.0.0 | Test specification for SIM API for Java Card | Reference (`sim.*` is not implemented) |
+| [3GPP TS 31.124](https://www.3gpp.org/ftp/Specs/archive/31_series/31.124/31124-h50.zip) | V17.5.0 | Mobile Equipment (ME) conformance test specification; USAT conformance test specification | Reference for the toolkit (the terminal side) |
+| [ETSI TS 102 230-2](https://www.etsi.org/deliver/etsi_ts/102200_102299/10223002/17.05.00_60/ts_10223002v170500p.pdf) | V17.5.0 | Smart Cards; UICC-Terminal interface; Physical, electrical and logical test specification; Part 2: UICC features | The TS 102 221 tests that TS 31.122 clause 6 refers to |
+
 ## 3GPP2 (cdma2000)
 
 Free of charge from [3GPP2](https://www.3gpp2.org/Public_html/Specs/index.cfm);
@@ -200,8 +215,10 @@ Purchased from their publishers; not free.
 COMP128: the GSMA gives its A3/A8 example algorithms only to its members under a
 confidentiality agreement. COMP128-1 became public in 1998 (pages of the Racal Research
 GSM security study, completed by M. Briceno, I. Goldberg and D. Wagner from a SIM);
-`ss_comp128.c` is written from that description. COMP128-2 and -3 are public only as
-code, not as a description, and are not implemented.
+`ss_comp128.c` is written from that description. COMP128-2 and -3 became public in 2013
+only as code (reverse engineering of SIM test software); [`docs/comp128-2-3.md`](../docs/comp128-2-3.md)
+describes them from that code, with the tables, a worked example and test vectors. They
+are not implemented yet.
 
 For the GSM part none of the documents may be redistributed (3GPP and ETSI): TS 51.011,
 51.014, 55.205, 43.020, 33.102 and 34.108 are linked above and `fetch.sh` downloads

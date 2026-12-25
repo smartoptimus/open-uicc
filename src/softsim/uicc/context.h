@@ -49,6 +49,10 @@ struct ss_context {
 	/* TERMINAL CAPABILITY since the last reset */
 	struct ss_term_cap term_cap;
 
+	/* a USIM session was activated since the last reset (TS 31.101 4.1):
+	 * class 'A0' is not supported any more */
+	bool usim_session;
+
 	/* remote application management (TS 102 226 8): the commands come from
 	 * a secured packet to the ISD's TAR, whose security replaces a secure
 	 * channel session */

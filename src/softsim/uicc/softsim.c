@@ -31,6 +31,7 @@
 #include "apdu.h"
 #include "applet.h"
 #include "uicc_csim.h"
+#include "cat_re.h"
 #include "command.h"
 #include "context.h"
 #include "fcp.h"
@@ -142,6 +143,7 @@ void ss_reset(struct ss_context *ctx)
 	end_session(ctx);
 	memset(&ctx->proactive, 0, sizeof(ctx->proactive));
 	memset(&ctx->term_cap, 0, sizeof(ctx->term_cap));
+	ctx->usim_session = false;
 #ifndef CONFIG_DISABLE_SMS
 	/* the terminal reads every file again after a reset (TS 102 223
 	 * 6.4.7); a borrowed list belongs to its owner */
@@ -576,6 +578,23 @@ static int run_command(struct ss_apdu *apdu)
 	return used;
 }
 
+/* Whether the USIM is the application of a logical channel */
+static bool usim_on_a_channel(struct ss_context *ctx)
+{
+	static const uint8_t usim[7] = { 0xA0, 0x00, 0x00, 0x00, 0x87, 0x10, 0x02 };
+	uint8_t aid[16];
+	size_t i;
+
+	if (ss_cat_re_adf_aid(&ctx->lchan, aid) >= sizeof(usim) && !memcmp(aid, usim, sizeof(usim)))
+		return true;
+	for (i = 0; i < SS_ARRAY_SIZE(ctx->lchan_ext); i++) {
+		if (ctx->lchan_ext[i] && ss_cat_re_adf_aid(ctx->lchan_ext[i], aid) >= sizeof(usim) &&
+		    !memcmp(aid, usim, sizeof(usim)))
+			return true;
+	}
+	return false;
+}
+
 /* A command of the GSM interface (class 'A0', uicc_2g.c) */
 static int run_2g(struct ss_apdu *apdu)
 {
@@ -685,8 +704,13 @@ static int apdu_transact(struct ss_context *ctx, struct ss_apdu *apdu)
 		/* no command runs with length fields that cannot be trusted */
 		apdu->sw = SS_SW_ERR_LENGTH;
 		apdu->le = 0;
+	} else if (apdu->hdr.cla == 0xA0 && ctx->usim_session) {
+		/* TS 31.101 4.1: after a USIM session no GSM session */
+		apdu->sw = SS_SW_ERR_CLA;
+		apdu->lc = 0;
 	} else if (apdu->hdr.cla == 0xA0) {
-		/* the GSM interface of the R-UIM, on the basic channel */
+		/* the GSM interface of the SIM and the R-UIM, on the basic
+		 * channel */
 		used = run_2g(apdu);
 	} else if ((ss_apdu_cla_strip(apdu->hdr.cla) & 0x70) == 0x00 && apdu->hdr.ins == TS_102_221_INS_GET_RESPONSE) {
 		/* case 2 */
@@ -700,6 +724,8 @@ static int apdu_transact(struct ss_context *ctx, struct ss_apdu *apdu)
 
 	if (apdu->lchan && used >= 0)
 		ss_cat_re_after_apdu(ctx, apdu, adf_aid, adf_aid_len, btlv_complete);
+	if (!ctx->usim_session && apdu->hdr.cla != 0xA0 && usim_on_a_channel(ctx))
+		ctx->usim_session = true;
 out:
 	complete_sw(ctx, apdu);
 	SS_LOGP(SLCHAN, LDEBUG, "R-APDU %04X %s\n", apdu->sw, ss_hexdump(apdu->rsp, apdu->rsp_len));

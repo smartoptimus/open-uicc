@@ -454,3 +454,10 @@ CC BY-SA 4.0.
   use deletes it logically until its last link EF goes. The test profile makes EF.IMSI,
   HPPLMN, ACC, FPLMN, LOCI, AD and LOCIGPRS of DF_GSM link EFs of the USIM's EFs;
   `utils/tree.py` lists, checks and writes them. Test `linked_ef`.
+- After the USIM is selected on a logical channel, commands of class `A0` answer `6E00`
+  until the next reset (TS 31.101 4.1, TS 31.122 8.1.1). Tests `gsm` and `linked_ef`
+  reset the card between the USIM and the SIM.
+- docs/comp128-2-3.md: COMP128-2 and COMP128-3 described for implementers (round
+  function, compression, tables, a worked example, test vectors); no code yet.
+- specs/README.md and `specs/fetch.sh`: the conformance test specifications TS 31.122,
+  TS 51.017, TS 31.048, TS 23.048, TS 51.013, TS 31.124 and ETSI TS 102 230-2.
