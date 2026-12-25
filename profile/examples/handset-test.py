@@ -348,8 +348,8 @@ USIM_EFS = [
     ("6F32", "EF.CNL", "T", 30, 0, U(5), None, None, [37]),
     ("6FD3", "EF.NIA", "L", 25, 1, U(5), None, None, [56]),
     ("6F58", "EF.CMI", "L", 38, 10, U(5), None, None, []),
-    ("6FC5", "EF.PNN", "L", 34, 2, U(5), 0x19, None, [45]),
-    ("6FC6", "EF.OPL", "L", 8, 20, U(5), 0x1A, None, [46]),
+    ("6FC5", "EF.PNN", "L", 34, 2, U(2), 0x19, None, [45]),
+    ("6FC6", "EF.OPL", "L", 8, 20, U(2), 0x1A, None, [46]),
     ("6FC7", "EF.MBDN", "L", 38, 4, U(4), None, None, [47]),
     ("6FC8", "EF.EXT6", "L", 13, 4, U(4), None, None, [47]),
     ("6FC9", "EF.MBI", "L", 4, 1, U(4), None, None, [47]),
@@ -360,7 +360,7 @@ USIM_EFS = [
     ("6FCE", "EF.MMSN", "L", 240, 5, U(4), None, None, [52]),
     ("6FCF", "EF.EXT8", "L", 50, 5, U(4), None, None, [53]),
     ("6FD0", "EF.MMSICP", "T", 400, 0, U(5), None, None, [52]),
-    ("6FD1", "EF.MMSUP", "L", 70, 2, U(5), None, None, [52]),
+    ("6FD1", "EF.MMSUP", "L", 70, 2, U(4), None, None, [52]),
     ("6FD2", "EF.MMSUCP", "T", 400, 0, U(4), None, None, [55]),
 ]
 # record contents that are not all 'FF' (TS 31.102 4.2)
@@ -395,7 +395,7 @@ SUB = [
         ("4F64", "EF.InvScan", "T", 1, 0, U(5), None, "00"),
     ]),
     ("5F40", "DF.WLAN (4.4.5)", [59, 60, 61, 62, 63, 66, 81, 82, 83, 84], [
-        ("4F41", "EF.Pseudo", "T", 128, 0, U(5), 0x01, "0000"),
+        ("4F41", "EF.Pseudo", "T", 128, 0, U(4), 0x01, "0000"),
         ("4F42", "EF.UPLMNWLAN", "T", 120, 0, U(4), 0x02, None),
         ("4F43", "EF.OPLMNWLAN", "T", 120, 0, U(5), 0x03, None),
         ("4F44", "EF.UWSIDL", "L", 41, 20, U(4), 0x04, None),
@@ -409,8 +409,8 @@ SUB = [
     ]),
     ("5F50", "DF.HNB (4.4.6)", [86, 90], [
         ("4F81", "EF.ACSGL", "L", 100, 1, U(4), 0x01, None),
-        ("4F82", "EF.CSGT", "L", 30, 10, U(5), 0x02, None),
-        ("4F83", "EF.HNBN", "L", 30, 10, U(5), 0x03, None),
+        ("4F82", "EF.CSGT", "L", 30, 10, U(4), 0x02, None),
+        ("4F83", "EF.HNBN", "L", 30, 10, U(4), 0x03, None),
         ("4F84", "EF.OCSGL", "L", 50, 5, U(5), 0x04, None),
         ("4F85", "EF.OCSGT", "L", 30, 10, U(5), 0x05, None),
         ("4F86", "EF.OHNBN", "L", 30, 10, U(5), 0x06, None),

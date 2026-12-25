@@ -1,0 +1,185 @@
+/*
+ * SPDX-License-Identifier: CC-BY-SA-4.0
+ *
+ * The EFs of 3GPP TS 31.102 V17.18.0 clause 4 under ADF.USIM and its DFs
+ * with fixed file IDs (4.2; DF_GSM-ACCESS 4.4.3, DF_WLAN 4.4.5, DF_HNB
+ * 4.4.6, DF_ProSe 4.4.8, DF_ACDC 4.4.9, DF_5GS 4.4.11, DF_SNPN 4.4.12,
+ * DF_5G_ProSe 4.4.13), for the tests of TS 31.122 7.1 and 8.3 (t_c31122.c).
+ *
+ * Each entry: the DF ('0000' for the ADF), the file ID, the name, the
+ * structure (T transparent, L linear fixed, C cyclic, B BER-TLV), whether
+ * the EF is mandatory, the SFI (SFI_NONE: the table gives none, SFI_ANY:
+ * 'YY' or optional), the smallest file size of a transparent EF, the record
+ * length (exact or the smallest) and the access conditions of READ and
+ * UPDATE.
+ */
+
+{ 0x0000, 0x6F05, "LI", 'T', false, 0x02, 2, 0, false, AC_ALW, AC_PIN }, /* 4.2.1 */
+	{ 0x0000, 0x6F07, "IMSI", 'T', false, 0x07, 9, 0, false, AC_PIN, AC_ADM }, /* 4.2.2 */
+	{ 0x0000, 0x6F08, "Keys", 'T', true, 0x08, 33, 0, false, AC_PIN, AC_PIN }, /* 4.2.3 */
+	{ 0x0000, 0x6F09, "KeysPS", 'T', true, 0x09, 33, 0, false, AC_PIN, AC_PIN }, /* 4.2.4 */
+	{ 0x0000, 0x6F60, "PLMNwAcT", 'T', false, 0x0A, 40, 0, false, AC_PIN, AC_PIN }, /* 4.2.5 */
+	{ 0x0000, 0x6F31, "HPPLMN", 'T', true, 0x12, 1, 0, false, AC_PIN, AC_ADM }, /* 4.2.6 */
+	{ 0x0000, 0x6F37, "ACMmax", 'T', false, SFI_NONE, 3, 0, false, AC_PIN, AC_PIN_PIN2 }, /* 4.2.7 */
+	{ 0x0000, 0x6F38, "UST", 'T', true, 0x04, 1, 0, false, AC_PIN, AC_ADM }, /* 4.2.8 */
+	{ 0x0000, 0x6F39, "ACM", 'C', false, SFI_ANY, 0, 3, true, AC_PIN, AC_PIN_PIN2 }, /* 4.2.9 */
+	{ 0x0000, 0x6F3E, "GID1", 'T', false, SFI_NONE, 0, 0, false, AC_PIN, AC_ADM }, /* 4.2.10 */
+	{ 0x0000, 0x6F3F, "GID2", 'T', false, SFI_NONE, 0, 0, false, AC_PIN, AC_ADM }, /* 4.2.11 */
+	{ 0x0000, 0x6F46, "SPN", 'T', false, SFI_NONE, 0, 0, false, AC_ALW, AC_ADM }, /* 4.2.12 */
+	{ 0x0000, 0x6F41, "PUCT", 'T', false, SFI_NONE, 5, 0, false, AC_PIN, AC_PIN_PIN2 }, /* 4.2.13 */
+	{ 0x0000, 0x6F45, "CBMI", 'T', false, SFI_NONE, 2, 0, false, AC_PIN, AC_PIN }, /* 4.2.14 */
+	{ 0x0000, 0x6F78, "ACC", 'T', true, 0x06, 2, 0, false, AC_PIN, AC_ADM }, /* 4.2.15 */
+	{ 0x0000, 0x6F7B, "FPLMN", 'T', true, 0x0D, 12, 0, false, AC_PIN, AC_PIN }, /* 4.2.16 */
+	{ 0x0000, 0x6F7E, "LOCI", 'T', true, 0x0B, 11, 0, false, AC_PIN, AC_PIN }, /* 4.2.17 */
+	{ 0x0000, 0x6FAD, "AD", 'T', true, 0x03, 4, 0, false, AC_ALW, AC_ADM }, /* 4.2.18 */
+	{ 0x0000, 0x6F48, "CBMID", 'T', false, 0x0E, 2, 0, false, AC_PIN, AC_ADM }, /* 4.2.20 */
+	{ 0x0000, 0x6FB7, "ECC", 'L', true, 0x01, 0, 4, false, AC_ALW, AC_ADM }, /* 4.2.21 */
+	{ 0x0000, 0x6F50, "CBMIR", 'T', false, SFI_NONE, 4, 0, false, AC_PIN, AC_PIN }, /* 4.2.22 */
+	{ 0x0000, 0x6F73, "PSLOCI", 'T', true, 0x0C, 14, 0, false, AC_PIN, AC_PIN }, /* 4.2.23 */
+	{ 0x0000, 0x6F3B, "FDN", 'L', false, SFI_NONE, 0, 14, false, AC_PIN, AC_PIN2 }, /* 4.2.24 */
+	{ 0x0000, 0x6F3C, "SMS", 'L', false, SFI_NONE, 0, 176, true, AC_PIN, AC_PIN }, /* 4.2.25 */
+	{ 0x0000, 0x6F40, "MSISDN", 'L', false, SFI_NONE, 0, 14, false, AC_PIN, AC_PIN_ADM }, /* 4.2.26 */
+	{ 0x0000, 0x6F42, "SMSP", 'L', false, SFI_NONE, 0, 28, false, AC_PIN, AC_PIN }, /* 4.2.27 */
+	{ 0x0000, 0x6F43, "SMSS", 'T', false, SFI_NONE, 2, 0, false, AC_PIN, AC_PIN }, /* 4.2.28 */
+	{ 0x0000, 0x6F49, "SDN", 'L', false, SFI_NONE, 0, 14, false, AC_PIN, AC_ADM }, /* 4.2.29 */
+	{ 0x0000, 0x6F4B, "EXT2", 'L', false, SFI_NONE, 0, 13, true, AC_PIN, AC_PIN2 }, /* 4.2.30 */
+	{ 0x0000, 0x6F4C, "EXT3", 'L', false, SFI_NONE, 0, 13, true, AC_PIN, AC_ADM }, /* 4.2.31 */
+	{ 0x0000, 0x6F47, "SMSR", 'L', false, SFI_NONE, 0, 30, true, AC_PIN, AC_PIN }, /* 4.2.32 */
+	{ 0x0000, 0x6F80, "ICI", 'C', false, 0x14, 0, 28, false, AC_PIN, AC_PIN }, /* 4.2.33 */
+	{ 0x0000, 0x6F81, "OCI", 'C', false, 0x15, 0, 27, false, AC_PIN, AC_PIN }, /* 4.2.34 */
+	{ 0x0000, 0x6F82, "ICT", 'C', false, SFI_NONE, 0, 3, true, AC_PIN, AC_PIN_PIN2 }, /* 4.2.35 */
+	{ 0x0000, 0x6F83, "OCT", 'C', false, SFI_NONE, 0, 3, true, AC_PIN, AC_PIN_PIN2 }, /* 4.2.36 */
+	{ 0x0000, 0x6F4E, "EXT5", 'L', false, SFI_NONE, 0, 13, true, AC_PIN, AC_PIN }, /* 4.2.37 */
+	{ 0x0000, 0x6F4F, "CCP2", 'L', false, 0x16, 0, 15, false, AC_PIN, AC_PIN }, /* 4.2.38 */
+	{ 0x0000, 0x6FB5, "eMLPP", 'T', false, SFI_NONE, 2, 0, false, AC_PIN, AC_ADM }, /* 4.2.39 */
+	{ 0x0000, 0x6FB6, "AaeM", 'T', false, SFI_NONE, 1, 0, false, AC_PIN, AC_PIN }, /* 4.2.40 */
+	{ 0x0000, 0x6FC3, "Hiddenkey", 'T', false, SFI_NONE, 4, 0, false, AC_PIN, AC_PIN }, /* 4.2.42 */
+	{ 0x0000, 0x6F4D, "BDN", 'L', false, SFI_NONE, 0, 15, false, AC_PIN, AC_PIN2 }, /* 4.2.44 */
+	{ 0x0000, 0x6F55, "EXT4", 'L', false, SFI_NONE, 0, 13, true, AC_PIN, AC_PIN2 }, /* 4.2.45 */
+	{ 0x0000, 0x6F58, "CMI", 'L', false, SFI_NONE, 0, 1, false, AC_PIN, AC_ADM }, /* 4.2.46 */
+	{ 0x0000, 0x6F56, "EST", 'T', false, 0x05, 1, 0, false, AC_PIN, AC_PIN2 }, /* 4.2.47 */
+	{ 0x0000, 0x6F57, "ACL", 'T', false, SFI_NONE, 1, 0, false, AC_PIN, AC_PIN2 }, /* 4.2.48 */
+	{ 0x0000, 0x6F2C, "DCK", 'T', false, SFI_NONE, 0, 0, false, AC_PIN, AC_PIN }, /* 4.2.49 */
+	{ 0x0000, 0x6F32, "CNL", 'T', false, SFI_NONE, 6, 0, false, AC_PIN, AC_ADM }, /* 4.2.50 */
+	{ 0x0000, 0x6F5B, "START-HFN", 'T', true, 0x0F, 6, 0, false, AC_PIN, AC_PIN }, /* 4.2.51 */
+	{ 0x0000, 0x6F5C, "THRESHOLD", 'T', true, 0x10, 3, 0, false, AC_PIN, AC_ADM }, /* 4.2.52 */
+	{ 0x0000, 0x6F61, "OPLMNwACT", 'T', false, 0x11, 40, 0, false, AC_PIN, AC_ADM }, /* 4.2.53 */
+	{ 0x0000, 0x6F62, "HPLMNwAcT", 'T', false, 0x13, 5, 0, false, AC_PIN, AC_ADM }, /* 4.2.54 */
+	{ 0x0000, 0x6F06, "ARR", 'L', true, 0x17, 0, 0, false, AC_ALW, AC_ADM }, /* 4.2.55 */
+	{ 0x0000, 0x6FC4, "NETPAR", 'T', true, SFI_NONE, 46, 0, false, AC_PIN, AC_PIN }, /* 4.2.57 */
+	{ 0x0000, 0x6FC5, "PNN", 'L', false, 0x19, 0, 3, false, AC_ALW, AC_ADM }, /* 4.2.58 */
+	{ 0x0000, 0x6FC6, "OPL", 'L', false, 0x1A, 0, 8, false, AC_ALW, AC_ADM }, /* 4.2.59 */
+	{ 0x0000, 0x6FC7, "MBDN", 'L', false, SFI_NONE, 0, 14, false, AC_PIN, AC_PIN_ADM }, /* 4.2.60 */
+	{ 0x0000, 0x6FC8, "EXT6", 'L', false, SFI_NONE, 0, 13, true, AC_PIN, AC_PIN_ADM }, /* 4.2.61 */
+	{ 0x0000, 0x6FC9, "MBI", 'L', false, SFI_NONE, 0, 4, false, AC_PIN, AC_PIN_ADM }, /* 4.2.62 */
+	{ 0x0000, 0x6FCA, "MWIS", 'L', false, SFI_NONE, 0, 5, false, AC_PIN, AC_PIN }, /* 4.2.63 */
+	{ 0x0000, 0x6FCB, "CFIS", 'L', false, SFI_NONE, 0, 16, true, AC_PIN, AC_PIN }, /* 4.2.64 */
+	{ 0x0000, 0x6FCC, "EXT7", 'L', false, SFI_NONE, 0, 13, true, AC_PIN, AC_PIN }, /* 4.2.65 */
+	{ 0x0000, 0x6FCD, "SPDI", 'T', false, 0x1B, 0, 0, false, AC_PIN, AC_ADM }, /* 4.2.66 */
+	{ 0x0000, 0x6FCE, "MMSN", 'L', false, SFI_NONE, 0, 4, false, AC_PIN, AC_PIN }, /* 4.2.67 */
+	{ 0x0000, 0x6FCF, "EXT8", 'L', false, SFI_NONE, 0, 2, false, AC_PIN, AC_PIN }, /* 4.2.68 */
+	{ 0x0000, 0x6FD0, "MMSICP", 'T', false, SFI_NONE, 0, 0, false, AC_PIN, AC_ADM }, /* 4.2.69 */
+	{ 0x0000, 0x6FD1, "MMSUP", 'L', false, SFI_NONE, 0, 0, false, AC_PIN, AC_PIN }, /* 4.2.70 */
+	{ 0x0000, 0x6FD2, "MMSUCP", 'T', false, SFI_NONE, 0, 0, false, AC_PIN, AC_PIN_PIN2 }, /* 4.2.71 */
+	{ 0x0000, 0x6FD3, "NIA", 'L', false, SFI_NONE, 0, 0, false, AC_PIN, AC_ADM }, /* 4.2.72 */
+	{ 0x0000, 0x6FB1, "VGCS", 'T', false, SFI_NONE, 4, 0, false, AC_PIN, AC_ADM }, /* 4.2.73 */
+	{ 0x0000, 0x6FB2, "VGCSS", 'T', false, SFI_NONE, 7, 0, false, AC_PIN, AC_PIN_ADM }, /* 4.2.74 */
+	{ 0x0000, 0x6FB3, "VBS", 'T', false, SFI_NONE, 4, 0, false, AC_PIN, AC_ADM }, /* 4.2.75 */
+	{ 0x0000, 0x6FB4, "VBSS", 'T', false, SFI_NONE, 7, 0, false, AC_PIN, AC_PIN_ADM }, /* 4.2.76 */
+	{ 0x0000, 0x6FD4, "VGCSCA", 'T', false, SFI_NONE, 2, 0, false, AC_PIN, AC_ADM }, /* 4.2.77 */
+	{ 0x0000, 0x6FD5, "VBSCA", 'T', false, SFI_NONE, 2, 0, false, AC_PIN, AC_ADM }, /* 4.2.78 */
+	{ 0x0000, 0x6FD6, "GBABP", 'T', false, SFI_NONE, 0, 0, false, AC_PIN, AC_PIN }, /* 4.2.79 */
+	{ 0x0000, 0x6FD7, "MSK", 'L', false, SFI_NONE, 0, 16, false, AC_PIN, AC_ADM }, /* 4.2.80 */
+	{ 0x0000, 0x6FD8, "MUK", 'L', false, SFI_NONE, 0, 0, false, AC_PIN, AC_ADM }, /* 4.2.81 */
+	{ 0x0000, 0x6FDA, "GBANL", 'L', false, SFI_NONE, 0, 0, false, AC_PIN, AC_ADM }, /* 4.2.83 */
+	{ 0x0000, 0x6FD9, "EHPLMN", 'T', false, 0x1D, 3, 0, false, AC_PIN, AC_ADM }, /* 4.2.84 */
+	{ 0x0000, 0x6FDB, "EHPLMNPI", 'T', false, SFI_NONE, 1, 0, false, AC_PIN, AC_ADM }, /* 4.2.85 */
+	{ 0x0000, 0x6FDC, "LRPLMNSI", 'T', false, SFI_NONE, 1, 0, false, AC_PIN, AC_ADM }, /* 4.2.86 */
+	{ 0x0000, 0x6FDD, "NAFKCA", 'L', false, SFI_NONE, 0, 0, false, AC_PIN, AC_ADM }, /* 4.2.87 */
+	{ 0x0000, 0x6FDE, "SPNI", 'T', false, SFI_NONE, 0, 0, false, AC_ALW, AC_ADM }, /* 4.2.88 */
+	{ 0x0000, 0x6FDF, "PNNI", 'L', false, SFI_NONE, 0, 0, false, AC_ALW, AC_ADM }, /* 4.2.89 */
+	{ 0x0000, 0x6FE2, "NCP-IP", 'L', false, SFI_NONE, 0, 0, false, AC_PIN, AC_ADM }, /* 4.2.90 */
+	{ 0x0000, 0x6FE3, "EPSLOCI", 'T', false, 0x1E, 18, 0, false, AC_PIN, AC_PIN }, /* 4.2.91 */
+	{ 0x0000, 0x6FE4, "EPSNSC", 'L', false, 0x18, 0, 54, false, AC_PIN, AC_PIN }, /* 4.2.92 */
+	{ 0x0000, 0x6FE6, "UFC", 'T', false, SFI_NONE, 1, 0, false, AC_ALW, AC_ADM }, /* 4.2.93 */
+	{ 0x0000, 0x6FE8, "NASCONFIG", 'T', false, SFI_NONE, 0, 0, false, AC_PIN, AC_ADM }, /* 4.2.94 */
+	{ 0x0000, 0x6FE7, "UICCIARI", 'L', false, SFI_NONE, 0, 0, false, AC_PIN, AC_ADM }, /* 4.2.95 */
+	{ 0x0000, 0x6FEC, "PWS", 'T', false, SFI_NONE, 1, 0, false, AC_ALW, AC_ADM }, /* 4.2.96 */
+	{ 0x0000, 0x6FED, "FDNURI", 'L', false, SFI_NONE, 0, 0, false, AC_PIN, AC_PIN2 }, /* 4.2.97 */
+	{ 0x0000, 0x6FEE, "BDNURI", 'L', false, SFI_NONE, 0, 0, false, AC_PIN, AC_PIN2 }, /* 4.2.98 */
+	{ 0x0000, 0x6FEF, "SDNURI", 'L', false, SFI_NONE, 0, 0, false, AC_PIN, AC_ADM }, /* 4.2.99 */
+	{ 0x0000, 0x6FF0, "IAL", 'L', false, SFI_NONE, 0, 2, false, AC_ADM, AC_ADM }, /* 4.2.100 */
+	{ 0x0000, 0x6FF1, "IPS", 'C', false, SFI_NONE, 0, 4, true, AC_ALW, AC_ADM }, /* 4.2.101 */
+	{ 0x0000, 0x6FF2, "IPD", 'L', false, SFI_NONE, 0, 2, false, AC_ADM, AC_ADM }, /* 4.2.102 */
+	{ 0x0000, 0x6FF3, "ePDGId", 'T', false, SFI_NONE, 0, 0, false, AC_PIN, AC_ADM }, /* 4.2.103 */
+	{ 0x0000, 0x6FF4, "ePDGSelection", 'T', false, SFI_NONE, 0, 0, false, AC_PIN, AC_ADM }, /* 4.2.104 */
+	{ 0x0000, 0x6FF6, "ePDGSelectionEm", 'T', false, SFI_NONE, 0, 0, false, AC_PIN, AC_ADM }, /* 4.2.105 */
+	{ 0x0000, 0x6FF7, "FromPreferred", 'T', false, SFI_NONE, 0, 0, false, AC_PIN, AC_ADM }, /* 4.2.106 */
+	{ 0x0000, 0x6FFB, "TVCONFIG", 'L', false, SFI_NONE, 0, 0, false, AC_ALW, AC_ADM }, /* 4.2.108 */
+	{ 0x0000, 0x6FF9, "3GPPPSDATAOFF", 'T', false, SFI_NONE, 4, 0, false, AC_PIN, AC_ADM }, /* 4.2.109 */
+	{ 0x0000, 0x6FFA, "3GPPPSDATAOFFservicelist", 'L', false, SFI_NONE, 0, 0, false, AC_PIN, AC_ADM }, /* 4.2.110 */
+	{ 0x0000, 0x6FFD, "EARFCNList", 'T', false, SFI_NONE, 0, 0, false, AC_ALW, AC_ADM }, /* 4.2.112 */
+	{ 0x0000, 0x6F01, "eAKA", 'T', false, SFI_NONE, 1, 0, false, AC_ADM, AC_ADM }, /* 4.2.114 */
+	{ 0x5F3B, 0x4F20, "Kc", 'T', false, 0x01, 9, 0, false, AC_PIN, AC_PIN }, /* 4.4.3.1 */
+	{ 0x5F3B, 0x4F52, "KcGPRS", 'T', false, 0x02, 9, 0, false, AC_PIN, AC_PIN }, /* 4.4.3.2 */
+	{ 0x5F3B, 0x4F63, "CPBCCH", 'T', false, SFI_NONE, 2, 0, false, AC_PIN, AC_PIN }, /* 4.4.3.4 */
+	{ 0x5F3B, 0x4F64, "InvScan", 'T', false, SFI_NONE, 1, 0, false, AC_PIN, AC_ADM }, /* 4.4.3.5 */
+	{ 0x5F40, 0x4F41, "Pseudo", 'T', false, 0x01, 0, 0, false, AC_PIN, AC_PIN }, /* 4.4.5.1 */
+	{ 0x5F40, 0x4F42, "UPLMNWLAN", 'T', false, 0x02, 30, 0, false, AC_PIN, AC_PIN }, /* 4.4.5.2 */
+	{ 0x5F40, 0x4F43, "OPLMNWLAN", 'T', false, 0x03, 30, 0, false, AC_PIN, AC_ADM }, /* 4.4.5.3 */
+	{ 0x5F40, 0x4F44, "UWSIDL", 'L', false, 0x04, 0, 1, false, AC_PIN, AC_PIN }, /* 4.4.5.4 */
+	{ 0x5F40, 0x4F45, "OWSIDL", 'L', false, 0x05, 0, 1, false, AC_PIN, AC_ADM }, /* 4.4.5.5 */
+	{ 0x5F40, 0x4F46, "WRI", 'T', false, 0x06, 0, 0, false, AC_PIN, AC_PIN }, /* 4.4.5.6 */
+	{ 0x5F40, 0x4F47, "HWSIDL", 'L', false, 0x07, 0, 1, false, AC_PIN, AC_ADM }, /* 4.4.5.7 */
+	{ 0x5F40, 0x4F48, "WEHPLMNPI", 'T', false, 0x08, 1, 0, false, AC_PIN, AC_ADM }, /* 4.4.5.8 */
+	{ 0x5F40, 0x4F49, "WHPI", 'T', false, 0x09, 1, 0, false, AC_PIN, AC_ADM }, /* 4.4.5.9 */
+	{ 0x5F40, 0x4F4A, "WLRPLMN", 'T', false, 0x0A, 3, 0, false, AC_PIN, AC_PIN }, /* 4.4.5.10 */
+	{ 0x5F40, 0x4F4B, "HPLMNDAI", 'T', false, 0x0B, 1, 0, false, AC_PIN, AC_ADM }, /* 4.4.5.11 */
+	{ 0x5F50, 0x4F81, "ACSGL", 'L', false, 0x01, 0, 0, false, AC_PIN, AC_PIN }, /* 4.4.6.2 */
+	{ 0x5F50, 0x4F82, "CSGT", 'L', false, 0x02, 0, 0, false, AC_PIN, AC_PIN }, /* 4.4.6.3 */
+	{ 0x5F50, 0x4F83, "HNBN", 'L', false, 0x03, 0, 3, false, AC_PIN, AC_PIN }, /* 4.4.6.4 */
+	{ 0x5F50, 0x4F84, "OCSGL", 'L', false, 0x04, 0, 0, false, AC_PIN, AC_ADM }, /* 4.4.6.5 */
+	{ 0x5F50, 0x4F85, "OCSGT", 'L', false, 0x05, 0, 0, false, AC_PIN, AC_ADM }, /* 4.4.6.6 */
+	{ 0x5F50, 0x4F86, "OHNBN", 'L', false, 0x06, 0, 3, false, AC_PIN, AC_ADM }, /* 4.4.6.7 */
+	{ 0x5F90, 0x4F01, "PROSE_MON", 'L', false, 0x01, 0, 0, false, AC_PIN, AC_ADM }, /* 4.4.8.2 */
+	{ 0x5F90, 0x4F02, "PROSE_ANN", 'L', false, 0x02, 0, 0, false, AC_PIN, AC_ADM }, /* 4.4.8.3 */
+	{ 0x5F90, 0x4F03, "PROSEFUNC", 'L', false, 0x03, 0, 0, false, AC_PIN, AC_ADM }, /* 4.4.8.4 */
+	{ 0x5F90, 0x4F04, "PROSE_RADIO_COM", 'T', false, 0x04, 0, 0, false, AC_PIN, AC_ADM }, /* 4.4.8.5 */
+	{ 0x5F90, 0x4F05, "PROSE_RADIO_MON", 'T', false, 0x05, 0, 0, false, AC_PIN, AC_ADM }, /* 4.4.8.6 */
+	{ 0x5F90, 0x4F06, "PROSE_RADIO_ANN", 'T', false, 0x06, 0, 0, false, AC_PIN, AC_ADM }, /* 4.4.8.7 */
+	{ 0x5F90, 0x4F07, "PROSE_POLICY", 'L', false, 0x07, 0, 0, false, AC_PIN, AC_ADM }, /* 4.4.8.8 */
+	{ 0x5F90, 0x4F08, "PROSE_PLMN", 'L', false, 0x08, 0, 0, false, AC_PIN, AC_ADM }, /* 4.4.8.9 */
+	{ 0x5F90, 0x4F09, "PROSE_GC", 'T', false, 0x09, 9, 0, false, AC_PIN, AC_PIN }, /* 4.4.8.10 */
+	{ 0x5F90, 0x4F10, "PST", 'T', false, 0x10, 1, 0, false, AC_PIN, AC_ADM }, /* 4.4.8.11 */
+	{ 0x5F90, 0x4F11, "PROSE_UIRC", 'T', false, 0x11, 0, 0, false, AC_PIN, AC_ADM }, /* 4.4.8.12 */
+	{ 0x5F90, 0x4F12, "PROSE_GM_DISCOVERY", 'L', false, 0x12, 0, 0, false, AC_PIN, AC_ADM }, /* 4.4.8.12 */
+	{ 0x5F90, 0x4F13, "PROSE_RELAY", 'L', false, 0x13, 0, 0, false, AC_PIN, AC_ADM }, /* 4.4.8.13 */
+	{ 0x5F90, 0x4F14, "PROSE_RELAY_DISCOVERY", 'T', false, 0x14, 5, 0, false, AC_PIN, AC_ADM }, /* 4.4.8.14 */
+	{ 0x5FA0, 0x4F01, "ACDC_LIST", 'T', false, 0x01, 0, 0, false, AC_PIN, AC_ADM }, /* 4.4.9.2 */
+	{ 0x5FC0, 0x4F01, "5GS3GPPLOCI", 'T', false, 0x01, 20, 0, false, AC_PIN, AC_PIN }, /* 4.4.11.2 */
+	{ 0x5FC0, 0x4F02, "5GSN3GPPLOCI", 'T', false, 0x02, 20, 0, false, AC_PIN, AC_PIN }, /* 4.4.11.3 */
+	{ 0x5FC0, 0x4F03, "5GS3GPPNSC", 'L', false, 0x03, 0, 57, false, AC_PIN, AC_PIN }, /* 4.4.11.4 */
+	{ 0x5FC0, 0x4F04, "5GSN3GPPNSC", 'L', false, 0x04, 0, 57, false, AC_PIN, AC_PIN }, /* 4.4.11.5 */
+	{ 0x5FC0, 0x4F05, "5GAUTHKEYS", 'T', false, 0x05, 68, 0, false, AC_PIN, AC_PIN }, /* 4.4.11.6 */
+	{ 0x5FC0, 0x4F06, "UAC_AIC", 'T', false, 0x06, 4, 0, false, AC_PIN, AC_ADM }, /* 4.4.11.7 */
+	{ 0x5FC0, 0x4F07, "SUCI_Calc_Info", 'T', false, 0x07, 2, 0, false, AC_PIN, AC_ADM }, /* 4.4.11.8 */
+	{ 0x5FC0, 0x4F08, "OPL5G", 'L', false, 0x08, 0, 10, false, AC_ALW, AC_ADM }, /* 4.4.11.9 */
+	{ 0x5FC0, 0x4F09, "SUPI_NAI", 'T', false, 0x09, 0, 0, false, AC_PIN, AC_ADM }, /* 4.4.11.10 */
+	{ 0x5FC0, 0x4F0A, "Routing_Indicator", 'T', false, 0x0A, 4, 0, false, AC_PIN, AC_ADM }, /* 4.4.11.11 */
+	{ 0x5FC0, 0x4F0B, "URSP", 'B', false, SFI_ANY, 0, 0, false, AC_PIN, AC_ADM }, /* 4.4.11.12 */
+	{ 0x5FC0, 0x4F0C, "TN3GPPSNN", 'T', false, 0x0C, 1, 0, false, AC_PIN, AC_ADM }, /* 4.4.11.13 */
+	{ 0x5FC0, 0x4F0D, "CAG", 'T', false, 0x0D, 2, 0, false, AC_PIN, AC_ADM }, /* 4.4.11.14 */
+	{ 0x5FC0, 0x4F0E, "SOR-CMCI", 'T', false, 0x0E, 0, 0, false, AC_PIN, AC_ADM }, /* 4.4.11.15 */
+	{ 0x5FC0, 0x4F0F, "DRI", 'T', false, 0x0F, 7, 0, false, AC_PIN, AC_ADM }, /* 4.4.11.17 */
+	{ 0x5FC0, 0x4F10, "5GSEDRX", 'T', false, 0x10, 2, 0, false, AC_PIN, AC_ADM }, /* 4.4.11.18 */
+	{ 0x5FC0, 0x4F11, "5GNSWO_CONF", 'T', false, 0x11, 1, 0, false, AC_PIN, AC_ADM }, /* 4.4.11.19 */
+	{ 0x5FC0, 0x4F15, "MCHPPLMN", 'T', false, 0x15, 1, 0, false, AC_PIN, AC_ADM }, /* 4.4.11.20 */
+	{ 0x5FC0, 0x4F16, "KAUSF_DERIVATION", 'T', false, 0x16, 1, 0, false, AC_PIN, AC_ADM }, /* 4.4.11.21 */
+	{ 0x5FE0, 0x4F01, "PWS_SNPN", 'T', false, 0x01, 1, 0, false, AC_ALW, AC_ADM }, /* 4.4.12.2 */
+	{ 0x5FE0, 0x4F02, "NID", 'L', false, 0x02, 0, 6, true, AC_ALW, AC_ADM }, /* 4.4.12.3 */
+	{ 0x5FF0, 0x4F01, "5G_PROSE_ST", 'T', false, 0x01, 1, 0, false, AC_PIN, AC_ADM }, /* 4.4.13.2 */
+	{ 0x5FF0, 0x4F02, "5G_PROSE_DD", 'T', false, 0x02, 26, 0, false, AC_PIN, AC_ADM }, /* 4.4.13.3 */
+	{ 0x5FF0, 0x4F03, "5G_PROSE_DC", 'T', false, 0x03, 12, 0, false, AC_PIN, AC_ADM }, /* 4.4.13.4 */
+	{ 0x5FF0, 0x4F04, "5G_PROSE_U2NRU", 'T', false, 0x04, 32, 0, false, AC_PIN, AC_ADM }, /* 4.4.13.5 */
+	{ 0x5FF0, 0x4F05, "5G_PROSE_RU", 'T', false, 0x05, 29, 0, false, AC_PIN, AC_ADM }, /* 4.4.13.6 */
+	{ 0x5FF0, 0x4F06, "5G_PROSE_UIR", 'T', false, 0x06, 32, 0, false, AC_PIN, AC_ADM }, /* 4.4.13.7 */

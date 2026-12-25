@@ -175,7 +175,7 @@ int main(void)
 	expect(ctx, "SELECT ADF.ISIM", "00a4040410" ISIM_AID "00", NULL, 0x9000);
 	expect_auth(ctx, "AUTHENTICATE IMS AKA in the ISIM", "00", 10, 1, 44);
 	expect(ctx, "AUTHENTICATE GSM context in the ISIM", "008800801110a0a1a2a3a4a5a6a7a8a9aaabacadaeaf00", "",
-	       0x6b00);
+	       0x9864);
 
 	/* USIM and ISIM share K and the SQN array: a vector accepted by one is
 	 * a replay for the other */

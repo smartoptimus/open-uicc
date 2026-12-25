@@ -202,6 +202,25 @@ void ss_storage_link_state(const struct ss_buf *fci, unsigned int *links, bool *
 	}
 }
 
+/* The header and value length of the object at p before end; false if it
+ * does not fit or has a length of more than one byte */
+static bool object_at(const uint8_t *p, const uint8_t *end, size_t *hdr, size_t *len)
+{
+	if (p + 2 > end)
+		return false;
+	*hdr = 2;
+	*len = p[1];
+	if (*len == 0x81) {
+		if (p + 3 > end)
+			return false;
+		*hdr = 3;
+		*len = p[2];
+	} else if (*len > 0x7f) {
+		return false;
+	}
+	return p + *hdr + *len <= end;
+}
+
 /* Append a BER-TLV object with a one-byte tag (values below 256 bytes) */
 static size_t put_object(uint8_t *out, uint8_t tag, const uint8_t *v, size_t len)
 {
@@ -227,23 +246,19 @@ struct ss_buf *ss_storage_fcp_set(const struct ss_buf *fci, bool in_a5, uint8_t 
 	if (!t || len > 120)
 		return NULL;
 	for (p = t, end = t + tlen; p < end;) {
-		size_t l = p[1], hdr = 2;
+		size_t l, hdr;
 
-		if (l == 0x81) {
-			l = p[2];
-			hdr = 3;
-		}
+		if (!object_at(p, end, &hdr, &l))
+			return NULL;
 		if (in_a5 && p[0] == 0xA5) {
 			const uint8_t *q, *qend = p + hdr + l;
 
 			/* the objects of 'A5' but tag, then tag */
 			for (q = p + hdr; q < qend;) {
-				size_t ql = q[1], qh = 2;
+				size_t ql, qh;
 
-				if (ql == 0x81) {
-					ql = q[2];
-					qh = 3;
-				}
+				if (!object_at(q, qend, &qh, &ql))
+					return NULL;
 				if (q[0] != tag) {
 					if (an + qh + ql > sizeof(a5))
 						return NULL;

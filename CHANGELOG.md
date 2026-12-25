@@ -461,3 +461,15 @@ CC BY-SA 4.0.
   function, compression, tables, a worked example, test vectors); no code yet.
 - specs/README.md and `specs/fetch.sh`: the conformance test specifications TS 31.122,
   TS 51.017, TS 31.048, TS 23.048, TS 51.013, TS 31.124 and ETSI TS 102 230-2.
+- Card test suite `c31122`: the procedures of the USIM conformance test specification
+  (TS 31.122 7.1, 7.2, 7.3.1, 7.3.2.1, 8.1.1, 8.2.2, 8.2.3, 8.3, 8.4.1) for the simulator
+  and cards in a reader; the EF table of TS 31.102 clause 4 in `tests/card/c31122_efs.h`.
+- AUTHENTICATE answers `9864` (security context not supported) for the GSM context
+  without service 27, for the GSM context in the ISIM and for the VGCS/VBS, GBA, MBMS and
+  local key contexts (TS 31.102 7.1.1, TS 31.122 7.3.1); `6B00` only for the RFU values.
+- Test profile, found by `c31122`: EF.UST has SFI `04` and EF.SMSP is read and updated
+  with PIN1 (TS 31.102 4.2.8, 4.2.27). The handset example: EF.PNN and EF.OPL read
+  always, EF.MMSUP, EF.Pseudo, EF.CSGT and EF.HNBN updated with PIN1.
+- Fixed: CREATE FILE with an object of a two-byte tag in the FCP template made the card
+  read past the template while it removed the objects of file body sharing (found by
+  the fuzzer); objects whose length does not fit are now refused (`6A80`).

@@ -511,8 +511,15 @@ int ss_uicc_auth_cmd_authenticate_even_fn(struct ss_apdu *apdu)
 	if (app == APP_USIM)
 		gsm_access = ust_service(apdu->lchan, UST_SERVICE_GSM_ACCESS);
 	context = apdu->hdr.p2 & 0x07;
-	if (!(context == CTX_3G || (context == CTX_GSM && gsm_access))) {
+	/* TS 31.102 7.1.1: the other contexts (VGCS/VBS, GBA, MBMS, local key
+	 * establishment) and GSM without service 27 are not supported ('9864');
+	 * '03' and '07' are RFU */
+	if (context == 0x03 || context == 0x07) {
 		apdu->sw = SS_SW_ERR_P1P2;
+		return 0;
+	}
+	if (!(context == CTX_3G || (context == CTX_GSM && gsm_access))) {
+		apdu->sw = SS_SW_ERR_AUTH_CONTEXT;
 		return 0;
 	}
 

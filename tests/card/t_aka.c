@@ -193,7 +193,7 @@ void t_aka_gsm(void)
 
 	start();
 	random_rand(cmd + 6);
-	if (tx_bin(cmd, sizeof(cmd)) == 0x6A86 || (rsp_len == 0 && has_feature("no_gsm")))
+	if (tx_bin(cmd, sizeof(cmd)) == 0x9864 || (rsp_len == 0 && has_feature("no_gsm")))
 		skip("no GSM context");
 	REQUIRE(rsp_len == 14 && rsp[0] == 4 && rsp[5] == 8);
 	memset(&key, 0, sizeof(key));
@@ -217,4 +217,57 @@ void t_aka_conditions(void)
 	random_rand(r);
 	sw = authenticate(r, 1u << 5, false);
 	CHECK(sw == 0x6985 || sw == 0x6D00 || sw == 0x6982);
+}
+
+/*
+ * TS 31.122 7.3.1 (and 7.3.2.1): AUTHENTICATE refused before PIN1 ('6982'
+ * when it is enabled), aborted with the MF current, a wrong MAC ('9862'),
+ * the GSM context answered or refused with '9864', a stale SQN answered
+ * with AUTS ('DC') and a fresh one with RES, CK and IK ('DB')
+ */
+void t_c31122_authenticate(void)
+{
+	uint8_t r[16], res[16], ck[16], ik[16], atr[40];
+	uint8_t gsm[5 + 17] = { 0x00, 0x88, 0x00, 0x80, 17, 16 };
+	size_t atr_len = sizeof(atr);
+	uint64_t sqn_ms;
+	uint16_t sw;
+	const uint8_t *p;
+
+	/* b, c */
+	select_usim();
+	random_rand(r);
+	if (pin_state(0x01) == 1)
+		CHECK_SW(authenticate(r, 1u << 5, false), 0x6982);
+	else
+		note("PIN1 disabled: step c not run");
+	/* d to h */
+	REQUIRE(card_reset(the_card, atr, &atr_len) == 0);
+	start();
+	select_mf();
+	sw = authenticate(r, 1u << 5, false);
+	CHECK(sw != 0x9000 && (sw >> 8) != 0x61);
+	/* i, j */
+	REQUIRE(tx("00A4 0004 02 7FFF 00") == 0x9000);
+	CHECK_SW(authenticate(r, 1u << 5, true), 0x9862);
+	/* k */
+	random_rand(gsm + 6);
+	sw = tx_bin(gsm, sizeof(gsm));
+	if (sw == 0x9000)
+		note("GSM context supported");
+	else
+		CHECK_SW(sw, 0x9864);
+	/* l: SQN 0 is never in range */
+	sqn_ms = learn_sqn();
+	/* m */
+	random_rand(r);
+	REQUIRE(authenticate(r, next_sqn(sqn_ms), false) == 0x9000);
+	REQUIRE(rsp_len > 2 && rsp[0] == 0xDB);
+	net_f2345(r, res, ck, ik, NULL, NULL);
+	p = rsp + 1;
+	CHECK(p[0] == res_len() && !memcmp(p + 1, res, res_len()));
+	p += 1 + p[0];
+	CHECK(p[0] == 16 && !memcmp(p + 1, ck, 16));
+	p += 1 + p[0];
+	CHECK(p[0] == 16 && !memcmp(p + 1, ik, 16));
 }

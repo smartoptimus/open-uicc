@@ -81,6 +81,8 @@ enum sim_status_word {
 	SS_SW_ERR_SESSION_EXPIRED = 0x9863,
 	/* SUSPEND UICC refused by an application (TS 102 241 10.2.2.2) */
 	SS_SW_SUSPEND_REFUSED = 0x9864,
+	/* TS 31.102 7.3.1: security context not supported */
+	SS_SW_ERR_AUTH_CONTEXT = 0x9864,
 };
 
 /*! True for a status word of normal processing or a warning: 9000, 91XX,

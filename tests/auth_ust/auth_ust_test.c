@@ -102,7 +102,7 @@ int main(void)
 	printf("== service 27 not available\n");
 	assert(send("SELECT EF.UST", "00a40004026f38") == 0x9000);
 	assert(send("UPDATE BINARY byte 4 = 08", "00d600030108") == 0x9000);
-	assert(send("AUTHENTICATE GSM", AUTH_GSM) == 0x6b00);
+	assert(send("AUTHENTICATE GSM", AUTH_GSM) == 0x9864);
 	assert(auth_3g("AUTHENTICATE 3G", 2, 0, false) == 0x9000 && rsp_len == 1 + 9 + 17 + 17);
 
 	ss_free_ctx(ctx);

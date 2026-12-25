@@ -156,8 +156,8 @@ int main(void)
 	expect(ctx, "SELECT cyclic EF 6F3B", "00a40004026f3b", NULL, 0x9000);
 	expect(ctx, "INCREASE with malformed AM_DO", "803200000101", "", 0x6982);
 
-	/* INCREASE by SFI: SFI 4 is not allocated in ADF.USIM, SFI 24 is a linear fixed EF */
-	expect(ctx, "INCREASE by unallocated SFI", "803284000101", "", 0x6986);
+	/* INCREASE by SFI: SFI 5 is not allocated in ADF.USIM, SFI 24 is a linear fixed EF */
+	expect(ctx, "INCREASE by unallocated SFI", "803285000101", "", 0x6986);
 	expect(ctx, "INCREASE by SFI of a non cyclic file", "803298000101", "", 0x6981);
 
 	ss_free_ctx(ctx);
