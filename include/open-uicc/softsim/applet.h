@@ -155,6 +155,9 @@ struct ss_applet_loader {
 	/*! DELETE of a loaded load file (its instances are already deleted).
 	 *  The loader unregisters its modules. */
 	uint16_t (*delete_elf)(const uint8_t *elf_aid, size_t elf_aid_len);
+	/*! Optional: the AID of loaded load file number idx (from 0), also of
+	 *  one without modules (a library); false past the last. */
+	bool (*elf_at)(unsigned int idx, uint8_t *aid, size_t *aid_len);
 	/*! Optional: a card reset (power-up) is starting. The selections that
 	 *  end with it end without a deselection of the applications. */
 	void (*power_up)(void);

@@ -683,7 +683,90 @@ struct status_entry {
 	uint8_t elf_aid_len;
 	const struct ss_applet_module *elf; /* load files: one of their modules */
 	bool with_modules;
+	uint8_t aid_buf[SS_APPLET_AID_MAX];
 };
+
+/* Load file idx: the distinct load file AIDs of the modules, then those of
+ * the load file handler without modules (libraries); *m one of its
+ * modules, NULL for a library */
+static bool elf_get(unsigned int idx, uint8_t *aid, size_t *aid_len, const struct ss_applet_module **m)
+{
+	const struct ss_applet_loader *l = ss_applet_loader_get();
+	unsigned int i, j, k = 0;
+	uint8_t a[SS_APPLET_AID_MAX];
+	size_t al;
+
+	for (i = 0; i < SS_APPLET_MODULES_ALL; i++) {
+		const struct ss_applet_module *mi = ss_applet_module_get(i);
+		bool first = true;
+
+		if (!mi)
+			continue;
+		for (j = 0; j < i && first; j++) {
+			const struct ss_applet_module *o = ss_applet_module_get(j);
+
+			if (o && o->elf_aid_len == mi->elf_aid_len && !memcmp(o->elf_aid, mi->elf_aid, mi->elf_aid_len))
+				first = false;
+		}
+		if (!first || k++ != idx)
+			continue;
+		memcpy(aid, mi->elf_aid, mi->elf_aid_len);
+		*aid_len = mi->elf_aid_len;
+		*m = mi;
+		return true;
+	}
+	for (j = 0; l && l->elf_at && l->elf_at(j, a, &al); j++) {
+		bool modules = false;
+
+		if (al > SS_APPLET_AID_MAX)
+			continue;
+		for (i = 0; i < SS_APPLET_MODULES_ALL && !modules; i++) {
+			const struct ss_applet_module *mi = ss_applet_module_get(i);
+
+			modules = mi && mi->elf_aid_len == al && !memcmp(mi->elf_aid, a, al);
+		}
+		if (modules || k++ != idx)
+			continue;
+		memcpy(aid, a, al);
+		*aid_len = al;
+		*m = NULL;
+		return true;
+	}
+	return false;
+}
+
+/* An entry in the format of older versions of the specification (P2 b2
+ * '0', out of scope since 2.2): AID length, AID, life cycle state, the
+ * first privilege byte, for P1 '10' the modules (number, then length and
+ * AID of each) */
+static size_t status_entry_encode_old(uint8_t *out, const struct status_entry *e, uint8_t p1)
+{
+	size_t len = 0, count_pos;
+	unsigned int i;
+
+	out[len++] = e->aid_len;
+	memcpy(out + len, e->aid, e->aid_len);
+	len += e->aid_len;
+	out[len++] = e->lifecycle;
+	out[len++] = e->privileges ? e->privileges[0] : 0x00;
+	if (p1 == 0x10) {
+		count_pos = len;
+		out[len++] = 0;
+		for (i = 0; e->elf && i < SS_APPLET_MODULES_ALL; i++) {
+			const struct ss_applet_module *m = ss_applet_module_get(i);
+
+			if (!m || m->elf_aid_len != e->aid_len || memcmp(m->elf_aid, e->aid, e->aid_len))
+				continue;
+			if (len + 1 + m->module_aid_len > RSP_PLAIN_MAX)
+				break;
+			out[len++] = m->module_aid_len;
+			memcpy(out + len, m->module_aid, m->module_aid_len);
+			len += m->module_aid_len;
+			out[count_pos]++;
+		}
+	}
+	return len;
+}
 
 static size_t put_tlv(uint8_t *out, uint16_t tag, const uint8_t *val, size_t len)
 {
@@ -766,31 +849,19 @@ static bool status_entry_get(uint8_t p1, unsigned int idx, struct status_entry *
 		}
 		return false;
 	case 0x20:
-	case 0x10:
-		for (i = 0; i < SS_APPLET_MODULES_ALL; i++) {
-			const struct ss_applet_module *m = ss_applet_module_get(i);
-			bool first = true;
+	case 0x10: {
+		const struct ss_applet_module *m;
+		size_t al;
 
-			if (!m)
-				continue;
-			/* only the first module of each load file */
-			for (j = 0; j < i; j++) {
-				const struct ss_applet_module *o = ss_applet_module_get(j);
-
-				if (o && o->elf_aid_len == m->elf_aid_len &&
-				    !memcmp(o->elf_aid, m->elf_aid, m->elf_aid_len))
-					first = false;
-			}
-			if (!first || k++ != idx)
-				continue;
-			e->aid = m->elf_aid;
-			e->aid_len = m->elf_aid_len;
-			e->lifecycle = SS_GP_ELF_LOADED;
-			e->elf = m;
-			e->with_modules = p1 == 0x10;
-			return true;
-		}
-		return false;
+		if (!elf_get(idx, e->aid_buf, &al, &m))
+			return false;
+		e->aid = e->aid_buf;
+		e->aid_len = (uint8_t)al;
+		e->lifecycle = SS_GP_ELF_LOADED;
+		e->elf = m;
+		e->with_modules = p1 == 0x10;
+		return true;
+	}
 	default:
 		return false;
 	}
@@ -808,8 +879,9 @@ static uint16_t get_status(struct isd_session *isd, struct ss_applet_cmd *cmd, c
 
 	if (cmd->p1 != 0x80 && cmd->p1 != 0x40 && cmd->p1 != 0x20 && cmd->p1 != 0x10)
 		return SS_SW_ERR_P1P2_INCORRECT;
-	/* only the TLV format; first or next occurrence */
-	if ((cmd->p2 & 0xFE) != 0x02)
+	/* the TLV format, or the one of older versions; first or next
+	 * occurrence */
+	if ((cmd->p2 & 0xFC) != 0x00)
 		return SS_SW_ERR_P1P2_INCORRECT;
 
 	/* search criteria: AID ('4F'), optionally followed by a tag list
@@ -831,7 +903,7 @@ static uint16_t get_status(struct isd_session *isd, struct ss_applet_cmd *cmd, c
 	for (; status_entry_get(cmd->p1, idx, &e, &inst); idx++) {
 		if (qual_len && (e.aid_len < qual_len || memcmp(e.aid, qual, qual_len)))
 			continue;
-		n = status_entry_encode(entry, &e);
+		n = (cmd->p2 & 0x02) ? status_entry_encode(entry, &e) : status_entry_encode_old(entry, &e, cmd->p1);
 		if (len + n > RSP_PLAIN_MAX) {
 			isd->status_pending = true;
 			isd->status_p1 = cmd->p1;
@@ -1445,6 +1517,53 @@ static bool aid_len_valid(size_t len)
 	return len >= 5 && len <= SS_APPLET_AID_MAX;
 }
 
+/* The memory limits in the system specific parameters ('EF') of load or
+ * install parameters: non volatile code ('C6'), volatile data ('C7'), non
+ * volatile data ('C8'), each 2 bytes, or 4 for a value above 32767 (11.5.2.3.7,
+ * table 11-49) */
+static bool space_limits_valid(const uint8_t *params, size_t len)
+{
+	size_t pos = 0, ef_len, i;
+	const uint8_t *ef;
+
+	while (pos + 2 <= len) {
+		size_t l = params[pos + 1], h = 2;
+
+		if (l == 0x81 && pos + 3 <= len) {
+			l = params[pos + 2];
+			h = 3;
+		} else if (l > 0x7F) {
+			return false;
+		}
+		if (pos + h + l > len)
+			return false;
+		if (params[pos] != 0xEF) {
+			pos += h + l;
+			continue;
+		}
+		ef = params + pos + h;
+		ef_len = l;
+		for (i = 0; i + 2 <= ef_len;) {
+			uint8_t tag = ef[i], vl = ef[i + 1];
+
+			if (vl > 0x7F || i + 2 + vl > ef_len)
+				return false;
+			if (tag == 0xC6 || tag == 0xC7 || tag == 0xC8) {
+				if (vl != 2 && vl != 4)
+					return false;
+				if (vl == 4 && ((uint32_t)ef[i + 2] << 24 | (uint32_t)ef[i + 3] << 16 |
+						(uint32_t)ef[i + 4] << 8 | ef[i + 5]) <= 0x7FFF)
+					return false;
+			}
+			i += 2u + vl;
+		}
+		if (i != ef_len)
+			return false;
+		pos += h + l;
+	}
+	return true;
+}
+
 static uint16_t install_for_install(struct ss_context *ctx, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc,
 				    bool selectable)
 {
@@ -1462,7 +1581,7 @@ static uint16_t install_for_install(struct ss_context *ctx, struct ss_applet_cmd
 	if (!lv_split(data, lc, val, len, 6))
 		return SS_SW_ERR_DATA;
 	if (!aid_len_valid(len[0]) || !aid_len_valid(len[1]) || !aid_len_valid(len[2]) ||
-	    (len[3] != 1 && len[3] != 3) || len[4] < 2)
+	    (len[3] != 1 && len[3] != 3) || len[4] < 2 || !space_limits_valid(val[4], len[4]))
 		return SS_SW_ERR_DATA;
 	/* no supplementary security domains */
 	if (val[3][0] & 0x80)
@@ -1523,7 +1642,8 @@ static uint16_t install_for_install(struct ss_context *ctx, struct ss_applet_cmd
 	return SS_SW_OK;
 }
 
-static uint16_t install_for_make_selectable(struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+static uint16_t install_for_make_selectable(struct ss_context *ctx, struct ss_applet_cmd *cmd, const uint8_t *data,
+					    size_t lc)
 {
 	const uint8_t *val[6];
 	uint8_t len[6];
@@ -1540,6 +1660,7 @@ static uint16_t install_for_make_selectable(struct ss_applet_cmd *cmd, const uin
 	inst.lifecycle = SS_GP_APP_SELECTABLE;
 	if (ss_applet_registry_write(i, &inst) < 0)
 		return SS_SW_ERR_MEMORY;
+	ss_cat_re_state_changed(ctx, i);
 	cmd->rsp[0] = 0x00;
 	cmd->rsp_len = 1;
 	return SS_SW_OK;
@@ -1557,7 +1678,7 @@ static uint16_t install_for_load(struct isd_session *isd, struct ss_applet_cmd *
 		return SS_SW_ERR_FUNCTION_NOT_SUPPORTED;
 	/* load file AID, security domain AID, load file data block hash, load
 	 * parameters, load token */
-	if (!lv_split(data, lc, val, len, 5) || !aid_len_valid(len[0]))
+	if (!lv_split(data, lc, val, len, 5) || !aid_len_valid(len[0]) || !space_limits_valid(val[3], len[3]))
 		return SS_SW_ERR_DATA;
 	if (len[1] && (len[1] != sizeof(ss_gp_isd_aid) || memcmp(val[1], ss_gp_isd_aid, len[1])))
 		return SS_SW_ERR_REF_NOT_FOUND;
@@ -1643,7 +1764,7 @@ static uint16_t install(struct ss_context *ctx, struct isd_session *isd, struct 
 	case 0x0C:
 		return install_for_install(ctx, cmd, data, lc, true);
 	case 0x08:
-		return install_for_make_selectable(cmd, data, lc);
+		return install_for_make_selectable(ctx, cmd, data, lc);
 	case 0x20:
 		return install_for_personalization(isd, cmd, data, lc);
 	default:
@@ -1741,10 +1862,24 @@ static uint16_t delete_object(struct ss_applet_session *s, struct ss_applet_cmd 
 		if (m && m->elf_aid_len == aid_len && !memcmp(m->elf_aid, aid, aid_len))
 			elf = m;
 	}
-	if (!elf)
-		return SS_SW_ERR_REF_NOT_FOUND;
-	/* load files built into the firmware stay */
 	l = ss_applet_loader_get();
+	if (!elf) {
+		/* a load file without modules (a library) of the load file
+		 * handler */
+		uint8_t a[SS_APPLET_AID_MAX];
+		size_t al;
+
+		for (i = 0; l && l->elf_at && l->elf_at(i, a, &al); i++) {
+			if (al == aid_len && !memcmp(a, aid, aid_len)) {
+				sw = l->delete_elf(aid, aid_len);
+				if (!sw)
+					sw = SS_SW_ERR_UNKNOWN;
+				goto done;
+			}
+		}
+		return SS_SW_ERR_REF_NOT_FOUND;
+	}
+	/* load files built into the firmware stay */
 	if (!elf->loaded || !l || !l->delete_elf)
 		return SS_SW_ERR_CONDITIONS;
 
@@ -1802,7 +1937,7 @@ static bool card_transition_allowed(uint8_t from, uint8_t to)
 	}
 }
 
-static uint16_t set_status(struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+static uint16_t set_status(struct ss_context *ctx, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
 {
 	struct ss_applet_instance inst;
 	uint8_t lc_state;
@@ -1824,22 +1959,20 @@ static uint16_t set_status(struct ss_applet_cmd *cmd, const uint8_t *data, size_
 		idx = ss_applet_registry_find(data, lc, &inst);
 		if (idx < 0)
 			return SS_SW_ERR_REF_NOT_FOUND;
+		/* the security domain locks an application (b8 set) and back
+		 * (b8 clear), the other bits ignored; to its current state is
+		 * refused (11.10.2.2) */
 		lc_state = inst.lifecycle;
-		if (cmd->p2 == 0x80) {
-			/* lock */
-			lc_state |= SS_GP_APP_LOCKED;
-		} else if (cmd->p2 == 0x00) {
-			/* unlock */
-			lc_state &= ~SS_GP_APP_LOCKED;
-		} else if ((cmd->p2 & 0x87) == 0x07 && (lc_state & 0x07) == 0x07 && !(lc_state & SS_GP_APP_LOCKED)) {
-			/* application specific state of a selectable application */
-			lc_state = cmd->p2;
-		} else {
+		if ((cmd->p2 & 0x80) == (lc_state & SS_GP_APP_LOCKED))
 			return SS_SW_ERR_DATA;
-		}
+		if (cmd->p2 & 0x80)
+			lc_state |= SS_GP_APP_LOCKED;
+		else
+			lc_state &= ~SS_GP_APP_LOCKED;
 		inst.lifecycle = lc_state;
 		if (ss_applet_registry_write(idx, &inst) < 0)
 			return SS_SW_ERR_MEMORY;
+		ss_cat_re_state_changed(ctx, idx);
 		return SS_SW_OK;
 	default:
 		return SS_SW_ERR_P1P2_INCORRECT;
@@ -2250,7 +2383,7 @@ uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cm
 			sw = store_data(isd, cmd, data, lc);
 			break;
 		default:
-			sw = set_status(cmd, data, lc);
+			sw = set_status(s->ctx, cmd, data, lc);
 			break;
 		}
 		if (tx) {

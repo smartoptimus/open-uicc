@@ -206,8 +206,10 @@ without the archive. Results:
 |---|---|---|
 | RFM_SCC_INPT, RFM_SCC_OUPT, RFM_SRB_CMDS, RFM_UCC_INPT, RFM_UCC_OUPT, RFM_URB_CMDS (remote file management) | 6 | pass |
 | SEC_SPP_* (SMS-PP: counters, checksums, ciphering with DES, Triple DES and DES-ECB, MSL), SEC_SCB_* (Cell Broadcast) | 26 | pass, except SEC_SPP_SMR below |
-| RFM_SRP_SMSP, RFM_URP_SMSP, SEC_SPP_SMR (response packets) | 4 | pass but for the cases of a sender the card cannot authenticate: a wrong checksum, an unknown TAR, below the MSL without a checksum. Release 5 expects a response packet with the error; TS 102 225 4.1 allows it or none; TS 31.115 4.2 (Release 17) requires none for SMS, and the card discards the packet |
-| ANA_*, RAM_* (remote applet management with the test applets) | 16 | fail: the applets import `sim.toolkit` and `sim.access` of TS 43.019, which the card does not have; LOAD links no CAP file |
+| RFM_SRP_SMSP, RFM_URP_SMSP, SEC_SPP_SMR, RAM_SRP_SMSP (response packets) | 6 | pass but for the cases of a sender the card cannot authenticate: a wrong checksum, an unknown TAR, below the MSL without a checksum. Release 5 expects a response packet with the error; TS 102 225 4.1 allows it or none; TS 31.115 4.2 (Release 17) requires none for SMS, and the card discards the packet |
+| ANA_INS_LOAD, RAM_RAB_CMDS, RAM_RAB_MNGT, RAM_RCC_INPT, RAM_RCC_STRC (remote applet management with the test applets of `sim.toolkit` and `sim.access`) | 10 | pass |
+| ANA_INS_INMS (INSTALL parameters, menus, priorities, timers of the test applets) | 2 | pass but for an INSTALL without the non volatile data limit ('C8'): mandatory in Release 5, present only when needed in TS 102 226 8.2.1.3.2 (Release 17), so the applet is installed |
+| ANA_RAM_CMDS (the security of remote applet management) | 2 | pass but for the unauthenticated senders above and an INSTALL whose SIM file access and toolkit parameters ask for the access domain '01' (APDU access mechanism of Release 5), reserved in TS 102 226 8.2.1.3.2.5.1 (Release 17), which the card refuses as that clause requires; the commands with that applet fail with it |
 
 ## Adding a test
 

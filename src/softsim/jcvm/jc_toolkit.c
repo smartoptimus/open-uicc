@@ -15,6 +15,15 @@
  * with a current TLV that findTLV() sets and the value methods use. The
  * handlers of HandlerBuilder keep the list in a byte array of their own,
  * an edit handler (EDIT_HANDLER) or one with a BER tag (BER_EDIT_HANDLER).
+ *
+ * The SIM API for Java Card of 3GPP TS 43.019 (sim.toolkit) runs on the
+ * same runtime: its system handlers are objects of the classes of
+ * sim.toolkit sharing the lists of those of uicc.toolkit, its registry is
+ * the one of the applet, also before Applet.register() (the applet calls
+ * ToolkitRegistry.getEntry() in its constructor), and an applet that
+ * implements sim.toolkit.ToolkitInterface is triggered with
+ * processToolkit(byte) on its Applet object. Its methods throw the
+ * ToolkitException of sim.toolkit (tk_sim).
  */
 
 #include <errno.h>
@@ -27,6 +36,7 @@
 #define ARGS struct jc_vm *vm, jc_word *a, jc_word *r
 #define TK "uicc/toolkit/"
 #define SYS "uicc/system/"
+#define SIMTK "sim/toolkit/"
 
 /* ToolkitException reasons */
 #define TE_HANDLER_OVERFLOW 1
@@ -47,6 +57,8 @@
 #define TE_INVALID_SERVICE_ID 17
 #define TE_TAR_NOT_DEFINED 18
 #define TE_TERMINAL_PROFILE_NOT_AVAILABLE 9
+/* the reason TAR_NOT_DEFINED in sim.toolkit (TS 43.019) */
+#define STE_TAR_NOT_DEFINED 16
 
 /* UICCSystemException reasons */
 #define USE_TERMINAL_CAPABILITY_NOT_AVAILABLE 1
@@ -100,8 +112,17 @@ static int use_throw(ARGS)
 	return jc_throw(vm, JC_EXC_UICC_SYSTEM, a[0]);
 }
 
+static int ste_throw(ARGS)
+{
+	(void)r;
+	return jc_throw(vm, JC_EXC_SIM_TOOLKIT, a[0]);
+}
+
 static int tk_throw(struct jc_vm *vm, int16_t reason)
 {
+	SS_LOGP(SJCVM, LDEBUG, "ToolkitException %d\n", reason);
+	if (vm->tk_sim)
+		return jc_throw(vm, JC_EXC_SIM_TOOLKIT, reason == TE_TAR_NOT_DEFINED ? STE_TAR_NOT_DEFINED : reason);
 	return jc_throw(vm, JC_EXC_TOOLKIT, reason);
 }
 
@@ -772,6 +793,10 @@ static int up_volatile(ARGS)
  * ---------------------------------------------------------------------- */
 
 enum { SH_PRO, SH_PRSP, SH_ENV, SH_ENVRSP, SH_TCAP, SH_COUNT };
+/* the handlers of sim.toolkit: SH_SIM + SH_PRO .. SH_ENVRSP */
+#define SH_SIM SH_COUNT
+#define SH_SIM_COUNT 4
+#define SH_ALL (SH_COUNT + SH_SIM_COUNT)
 #define S_KEEP H_CELLS
 #define S_CELLS (H_CELLS + 1)
 
@@ -783,6 +808,8 @@ enum { R_AID, R_CELLS };
 
 static const char *const sh_class[SH_COUNT] = { "jcre/TkPro", "jcre/TkPRsp", "jcre/TkEnv", "jcre/TkEnvRsp",
 						"jcre/TkTCap" };
+static const char *const sh_sim_class[SH_SIM_COUNT] = { SIMTK "ProactiveHandler", SIMTK "ProactiveResponseHandler",
+							SIMTK "EnvelopeHandler", SIMTK "EnvelopeResponseHandler" };
 /* a proactive command fits in '91xx' with its BER tag and length (255 - 3) */
 static const uint16_t sh_cap[SH_COUNT] = { 252, 255, 255, 255, 64 };
 
@@ -826,7 +853,8 @@ static struct jc_obj *sh_obj(struct jc_vm *vm, int n)
 	return jc_obj(vm, vm->tk_h[n]);
 }
 
-/* the system handler n, made when first needed */
+/* the system handler n, made when first needed; one of sim.toolkit
+ * shares the buffer of the one of uicc.toolkit */
 static bool sh_make(struct jc_vm *vm, int n)
 {
 	struct jc_class *c;
@@ -835,11 +863,16 @@ static bool sh_make(struct jc_vm *vm, int n)
 
 	if (sh_obj(vm, n))
 		return true;
-	c = rt_class(vm, sh_class[n]);
-	if (!c)
-		return false;
-	b = jc_new_array(vm, JC_T_BYTE, sh_cap[n], 0, JC_MEM_RESET, JC_CTX_JCRE);
-	if (!b)
+	if (n >= SH_SIM) {
+		if (!sh_make(vm, n - SH_SIM))
+			return false;
+		c = jc_api_class(vm, sh_sim_class[n - SH_SIM]);
+		b = (jc_ref)jc_get_short(sh_obj(vm, n - SH_SIM)->data + 2 * S_KEEP);
+	} else {
+		c = rt_class(vm, sh_class[n]);
+		b = c ? jc_new_array(vm, JC_T_BYTE, sh_cap[n], 0, JC_MEM_RESET, JC_CTX_JCRE) : 0;
+	}
+	if (!c || !b)
 		return false;
 	h = jc_new_instance(vm, c, JC_CTX_JCRE);
 	if (!h)
@@ -859,21 +892,31 @@ static bool sh_available(struct jc_vm *vm, int n)
 	return o && jc_get_short(o->data + 2 * H_BUF) != 0;
 }
 
+/* a handler of uicc.toolkit and the one of sim.toolkit with it */
 static void sh_set_available(struct jc_vm *vm, int n, bool on)
 {
 	struct jc_obj *o = sh_obj(vm, n);
 
 	if (o)
 		jc_put_short(o->data + 2 * H_BUF, on ? jc_get_short(o->data + 2 * S_KEEP) : 0);
+	if (n < SH_SIM_COUNT)
+		sh_set_available(vm, SH_SIM + n, on);
 }
 
-/* the list of handler n: empty, or a copy of len bytes */
+/* the list of handler n (and its sim.toolkit one): empty, or a copy of
+ * len bytes */
 static void sh_fill(struct jc_vm *vm, int n, const uint8_t *d, size_t len, uint8_t tag)
 {
-	struct jc_obj *o = sh_obj(vm, n), *b;
+	struct jc_obj *o = n < SH_SIM_COUNT ? sh_obj(vm, SH_SIM + n) : NULL, *b;
 	uint8_t *buf;
 	uint16_t cap;
 
+	if (o) {
+		jc_put_short(o->data + 2 * H_LEN, (int16_t)(len <= sh_cap[n] ? len : 0));
+		jc_put_short(o->data + 2 * H_CUR, -1);
+		jc_put_short(o->data + 2 * H_TAG, tag);
+	}
+	o = sh_obj(vm, n);
 	if (!o)
 		return;
 	b = jc_obj(vm, (jc_ref)jc_get_short(o->data + 2 * S_KEEP));
@@ -923,7 +966,7 @@ void jc_tk_roots(struct jc_vm *vm, void (*cb)(void *arg, jc_ref r), void *arg)
 {
 	int i;
 
-	for (i = 0; i < SH_COUNT; i++)
+	for (i = 0; i < SH_ALL; i++)
 		if (sh_obj(vm, i))
 			cb(arg, vm->tk_h[i]);
 	for (i = 0; i < JC_MAX_APPLETS; i++)
@@ -976,6 +1019,23 @@ static jc_ref tk_sio(struct jc_vm *vm, int applet, struct jc_target *t, uint8_t 
 	return sio;
 }
 
+/* an applet of 3GPP TS 43.019: its Applet object implements
+ * sim.toolkit.ToolkitInterface, processToolkit(byte) */
+static jc_ref tk_sim_target(struct jc_vm *vm, int applet, struct jc_target *t, uint8_t *ctx)
+{
+	struct jc_class *ti = jc_api_class(vm, SIMTK "ToolkitInterface"), *c;
+	jc_ref obj = vm->applets[applet].obj;
+	struct jc_obj *o = jc_obj(vm, obj);
+
+	if (!o || !ti)
+		return 0;
+	c = jc_obj_class(vm, o);
+	if (!c || !jc_class_implements(c, ti) || jc_resolve_interface(vm, c, ti, 0, t) < 0)
+		return 0;
+	*ctx = o->ctx;
+	return obj;
+}
+
 int jc_tk_trigger(struct jc_vm *vm, int applet, struct ss_toolkit *tk)
 {
 	struct jc_target t;
@@ -997,15 +1057,20 @@ int jc_tk_trigger(struct jc_vm *vm, int applet, struct ss_toolkit *tk)
 		SS_LOGP(SJCVM, LERROR, "toolkit event %d while the runtime is busy\n", event);
 		return TK_SW_OK;
 	}
-	for (n = 0; n < SH_COUNT; n++) {
+	for (n = 0; n < SH_ALL; n++) {
 		if (!sh_make(vm, n)) {
 			vm->thrown = 0;
 			return TK_SW_OK;
 		}
 	}
 	sio = tk_sio(vm, applet, &t, &ctx);
+	/* processToolkit(byte) of sim.toolkit: the events up to 127 and
+	 * EVENT_UNRECOGNIZED_ENVELOPE */
+	if (!sio && event <= 127)
+		sio = tk_sim_target(vm, applet, &t, &ctx);
 	if (!sio)
 		return TK_SW_OK;
+	jc_uicc_sim_activate(vm, applet);
 	for (n = 0; n < SH_COUNT; n++)
 		sh_fill(vm, n, NULL, 0, 0);
 	sh_none(vm);
@@ -1075,6 +1140,9 @@ int jc_tk_resume(struct jc_vm *vm, struct ss_toolkit *tk)
 		exc = JC_EXC_TOOLKIT;
 		reason = TE_UNAVAILABLE_ELEMENT;
 	}
+	if (exc == JC_EXC_TOOLKIT && vm->tk_wait_sim)
+		exc = JC_EXC_SIM_TOOLKIT;
+	vm->tk_wait_sim = false;
 	vm->tk_wait = -1;
 	vm->tk_avail = 0;
 	vm->tk = tk;
@@ -1386,10 +1454,9 @@ static int pro_init(struct jc_vm *vm, jc_ref h, uint8_t type, uint8_t qualifier,
 	t.len = 0;
 	t.cur = -1;
 	tlv_put(vm, &t);
-	/* the command number: '01' to 'FE' (TS 102 223 8.6) */
-	if (++vm->tk_cmd_num == 0xFF || vm->tk_cmd_num == 0)
-		vm->tk_cmd_num = 1;
-	det[0] = vm->tk_cmd_num;
+	/* the command number (TS 102 223 8.6, chosen by the UICC): '01', as for
+	 * the commands of the runtime; there is one proactive command at a time */
+	det[0] = 0x01;
 	det[1] = type;
 	det[2] = qualifier;
 	if (put_tlv(vm, h, CT_CMD_DETAILS, det, 3, NULL, 0) < 0 || put_tlv(vm, h, CT_DEV_ID, dev, 2, NULL, 0) < 0)
@@ -1728,6 +1795,31 @@ static int reg_entry(ARGS)
 	return 0;
 }
 
+/* the registry of an entry of sim.toolkit, by the AID bytes it holds */
+static struct ss_toolkit *sreg_tk(struct jc_vm *vm, struct jc_obj *o, bool *opened)
+{
+	struct jc_obj *b = jc_obj(vm, (jc_ref)jc_get_short(o->data + 2 * R_AID));
+	struct ss_toolkit *tk;
+	const uint8_t *aid;
+	uint16_t len;
+
+	aid = b ? jc_array_data(vm, b, &len) : NULL;
+	if (!aid) {
+		tk_throw(vm, TE_REGISTRY_ERROR);
+		return NULL;
+	}
+	if (vm->tk && vm->tk_applet >= 0 && vm->applets[vm->tk_applet].aid_len == len &&
+	    !memcmp(vm->applets[vm->tk_applet].aid, aid, len))
+		return vm->tk;
+	tk = ss_tk_open(aid, len);
+	if (!tk) {
+		tk_throw(vm, TE_REGISTRY_ERROR);
+		return NULL;
+	}
+	*opened = true;
+	return tk;
+}
+
 /* the handle on the registry of the applet of entry h: the one of its
  * trigger, or one of its own (*opened, to be closed) */
 static struct ss_toolkit *reg_tk(struct jc_vm *vm, jc_ref h, bool *opened)
@@ -1742,6 +1834,8 @@ static struct ss_toolkit *reg_tk(struct jc_vm *vm, jc_ref h, bool *opened)
 		jc_throw(vm, JC_EXC_NULL, 0);
 		return NULL;
 	}
+	if (jc_obj_class(vm, o) == jc_api_class(vm, SIMTK "ToolkitRegistry"))
+		return sreg_tk(vm, o, opened);
 	aid = (jc_ref)jc_get_short(o->data + 2 * R_AID);
 	for (k = 0; k < JC_MAX_APPLETS; k++)
 		if (vm->applets[k].used && vm->applets[k].aid_obj == aid)
@@ -2391,6 +2485,241 @@ static int su_to_time(ARGS)
 }
 
 /* ------------------------------------------------------------------------
+ * sim.toolkit (3GPP TS 43.019)
+ * ---------------------------------------------------------------------- */
+
+/* ToolkitRegistry.getEntry(): the entry of the applet calling, also in its
+ * constructor before Applet.register() (the AID of the INSTALL, whose
+ * toolkit parameters are registered first); it holds the AID bytes */
+static int sreg_entry(ARGS)
+{
+	struct jc_class *c = jc_api_class(vm, SIMTK "ToolkitRegistry");
+	const uint8_t *aid = NULL;
+	struct ss_toolkit *tk;
+	unsigned int i;
+	size_t len = 0;
+	jc_ref arr, h;
+	uint8_t *d;
+	uint16_t l;
+	int k;
+
+	(void)a;
+	if (vm->install_aid && vm->installing_slot >= 0 && vm->caller_ctx == vm->pkgs[vm->installing_slot].ctx) {
+		aid = vm->install_aid;
+		len = vm->install_aid_len;
+	} else {
+		k = jc_ctx_applet(vm, vm->caller_ctx);
+		if (k >= 0) {
+			aid = vm->applets[k].aid;
+			len = vm->applets[k].aid_len;
+		}
+	}
+	if (!aid || !c)
+		return tk_throw(vm, TE_REGISTRY_ERROR);
+	tk = ss_tk_open(aid, len);
+	if (!tk)
+		return tk_throw(vm, TE_REGISTRY_ERROR);
+	ss_tk_close(tk);
+	for (i = 1; i < JC_MAX_OBJECTS; i++) {
+		struct jc_obj *o = &vm->objs[i], *b;
+
+		if (o->type != JC_T_INSTANCE || (o->flags & JC_OF_DEAD) || jc_obj_class(vm, o) != c)
+			continue;
+		b = jc_obj(vm, (jc_ref)jc_get_short(o->data + 2 * R_AID));
+		d = b ? jc_array_data(vm, b, &l) : NULL;
+		if (d && l == len && !memcmp(d, aid, len)) {
+			r[0] = (jc_word)i;
+			return 0;
+		}
+	}
+	arr = jc_new_array(vm, JC_T_BYTE, (uint16_t)len, 0, JC_MEM_PERSISTENT, JC_CTX_JCRE);
+	if (!arr)
+		return -1;
+	d = jc_array_data(vm, jc_obj(vm, arr), &l);
+	memcpy(d, aid, len);
+	h = jc_new_instance(vm, c, JC_CTX_JCRE);
+	if (!h)
+		return -1;
+	vm->objs[h].flags |= JC_OF_PERM_ENTRY;
+	jc_put_short(vm->objs[h].data + 2 * R_AID, (int16_t)arr);
+	jc_heap_dirty(vm);
+	r[0] = (jc_word)h;
+	return 0;
+}
+
+/* setEventList(byte[] list, short off, short len): all or none */
+static int sreg_set_event_list(ARGS)
+{
+	uint8_t *d;
+	uint16_t l;
+	bool before[64];
+	int16_t i, n = a[3];
+	int rc = 0;
+
+	(void)r;
+	if (jc_byte_array(vm, jc_arg_ref(a, 1), JC_ACC_READ, &d, &l, NULL) < 0 || jc_check_range(vm, a[2], n, l) < 0)
+		return -1;
+	{
+		REG_TK(tk, opened);
+
+		for (i = 0; i < n && rc == 0; i++) {
+			int8_t ev = (int8_t)d[a[2] + i];
+
+			if (i < (int16_t)sizeof(before))
+				before[i] = ss_tk_is_event_set(tk, ev);
+			if (ev == EV_MENU_SELECTION || ev == EV_MENU_SELECTION_HELP_REQUEST ||
+			    ev == EV_TIMER_EXPIRATION)
+				rc = tk_throw(vm, TE_EVENT_NOT_ALLOWED);
+			else
+				rc = ev_set(vm, tk, ev);
+		}
+		if (rc < 0) {
+			int16_t k;
+
+			for (k = 0; k < i - 1 && k < (int16_t)sizeof(before); k++)
+				if (!before[k])
+					ss_tk_clear_event(tk, (int8_t)d[a[2] + k]);
+		}
+		return reg_done(tk, opened, rc);
+	}
+}
+
+/* setEvent(byte): menu selections and timer expirations are set by the
+ * methods of the menu entries and timers */
+static int sreg_set_event(ARGS)
+{
+	int16_t ev = (int8_t)a[1];
+
+	if (ev == EV_MENU_SELECTION || ev == EV_MENU_SELECTION_HELP_REQUEST || ev == EV_TIMER_EXPIRATION)
+		return tk_throw(vm, TE_EVENT_NOT_ALLOWED);
+	return reg_set_event(vm, a, r);
+}
+
+/* EnvelopeResponseHandler.post(byte statusType): SW1_RP_ERROR ('9E') or
+ * the acknowledgement */
+#define SW1_RP_ERROR 0x9E
+
+static int serh_post(ARGS)
+{
+	(void)r;
+	return erh_post(vm, jc_arg_ref(a, 0), (uint8_t)a[1] != SW1_RP_ERROR, -1);
+}
+
+static int serh_post_ber(ARGS)
+{
+	(void)r;
+	return erh_post(vm, jc_arg_ref(a, 0), (uint8_t)a[1] != SW1_RP_ERROR, (uint8_t)a[2]);
+}
+
+static int sph_get(ARGS)
+{
+	(void)a;
+	return sys_handler(vm, SH_SIM + SH_PRO, r);
+}
+
+static int sprh_get(ARGS)
+{
+	(void)a;
+	return sys_handler(vm, SH_SIM + SH_PRSP, r);
+}
+
+static int seh_get(ARGS)
+{
+	(void)a;
+	return sys_handler(vm, SH_SIM + SH_ENV, r);
+}
+
+static int serh_get(ARGS)
+{
+	(void)a;
+	return sys_handler(vm, SH_SIM + SH_ENVRSP, r);
+}
+
+/* send(): the applet may wait for the TERMINAL RESPONSE */
+static int sph_send(ARGS)
+{
+	int rc = ph_send(vm, a, r);
+
+	if (rc == JC_SUSPEND)
+		vm->tk_wait_sim = true;
+	return rc;
+}
+
+/* the methods of sim.toolkit throw its ToolkitException */
+#define SIM(fn)                    \
+	static int sim_##fn(ARGS)  \
+	{                          \
+		int rc;            \
+		vm->tk_sim++;      \
+		rc = fn(vm, a, r); \
+		vm->tk_sim--;      \
+		return rc;         \
+	}
+
+SIM(sreg_entry)
+SIM(sreg_set_event_list)
+SIM(sreg_set_event)
+SIM(reg_clear_event)
+SIM(reg_is_event_set)
+SIM(reg_disable_menu)
+SIM(reg_enable_menu)
+SIM(reg_init_menu)
+SIM(reg_change_menu)
+SIM(reg_allocate_timer)
+SIM(reg_release_timer)
+SIM(reg_request_poll)
+SIM(reg_get_poll)
+SIM(tp_check_b)
+SIM(tp_check_s)
+SIM(tp_check_mask)
+SIM(tp_value)
+SIM(tp_copy)
+SIM(sph_get)
+SIM(sprh_get)
+SIM(seh_get)
+SIM(serh_get)
+SIM(sph_send)
+SIM(ph_init)
+SIM(ph_display_text)
+SIM(ph_get_inkey)
+SIM(ph_get_input)
+SIM(ph_close_channel)
+SIM(rh_general_result)
+SIM(rh_add_info_length)
+SIM(rh_copy_add_info)
+SIM(rh_text_length)
+SIM(rh_text_dcs)
+SIM(rh_copy_text)
+SIM(rh_copy_channel_data)
+SIM(xh_item_id)
+SIM(xh_channel_id)
+SIM(usat_tpudl)
+SIM(usat_secured_offset)
+SIM(usat_secured_length)
+SIM(usat_ud_length)
+SIM(bh_tag)
+SIM(serh_post)
+SIM(serh_post_ber)
+SIM(vh_length)
+SIM(vh_copy)
+SIM(vh_find)
+SIM(vh_value_length)
+SIM(vh_value_byte)
+SIM(vh_copy_value)
+SIM(vh_compare_value)
+SIM(vh_find_copy)
+SIM(vh_find_copy_occ)
+SIM(vh_find_cmp)
+SIM(vh_find_cmp_occ)
+SIM(vh_capacity)
+SIM(eh_clear)
+SIM(eh_append_array)
+SIM(eh_tlv_array)
+SIM(eh_tlv_b)
+SIM(eh_tlv_bb)
+SIM(eh_tlv_b_array)
+
+/* ------------------------------------------------------------------------
  * Classes and table
  * ---------------------------------------------------------------------- */
 
@@ -2536,6 +2865,10 @@ const struct jc_hidden_def jc_hidden_tkreg = {
 	{                                 \
 		"jcre/Tk*", s, f, 0, 0, 0 \
 	}
+#define S(s, f)                                \
+	{                                      \
+		"sim/toolkit/*", s, f, 0, 0, 0 \
+	}
 
 const struct jc_native jc_natives_toolkit[] = {
 	{ TK "ToolkitException", "<init>(S)V", ex_init, 0, 0, 0 },
@@ -2616,6 +2949,75 @@ const struct jc_native jc_natives_toolkit[] = {
 	N("jcre/TkReg", "registerFileEvent(SLuicc/access/FileView;)V", reg_register_view),
 	N("jcre/TkReg", "deregisterFileEvent(SLuicc/access/FileView;)V", reg_deregister_view),
 	N("jcre/TkReg", "setMenuEntryTextAttribute(B[BSS)V", reg_menu_attribute),
+	{ SIMTK "ToolkitException", "<init>(S)V", ex_init, 0, 0, 0 },
+	N(SIMTK "ToolkitException", "throwIt(S)V", ste_throw),
+	{ SIMTK "ProactiveHandler", NULL, jc_no_new, S_CELLS, H_BUF, 2 },
+	{ SIMTK "ProactiveResponseHandler", NULL, jc_no_new, S_CELLS, H_BUF, 2 },
+	{ SIMTK "EnvelopeHandler", NULL, jc_no_new, S_CELLS, H_BUF, 2 },
+	{ SIMTK "EnvelopeResponseHandler", NULL, jc_no_new, S_CELLS, H_BUF, 2 },
+	{ SIMTK "ToolkitRegistry", NULL, jc_no_new, R_CELLS, R_AID, 1 },
+	N(SIMTK "ToolkitRegistry", "getEntry()Lsim/toolkit/ToolkitRegistry;", sim_sreg_entry),
+	N(SIMTK "ToolkitRegistry", "setEventList([BSS)V", sim_sreg_set_event_list),
+	N(SIMTK "ToolkitRegistry", "setEvent(B)V", sim_sreg_set_event),
+	N(SIMTK "ToolkitRegistry", "clearEvent(B)V", sim_reg_clear_event),
+	N(SIMTK "ToolkitRegistry", "isEventSet(B)Z", sim_reg_is_event_set),
+	N(SIMTK "ToolkitRegistry", "disableMenuEntry(B)V", sim_reg_disable_menu),
+	N(SIMTK "ToolkitRegistry", "enableMenuEntry(B)V", sim_reg_enable_menu),
+	N(SIMTK "ToolkitRegistry", "initMenuEntry([BSSBZBS)B", sim_reg_init_menu),
+	N(SIMTK "ToolkitRegistry", "changeMenuEntry(B[BSSBZBS)V", sim_reg_change_menu),
+	N(SIMTK "ToolkitRegistry", "allocateTimer()B", sim_reg_allocate_timer),
+	N(SIMTK "ToolkitRegistry", "releaseTimer(B)V", sim_reg_release_timer),
+	N(SIMTK "ToolkitRegistry", "requestPollInterval(S)V", sim_reg_request_poll),
+	N(SIMTK "ToolkitRegistry", "getPollInterval()S", sim_reg_get_poll),
+	N(SIMTK "MEProfile", "check(B)Z", sim_tp_check_b),
+	N(SIMTK "MEProfile", "check(S)Z", sim_tp_check_s),
+	N(SIMTK "MEProfile", "check([BSS)Z", sim_tp_check_mask),
+	N(SIMTK "MEProfile", "getValue(SS)S", sim_tp_value),
+	N(SIMTK "MEProfile", "copy(S[BSS)S", sim_tp_copy),
+	N(SIMTK "ProactiveHandler", "getTheHandler()Lsim/toolkit/ProactiveHandler;", sim_sph_get),
+	N(SIMTK "ProactiveResponseHandler", "getTheHandler()Lsim/toolkit/ProactiveResponseHandler;", sim_sprh_get),
+	N(SIMTK "EnvelopeHandler", "getTheHandler()Lsim/toolkit/EnvelopeHandler;", sim_seh_get),
+	N(SIMTK "EnvelopeResponseHandler", "getTheHandler()Lsim/toolkit/EnvelopeResponseHandler;", sim_serh_get),
+	N(SIMTK "ProactiveHandler", "init(BBB)V", sim_ph_init),
+	N(SIMTK "ProactiveHandler", "send()B", sim_sph_send),
+	N(SIMTK "ProactiveHandler", "initDisplayText(BB[BSS)V", sim_ph_display_text),
+	N(SIMTK "ProactiveHandler", "initGetInkey(BB[BSS)V", sim_ph_get_inkey),
+	N(SIMTK "ProactiveHandler", "initGetInput(BB[BSSSS)V", sim_ph_get_input),
+	N(SIMTK "ProactiveHandler", "initCloseChannel(B)V", sim_ph_close_channel),
+	N(SIMTK "ProactiveResponseHandler", "getGeneralResult()B", sim_rh_general_result),
+	N(SIMTK "ProactiveResponseHandler", "getAdditionalInformationLength()S", sim_rh_add_info_length),
+	N(SIMTK "ProactiveResponseHandler", "copyAdditionalInformation([BSS)S", sim_rh_copy_add_info),
+	N(SIMTK "ProactiveResponseHandler", "getTextStringLength()S", sim_rh_text_length),
+	N(SIMTK "ProactiveResponseHandler", "getTextStringCodingScheme()B", sim_rh_text_dcs),
+	N(SIMTK "ProactiveResponseHandler", "copyTextString([BS)S", sim_rh_copy_text),
+	N(SIMTK "ProactiveResponseHandler", "copyChannelData([BSS)S", sim_rh_copy_channel_data),
+	N(SIMTK "EnvelopeHandler", "getTPUDLOffset()S", sim_usat_tpudl),
+	N(SIMTK "EnvelopeHandler", "getSecuredDataOffset()S", sim_usat_secured_offset),
+	N(SIMTK "EnvelopeHandler", "getSecuredDataLength()S", sim_usat_secured_length),
+	N(SIMTK "EnvelopeHandler", "getUserDataLength()S", sim_usat_ud_length),
+	N(SIMTK "EnvelopeHandler", "getEnvelopeTag()B", sim_bh_tag),
+	N(SIMTK "EnvelopeResponseHandler", "post(B)V", sim_serh_post),
+	N(SIMTK "EnvelopeResponseHandler", "postAsBERTLV(BB)V", sim_serh_post_ber),
+	S("getItemIdentifier()B", sim_xh_item_id),
+	S("getChannelIdentifier()B", sim_xh_channel_id),
+	S("getLength()S", sim_vh_length),
+	S("copy([BSS)S", sim_vh_copy),
+	S("findTLV(BB)B", sim_vh_find),
+	S("getValueLength()S", sim_vh_value_length),
+	S("getValueByte(S)B", sim_vh_value_byte),
+	S("copyValue(S[BSS)S", sim_vh_copy_value),
+	S("compareValue(S[BSS)B", sim_vh_compare_value),
+	S("findAndCopyValue(B[BS)S", sim_vh_find_copy),
+	S("findAndCopyValue(BBS[BSS)S", sim_vh_find_copy_occ),
+	S("findAndCompareValue(B[BS)B", sim_vh_find_cmp),
+	S("findAndCompareValue(BBS[BSS)B", sim_vh_find_cmp_occ),
+	S("getCapacity()S", sim_vh_capacity),
+	S("clear()V", sim_eh_clear),
+	S("appendArray([BSS)V", sim_eh_append_array),
+	S("appendTLV(B[BSS)V", sim_eh_tlv_array),
+	S("appendTLV(BB)V", sim_eh_tlv_b),
+	S("appendTLV(BBB)V", sim_eh_tlv_bb),
+	S("appendTLV(BB[BSS)V", sim_eh_tlv_b_array),
 	H("getLength()S", vh_length),
 	H("copy([BSS)S", vh_copy),
 	H("findTLV(BB)B", vh_find),

@@ -5,25 +5,21 @@
 # "pass", or the number of failed checks of a script that does not pass and
 # why (docs/card-tests.md, "TS 31.048"). A script not listed must pass.
 #
-# Remote applet management with the test applets: they import sim.toolkit and
-# sim.access of 3GPP TS 43.019 (SIM API for Java Card), which the card does
-# not have, so LOAD links no CAP file and the applets are missing.
-sim_ana_ins_inms_1 90 sim.toolkit
-usim_ana_ins_inms_1 90 sim.toolkit
-sim_ana_ins_load_1 5 sim.toolkit
-usim_ana_ins_load_1 5 sim.toolkit
-sim_ana_ram_cmds_1 29 sim.toolkit
-usim_ana_ram_cmds_1 38 sim.toolkit
-sim_ram_rab_cmds_1 5 sim.toolkit
-usim_ram_rab_cmds_1 5 sim.toolkit
-sim_ram_rab_mngt_1 16 sim.toolkit
-usim_ram_rab_mngt_1 16 sim.toolkit
-sim_ram_rcc_inpt_1 4 sim.toolkit
-usim_ram_rcc_inpt_1 4 sim.toolkit
-sim_ram_rcc_strc_1 1 sim.toolkit
-usim_ram_rcc_strc_1 1 sim.toolkit
-sim_ram_srp_smsp_1 3 sim.toolkit
-usim_ram_srp_smsp_1 4 sim.toolkit
+# Remote applet management with the test applets (sim.toolkit and sim.access
+# of 3GPP TS 43.019): an INSTALL [for install] whose SIM file access and
+# toolkit parameters ('CA') ask for the access domain '01' (APDU access
+# mechanism of Release 5), reserved in ETSI TS 102 226 8.2.1.3.2.5.1
+# (Release 17), so the card refuses it as that clause requires; the
+# commands with the applet that follow fail with it. Without its PoR checks
+# below the MSL (see below).
+sim_ana_ram_cmds_1 28 apdu-access-domain,unauthenticated-por
+usim_ana_ram_cmds_1 37 apdu-access-domain,unauthenticated-por
+#
+# INSTALL [for install] without the non volatile data limit ('C8'):
+# mandatory in Release 5, present only when needed in ETSI TS 102 226
+# 8.2.1.3.2 (Release 17), so the applet is installed.
+sim_ana_ins_inms_1 2 optional-c8
+usim_ana_ins_inms_1 2 optional-c8
 #
 # Response packets for a command packet whose sender the card cannot
 # authenticate (wrong cryptographic checksum, unknown TAR, below the MSL of
@@ -34,3 +30,5 @@ sim_rfm_srp_smsp_1 2 unauthenticated-por
 usim_rfm_urp_smsp_1 3 unauthenticated-por
 sim_sec_spp_smr_1 10 unauthenticated-por
 usim_sec_spp_smr_1 14 unauthenticated-por
+sim_ram_srp_smsp_1 2 unauthenticated-por
+usim_ram_srp_smsp_1 3 unauthenticated-por

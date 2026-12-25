@@ -16,6 +16,13 @@
  * CLEAR_ON_RESET and CLEAR_ON_DESELECT, and when the applets of its context
  * are deselected for CLEAR_ON_DESELECT. A status word of the file system
  * becomes the reason of a UICCException (or AdminException).
+ *
+ * The SIMView of 3GPP TS 43.019 (sim.access) is a view of the UICC file
+ * system through the GSM interface of TS 51.011 (class 'A0'), with the
+ * access domain of the SIM toolkit parameters of the applet: one object of
+ * a runtime class per applet, whose file context is back at the MF at each
+ * activation of the applet (its processToolkit() or process()). A status
+ * word of TS 51.011 9.4 becomes the reason of a SIMViewException.
  */
 
 #include <string.h>
@@ -56,6 +63,23 @@
 /* the object's words: transient type, administrative, then the
  * references: the applet's AID, the ADF's AID (0 for the UICC) */
 enum { FV_EVENT, FV_ADMIN, FV_APP, FV_FS, FV_CELLS };
+
+/* SIMViewException reasons (TS 43.019) */
+#define SVE_NO_EF_SELECTED 1
+#define SVE_FILE_INCONSISTENT 2
+#define SVE_AC_NOT_FULFILLED 3
+#define SVE_FILE_NOT_FOUND 4
+#define SVE_INTERNAL_ERROR 5
+#define SVE_INVALIDATION_STATUS_CONTRADICTION 6
+#define SVE_OUT_OF_FILE_BOUNDARIES 7
+#define SVE_OUT_OF_RECORD_BOUNDARIES 8
+#define SVE_RECORD_NUMBER_NOT_AVAILABLE 9
+#define SVE_INVALID_MODE 10
+#define SVE_PATTERN_NOT_FOUND 11
+#define SVE_MAX_VALUE_REACHED 12
+#define SVE_MEMORY_PROBLEM 13
+
+#define SIM_VIEW "jcre/SimView"
 
 /* the open views */
 struct jc_fview {
@@ -185,6 +209,8 @@ static uint8_t *fv_state(struct jc_vm *vm, jc_ref obj)
 	return o && o->type == JC_T_INSTANCE ? o->data : NULL;
 }
 
+static struct jc_class *rt_class(struct jc_vm *vm, const char *name);
+
 /* the view of obj, opened when first used */
 static struct ss_fileview *fv_get(struct jc_vm *vm, jc_ref obj)
 {
@@ -225,7 +251,10 @@ static struct ss_fileview *fv_get(struct jc_vm *vm, jc_ref obj)
 	v->fv = ss_fv_open(app, al, fs, fl, jc_get_short(s + 2 * FV_ADMIN) != 0);
 	if (!v->fv) {
 		/* no access domain for this file system */
-		jc_throw(vm, JC_EXC_UICC, UE_SECURITY_STATUS_NOT_SATISFIED);
+		if (jc_obj_class(vm, jc_obj(vm, obj)) == rt_class(vm, SIM_VIEW))
+			jc_throw(vm, JC_EXC_SIM_VIEW, SVE_AC_NOT_FULFILLED);
+		else
+			jc_throw(vm, JC_EXC_UICC, UE_SECURITY_STATUS_NOT_SATISFIED);
 		return NULL;
 	}
 	return v->fv;
@@ -1056,6 +1085,468 @@ static int adm_resize(ARGS)
 }
 
 /* ------------------------------------------------------------------------
+ * sim.access (3GPP TS 43.019)
+ * ---------------------------------------------------------------------- */
+
+static int sve_throw(ARGS)
+{
+	(void)r;
+	return jc_throw(vm, JC_EXC_SIM_VIEW, a[0]);
+}
+
+/* what a command was for, to tell the reasons of a status word apart */
+enum sv_op { SV_FILE, SV_SELECT, SV_RECORD, SV_SEEK };
+
+/* the SIMViewException of a status word of TS 51.011 9.4 */
+static int sv_throw(struct jc_vm *vm, uint16_t sw, enum sv_op op)
+{
+	int16_t reason;
+
+	switch (sw) {
+	case 0x9400:
+		reason = SVE_NO_EF_SELECTED;
+		break;
+	case 0x9402:
+		reason = op == SV_RECORD ? SVE_RECORD_NUMBER_NOT_AVAILABLE :
+			 op == SV_SEEK	 ? SVE_OUT_OF_RECORD_BOUNDARIES :
+					   SVE_OUT_OF_FILE_BOUNDARIES;
+		break;
+	case 0x9404:
+		reason = op == SV_SEEK ? SVE_PATTERN_NOT_FOUND : SVE_FILE_NOT_FOUND;
+		break;
+	case 0x9408:
+		reason = SVE_FILE_INCONSISTENT;
+		break;
+	case 0x9802:
+	case 0x9804:
+	case 0x9840:
+		reason = SVE_AC_NOT_FULFILLED;
+		break;
+	case 0x9810:
+		reason = SVE_INVALIDATION_STATUS_CONTRADICTION;
+		break;
+	case 0x9850:
+		reason = SVE_MAX_VALUE_REACHED;
+		break;
+	case 0x9240:
+		reason = SVE_MEMORY_PROBLEM;
+		break;
+	case 0x6B00:
+		reason = op == SV_RECORD || op == SV_SEEK ? SVE_INVALID_MODE : SVE_OUT_OF_FILE_BOUNDARIES;
+		break;
+	default:
+		reason = (sw >> 8) == 0x67 ?
+				 (op == SV_RECORD ? SVE_OUT_OF_RECORD_BOUNDARIES : SVE_OUT_OF_FILE_BOUNDARIES) :
+				 SVE_INTERNAL_ERROR;
+		break;
+	}
+	return jc_throw(vm, JC_EXC_SIM_VIEW, reason);
+}
+
+static bool sv_ok(uint16_t sw)
+{
+	return sw == 0x9000 || (sw >> 8) == 0x91;
+}
+
+/* one command of the GSM interface on the view of obj */
+static uint16_t sv_cmd(struct ss_fileview *fv, uint8_t ins, uint8_t p1, uint8_t p2, uint8_t p3, const uint8_t *data,
+		       size_t lc, uint8_t *out, size_t *out_len)
+{
+	uint8_t cmd[5 + 255] = { 0xA0, ins, p1, p2, p3 };
+
+	if (lc)
+		memcpy(cmd + 5, data, lc);
+	return ss_fv_gsm(fv, cmd, 5 + lc, out, out_len);
+}
+
+/* the AID of the applet calling: the one being installed, also before
+ * Applet.register() */
+static bool caller_aid(struct jc_vm *vm, const uint8_t **aid, size_t *len)
+{
+	int k;
+
+	if (vm->install_aid && vm->installing_slot >= 0 && vm->caller_ctx == vm->pkgs[vm->installing_slot].ctx) {
+		*aid = vm->install_aid;
+		*len = vm->install_aid_len;
+		return true;
+	}
+	k = jc_ctx_applet(vm, vm->caller_ctx);
+	if (k < 0)
+		return false;
+	*aid = vm->applets[k].aid;
+	*len = vm->applets[k].aid_len;
+	return true;
+}
+
+/* SIMSystem.getTheSIMView(): the view of the applet calling, owned by its
+ * context, the same object each time */
+static int get_sim_view(ARGS)
+{
+	struct jc_class *c = rt_class(vm, SIM_VIEW);
+	uint8_t ctx = vm->caller_ctx, *d, *s;
+	const uint8_t *aid;
+	size_t len;
+	unsigned int i;
+	uint16_t l;
+	jc_ref app, o;
+
+	(void)a;
+	r[0] = 0;
+	if (!c)
+		return jc_throw(vm, JC_EXC_SYSTEM, JC_SE_NO_RESOURCE);
+	if (!caller_aid(vm, &aid, &len))
+		return 0;
+	for (i = 1; i < JC_MAX_OBJECTS; i++) {
+		struct jc_obj *v = &vm->objs[i], *b;
+
+		if (v->type != JC_T_INSTANCE || (v->flags & JC_OF_DEAD) || jc_obj_class(vm, v) != c || v->ctx != ctx)
+			continue;
+		b = jc_obj(vm, (jc_ref)jc_get_short(v->data + 2 * FV_APP));
+		d = b ? jc_array_data(vm, b, &l) : NULL;
+		if (d && l == len && !memcmp(d, aid, len)) {
+			r[0] = (jc_word)i;
+			return 0;
+		}
+	}
+	app = jc_new_array(vm, JC_T_BYTE, (uint16_t)len, 0, JC_MEM_PERSISTENT, ctx);
+	if (!app)
+		return -1;
+	d = jc_array_data(vm, jc_obj(vm, app), &l);
+	memcpy(d, aid, len);
+	o = jc_new_instance(vm, c, ctx);
+	if (!o)
+		return -1;
+	s = jc_obj(vm, o)->data;
+	jc_put_short(s + 2 * FV_EVENT, JC_MEM_RESET);
+	jc_put_short(s + 2 * FV_ADMIN, 0);
+	jc_put_short(s + 2 * FV_APP, (int16_t)app);
+	jc_put_short(s + 2 * FV_FS, 0);
+	jc_heap_dirty(vm);
+	r[0] = (jc_word)o;
+	return 0;
+}
+
+void jc_uicc_sim_activate(struct jc_vm *vm, int applet)
+{
+	struct jc_class *c = rt_class(vm, SIM_VIEW);
+	uint8_t ctx = jc_applet_ctx(vm, applet);
+	struct jc_fview *v;
+
+	for (v = vm->fviews; v; v = v->next) {
+		struct jc_obj *o = jc_obj(vm, v->obj);
+
+		if (o && v->fv && v->ctx == ctx && jc_obj_class(vm, o) == c)
+			fv_drop(v);
+	}
+}
+
+/* the response of a SELECT or STATUS into (arr, off, len): the bytes
+ * copied, at most len */
+static int sv_out(struct jc_vm *vm, jc_ref arr, int16_t off, int16_t len, const uint8_t *rsp, size_t n, jc_word *r)
+{
+	return fcp_out(vm, arr, off, len, rsp, n, r);
+}
+
+static int sv_select_fci(ARGS)
+{
+	uint8_t fid[2] = { (uint8_t)((uint16_t)a[1] >> 8), (uint8_t)a[1] }, rsp[256], *d;
+	struct ss_fileview *fv;
+	struct jc_obj *o;
+	size_t n = sizeof(rsp);
+	uint16_t sw;
+
+	if (out_array(vm, jc_arg_ref(a, 2), a[3], a[4], &d, &o) < 0)
+		return -1;
+	fv = fv_get(vm, jc_arg_ref(a, 0));
+	if (!fv)
+		return -1;
+	sw = sv_cmd(fv, 0xA4, 0x00, 0x00, 2, fid, 2, rsp, &n);
+	if (!sv_ok(sw))
+		return sv_throw(vm, sw, SV_SELECT);
+	return sv_out(vm, jc_arg_ref(a, 2), a[3], a[4], rsp, n, r);
+}
+
+static int sv_select(ARGS)
+{
+	uint8_t fid[2] = { (uint8_t)((uint16_t)a[1] >> 8), (uint8_t)a[1] };
+	struct ss_fileview *fv = fv_get(vm, jc_arg_ref(a, 0));
+	uint16_t sw;
+
+	(void)r;
+	if (!fv)
+		return -1;
+	sw = sv_cmd(fv, 0xA4, 0x00, 0x00, 2, fid, 2, NULL, NULL);
+	return sv_ok(sw) ? 0 : sv_throw(vm, sw, SV_SELECT);
+}
+
+static int sv_status(ARGS)
+{
+	struct ss_fileview *fv;
+	uint8_t rsp[256], *d;
+	struct jc_obj *o;
+	size_t n = sizeof(rsp);
+	uint16_t sw;
+
+	if (out_array(vm, jc_arg_ref(a, 1), a[2], a[3], &d, &o) < 0)
+		return -1;
+	fv = fv_get(vm, jc_arg_ref(a, 0));
+	if (!fv)
+		return -1;
+	/* the 22 bytes of an MF or DF (TS 51.011 9.2.1) */
+	sw = sv_cmd(fv, 0xF2, 0x00, 0x00, 22, NULL, 0, rsp, &n);
+	if (!sv_ok(sw))
+		return sv_throw(vm, sw, SV_FILE);
+	return sv_out(vm, jc_arg_ref(a, 1), a[2], a[3], rsp, n, r);
+}
+
+/* readBinary(short fileOffset, byte[] resp, short off, short len): in
+ * READ BINARY commands of up to 255 bytes */
+static int sv_read_binary(ARGS)
+{
+	struct ss_fileview *fv;
+	struct jc_obj *o;
+	uint8_t *d, buf[256];
+	int16_t off = a[1], len = a[4], done = 0;
+	uint16_t sw;
+
+	if (out_array(vm, jc_arg_ref(a, 2), a[3], len, &d, &o) < 0)
+		return -1;
+	if (off < 0)
+		return jc_throw(vm, JC_EXC_SIM_VIEW, SVE_OUT_OF_FILE_BOUNDARIES);
+	fv = fv_get(vm, jc_arg_ref(a, 0));
+	if (!fv)
+		return -1;
+	while (done < len) {
+		int16_t n = len - done > 255 ? 255 : len - done;
+		int32_t at = (int32_t)off + done;
+		size_t got = sizeof(buf);
+
+		if (at > 0x7FFF)
+			return jc_throw(vm, JC_EXC_SIM_VIEW, SVE_OUT_OF_FILE_BOUNDARIES);
+		sw = sv_cmd(fv, 0xB0, (uint8_t)(at >> 8), (uint8_t)at, (uint8_t)n, NULL, 0, buf, &got);
+		if (!sv_ok(sw))
+			return sv_throw(vm, sw, SV_FILE);
+		if (got != (size_t)n)
+			return jc_throw(vm, JC_EXC_SIM_VIEW, SVE_OUT_OF_FILE_BOUNDARIES);
+		if (jc_heap_write(vm, o, d + done, buf, (size_t)n, false) < 0)
+			return -1;
+		done += n;
+	}
+	r[0] = (jc_word)(a[3] + len);
+	return 0;
+}
+
+static int sv_update_binary(ARGS)
+{
+	struct ss_fileview *fv;
+	const uint8_t *d;
+	int16_t off = a[1], len = a[4], done = 0;
+	uint16_t sw;
+
+	(void)r;
+	if (in_array(vm, jc_arg_ref(a, 2), a[3], len, &d) < 0)
+		return -1;
+	if (off < 0)
+		return jc_throw(vm, JC_EXC_SIM_VIEW, SVE_OUT_OF_FILE_BOUNDARIES);
+	fv = fv_get(vm, jc_arg_ref(a, 0));
+	if (!fv)
+		return -1;
+	while (done < len) {
+		int16_t n = len - done > 255 ? 255 : len - done;
+		int32_t at = (int32_t)off + done;
+
+		if (at > 0x7FFF)
+			return jc_throw(vm, JC_EXC_SIM_VIEW, SVE_OUT_OF_FILE_BOUNDARIES);
+		sw = sv_cmd(fv, 0xD6, (uint8_t)(at >> 8), (uint8_t)at, (uint8_t)n, d + done, (size_t)n, NULL, NULL);
+		if (!sv_ok(sw))
+			return sv_throw(vm, sw, SV_FILE);
+		done += n;
+	}
+	return 0;
+}
+
+/* the current record EF of the view: its structure and record length */
+static int sv_record_ef(struct jc_vm *vm, struct ss_fileview *fv, uint8_t *structure, uint16_t *rec_len)
+{
+	uint16_t records;
+	uint32_t size;
+
+	if (!ss_fv_ef(fv, structure, rec_len, &records, &size))
+		return jc_throw(vm, JC_EXC_SIM_VIEW, SVE_NO_EF_SELECTED);
+	if (*structure == 0x00)
+		return jc_throw(vm, JC_EXC_SIM_VIEW, SVE_FILE_INCONSISTENT);
+	return 0;
+}
+
+static bool sv_mode(int8_t mode)
+{
+	return mode == 0x02 || mode == 0x03 || mode == 0x04;
+}
+
+/* readRecord(short rec, byte mode, short recOffset, byte[] resp, short off,
+ * short len): READ RECORD of the whole record, the part asked for */
+static int sv_read_record(ARGS)
+{
+	struct ss_fileview *fv;
+	struct jc_obj *o;
+	uint8_t *d, buf[256], structure;
+	int16_t rec = a[1], roff = a[3], len = a[6];
+	uint16_t rl, sw;
+	size_t got = sizeof(buf);
+
+	if (out_array(vm, jc_arg_ref(a, 4), a[5], len, &d, &o) < 0)
+		return -1;
+	fv = fv_get(vm, jc_arg_ref(a, 0));
+	if (!fv || sv_record_ef(vm, fv, &structure, &rl) < 0)
+		return -1;
+	if (!sv_mode((int8_t)a[2]))
+		return jc_throw(vm, JC_EXC_SIM_VIEW, SVE_INVALID_MODE);
+	if (roff < 0 || (int32_t)roff + len > rl)
+		return jc_throw(vm, JC_EXC_SIM_VIEW, SVE_OUT_OF_RECORD_BOUNDARIES);
+	if (rec < 0 || rec > 255)
+		return jc_throw(vm, JC_EXC_SIM_VIEW, SVE_RECORD_NUMBER_NOT_AVAILABLE);
+	sw = sv_cmd(fv, 0xB2, (uint8_t)rec, (uint8_t)a[2], (uint8_t)rl, NULL, 0, buf, &got);
+	if (!sv_ok(sw))
+		return sv_throw(vm, sw, SV_RECORD);
+	if (got < (size_t)rl)
+		return jc_throw(vm, JC_EXC_SIM_VIEW, SVE_INTERNAL_ERROR);
+	if (len && jc_heap_write(vm, o, d, buf + roff, (size_t)len, false) < 0)
+		return -1;
+	r[0] = (jc_word)(a[5] + len);
+	return 0;
+}
+
+/* updateRecord(short rec, byte mode, short recOffset, byte[] data, short
+ * off, short len): UPDATE RECORD of the whole record; for a part, READ
+ * RECORD of the record first, then UPDATE RECORD of that record */
+static int sv_update_record(ARGS)
+{
+	struct ss_fileview *fv;
+	const uint8_t *d;
+	uint8_t buf[256], structure;
+	int16_t rec = a[1], roff = a[3], len = a[6];
+	uint16_t rl, sw;
+	size_t got = sizeof(buf);
+
+	(void)r;
+	if (in_array(vm, jc_arg_ref(a, 4), a[5], len, &d) < 0)
+		return -1;
+	fv = fv_get(vm, jc_arg_ref(a, 0));
+	if (!fv || sv_record_ef(vm, fv, &structure, &rl) < 0)
+		return -1;
+	if (!sv_mode((int8_t)a[2]))
+		return jc_throw(vm, JC_EXC_SIM_VIEW, SVE_INVALID_MODE);
+	if (roff < 0 || (int32_t)roff + len > rl)
+		return jc_throw(vm, JC_EXC_SIM_VIEW, SVE_OUT_OF_RECORD_BOUNDARIES);
+	if (rec < 0 || rec > 255)
+		return jc_throw(vm, JC_EXC_SIM_VIEW, SVE_RECORD_NUMBER_NOT_AVAILABLE);
+	if (roff == 0 && len == (int16_t)rl) {
+		sw = sv_cmd(fv, 0xDC, (uint8_t)rec, (uint8_t)a[2], (uint8_t)rl, d, rl, NULL, NULL);
+		return sv_ok(sw) ? 0 : sv_throw(vm, sw, SV_RECORD);
+	}
+	/* a cyclic EF is updated as a whole, its previous record */
+	if (structure == 0x03)
+		return jc_throw(vm, JC_EXC_SIM_VIEW, SVE_OUT_OF_RECORD_BOUNDARIES);
+	sw = sv_cmd(fv, 0xB2, (uint8_t)rec, (uint8_t)a[2], (uint8_t)rl, NULL, 0, buf, &got);
+	if (!sv_ok(sw))
+		return sv_throw(vm, sw, SV_RECORD);
+	if (got < (size_t)rl)
+		return jc_throw(vm, JC_EXC_SIM_VIEW, SVE_INTERNAL_ERROR);
+	memcpy(buf + roff, d, (size_t)len);
+	/* the record read: the one of absolute mode, which leaves the record
+	 * pointer, or the current one that NEXT or PREVIOUS made it */
+	sw = sv_cmd(fv, 0xDC, (uint8_t)a[2] == 0x04 ? (uint8_t)rec : 0x00, 0x04, (uint8_t)rl, buf, rl, NULL, NULL);
+	return sv_ok(sw) ? 0 : sv_throw(vm, sw, SV_RECORD);
+}
+
+/* seek(byte mode, byte[] patt, short off, short len): SEEK of type 2, the
+ * number of the record found */
+static int sv_seek(ARGS)
+{
+	struct ss_fileview *fv;
+	const uint8_t *d;
+	uint8_t structure, num[4];
+	int16_t len = a[4];
+	uint16_t rl, sw;
+	size_t got = sizeof(num);
+
+	if (in_array(vm, jc_arg_ref(a, 2), a[3], len, &d) < 0)
+		return -1;
+	fv = fv_get(vm, jc_arg_ref(a, 0));
+	if (!fv || sv_record_ef(vm, fv, &structure, &rl) < 0)
+		return -1;
+	if ((uint8_t)a[1] > 0x03)
+		return jc_throw(vm, JC_EXC_SIM_VIEW, SVE_INVALID_MODE);
+	if (len > (int16_t)rl)
+		return jc_throw(vm, JC_EXC_SIM_VIEW, SVE_OUT_OF_RECORD_BOUNDARIES);
+	if (len == 0)
+		return jc_throw(vm, JC_EXC_SIM_VIEW, SVE_PATTERN_NOT_FOUND);
+	sw = sv_cmd(fv, 0xA2, 0x00, (uint8_t)(0x10 | a[1]), (uint8_t)len, d, (size_t)len, num, &got);
+	if (!sv_ok(sw))
+		return sv_throw(vm, sw, SV_SEEK);
+	if (got < 1)
+		return jc_throw(vm, JC_EXC_SIM_VIEW, SVE_INTERNAL_ERROR);
+	r[0] = (jc_word)num[0];
+	return 0;
+}
+
+/* increase(byte[] incr, short off, byte[] resp, short respOff): the new
+ * value of the record (INCREASE answers it with the value added) */
+static int sv_increase(ARGS)
+{
+	struct ss_fileview *fv;
+	struct jc_obj *o;
+	const uint8_t *v;
+	uint8_t *d, buf[256 + 3], structure;
+	uint16_t rl, sw, l;
+	size_t got = sizeof(buf);
+	int16_t n;
+
+	if (in_array(vm, jc_arg_ref(a, 1), a[2], 3, &v) < 0)
+		return -1;
+	if (jc_byte_array(vm, jc_arg_ref(a, 3), JC_ACC_WRITE, &d, &l, &o) < 0)
+		return -1;
+	fv = fv_get(vm, jc_arg_ref(a, 0));
+	if (!fv || sv_record_ef(vm, fv, &structure, &rl) < 0)
+		return -1;
+	if (jc_check_range(vm, a[4], (int16_t)rl, l) < 0)
+		return -1;
+	sw = sv_cmd(fv, 0x32, 0x00, 0x00, 3, v, 3, buf, &got);
+	if (!sv_ok(sw))
+		return sv_throw(vm, sw, SV_RECORD);
+	n = got >= 3 ? (int16_t)(got - 3) : 0;
+	if (n > (int16_t)rl)
+		n = (int16_t)rl;
+	if (n && jc_heap_write(vm, o, d + a[4], buf, (size_t)n, false) < 0)
+		return -1;
+	r[0] = (jc_word)n;
+	return 0;
+}
+
+static int sv_simple(struct jc_vm *vm, jc_word *a, uint8_t ins)
+{
+	struct ss_fileview *fv = fv_get(vm, jc_arg_ref(a, 0));
+	uint16_t sw;
+
+	if (!fv)
+		return -1;
+	sw = sv_cmd(fv, ins, 0x00, 0x00, 0x00, NULL, 0, NULL, NULL);
+	return sv_ok(sw) ? 0 : sv_throw(vm, sw, SV_FILE);
+}
+
+static int sv_invalidate(ARGS)
+{
+	(void)r;
+	return sv_simple(vm, a, 0x04);
+}
+
+static int sv_rehabilitate(ARGS)
+{
+	(void)r;
+	return sv_simple(vm, a, 0x44);
+}
+
+/* ------------------------------------------------------------------------
  * Classes and table
  * ---------------------------------------------------------------------- */
 
@@ -1111,6 +1602,16 @@ const struct jc_hidden_def jc_hidden_adminfileview = { "jcre/FileViewAdmin",
 						       19,
 						       m_afv };
 
+static const struct jc_api_method m_sv[] = {
+	{ 0, 0, "status([BSS)S" },	   { 1, 0, "increase([BS[BS)S" },
+	{ 2, 0, "invalidate()V" },	   { 3, 0, "rehabilitate()V" },
+	{ 4, 0, "readRecord(SBS[BSS)S" },  { 5, 0, "updateRecord(SBS[BSS)V" },
+	{ 6, 0, "select(S[BSS)S" },	   { 7, 0, "select(S)V" },
+	{ 8, 0, "seek(B[BSS)S" },	   { 9, 0, "readBinary(S[BSS)S" },
+	{ 10, 0, "updateBinary(S[BSS)V" },
+};
+const struct jc_hidden_def jc_hidden_simview = { SIM_VIEW, "java/lang/Object", { "sim/access/SIMView" }, 11, 11, m_sv };
+
 #define N(c, s, f)               \
 	{                        \
 		c, s, f, 0, 0, 0 \
@@ -1135,6 +1636,21 @@ const struct jc_native jc_natives_uicc[] = {
 	  get_adf_admin_view_aid),
 	N(ACC "fileadministration/AdminFileViewBuilder",
 	  "getTheAdminFileView([BSBB)Luicc/access/fileadministration/AdminFileView;", get_adf_admin_view_bytes),
+	{ "sim/access/SIMViewException", "<init>(S)V", ex_init, 0, 0, 0 },
+	N("sim/access/SIMViewException", "throwIt(S)V", sve_throw),
+	N("sim/access/SIMSystem", "getTheSIMView()Lsim/access/SIMView;", get_sim_view),
+	{ SIM_VIEW, NULL, jc_no_new, FV_CELLS, FV_APP, 2 },
+	N(SIM_VIEW, "select(S[BSS)S", sv_select_fci),
+	N(SIM_VIEW, "select(S)V", sv_select),
+	N(SIM_VIEW, "status([BSS)S", sv_status),
+	N(SIM_VIEW, "readBinary(S[BSS)S", sv_read_binary),
+	N(SIM_VIEW, "updateBinary(S[BSS)V", sv_update_binary),
+	N(SIM_VIEW, "readRecord(SBS[BSS)S", sv_read_record),
+	N(SIM_VIEW, "updateRecord(SBS[BSS)V", sv_update_record),
+	N(SIM_VIEW, "seek(B[BSS)S", sv_seek),
+	N(SIM_VIEW, "increase([BS[BS)S", sv_increase),
+	N(SIM_VIEW, "invalidate()V", sv_invalidate),
+	N(SIM_VIEW, "rehabilitate()V", sv_rehabilitate),
 	{ "jcre/FileView", NULL, jc_no_new, FV_CELLS, FV_APP, 2 },
 	{ "jcre/FileViewAdmin", NULL, jc_no_new, FV_CELLS, FV_APP, 2 },
 	V("select(S[BSS)S", fv_select_fcp),

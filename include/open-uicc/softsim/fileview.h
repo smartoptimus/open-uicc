@@ -54,6 +54,17 @@ bool ss_fv_path(struct ss_fileview *fv, uint8_t *path, size_t *path_len, uint8_t
 /*! STATUS: the FCP of the current DF */
 uint16_t ss_fv_status(struct ss_fileview *fv, uint8_t *fcp, size_t *fcp_len);
 
+/*! A command of the GSM interface (class 'A0', 3GPP TS 51.011 9) on the
+ *  view, for the SIM API of 3GPP TS 43.019: cmd is the header with P3 and
+ *  the data; a '9FXX' answer is followed by GET RESPONSE, whose status word
+ *  is returned. The response data go to out (at most *out_len bytes, set
+ *  to the length). */
+uint16_t ss_fv_gsm(struct ss_fileview *fv, const uint8_t *cmd, size_t cmd_len, uint8_t *out, size_t *out_len);
+/*! The current EF of the view: its structure ('00' transparent, '01' linear
+ *  fixed, '03' cyclic, as TS 51.011 9.2.1), its record length and number
+ *  of records, or its size; false without a current EF */
+bool ss_fv_ef(struct ss_fileview *fv, uint8_t *structure, uint16_t *rec_len, uint16_t *records, uint32_t *size);
+
 uint16_t ss_fv_read_binary(struct ss_fileview *fv, uint16_t offset, uint8_t *data, size_t len);
 uint16_t ss_fv_update_binary(struct ss_fileview *fv, uint16_t offset, const uint8_t *data, size_t len);
 /*! mode: '02' next, '03' previous, '04' absolute (record 0: current) */

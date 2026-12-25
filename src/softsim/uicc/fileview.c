@@ -22,6 +22,7 @@
 #include <open-uicc/softsim/log.h>
 #include <open-uicc/softsim/mem.h>
 #include <open-uicc/softsim/softsim.h>
+#include <open-uicc/softsim/storage.h>
 #include <open-uicc/softsim/utils.h>
 #include "applet.h"
 #include "cat_re.h"
@@ -512,6 +513,67 @@ bool ss_fv_path(struct ss_fileview *fv, uint8_t *path, size_t *path_len, uint8_t
 uint16_t ss_fv_status(struct ss_fileview *fv, uint8_t *fcp, size_t *fcp_len)
 {
 	return xfer(fv, 0xF2, 0x00, 0x00, NULL, 0, true, 0, fcp, fcp_len);
+}
+
+uint16_t ss_fv_gsm(struct ss_fileview *fv, const uint8_t *cmd, size_t cmd_len, uint8_t *out, size_t *out_len)
+{
+	uint8_t buf[5 + 255], rsp[2 + 258], gr[5] = { 0xA0, 0xC0, 0x00, 0x00, 0x00 };
+	size_t used, n, room = out_len ? *out_len : 0;
+	uint16_t sw;
+
+	if (out_len)
+		*out_len = 0;
+	if (cmd_len < 5 || cmd_len > sizeof(buf) || (cmd_len > 5 && cmd_len != 5u + cmd[4]))
+		return SS_SW_ERR_LENGTH;
+	memcpy(buf, cmd, cmd_len);
+	buf[0] = 0xA0;
+	used = cmd_len;
+	n = ss_transact(fv->ctx, rsp, sizeof(rsp), buf, &used);
+	if (n < 2)
+		return SS_SW_ERR_UNKNOWN;
+	sw = (uint16_t)(rsp[n - 2] << 8 | rsp[n - 1]);
+	n -= 2;
+	if ((sw >> 8) == 0x9F) {
+		gr[4] = (uint8_t)sw;
+		used = sizeof(gr);
+		n = ss_transact(fv->ctx, rsp, sizeof(rsp), gr, &used);
+		if (n < 2)
+			return SS_SW_ERR_UNKNOWN;
+		sw = (uint16_t)(rsp[n - 2] << 8 | rsp[n - 1]);
+		n -= 2;
+	}
+	if (out_len) {
+		if (n > room)
+			n = room;
+		if (n)
+			memcpy(out, rsp, n);
+		*out_len = n;
+	}
+	return sw;
+}
+
+bool ss_fv_ef(struct ss_fileview *fv, uint8_t *structure, uint16_t *rec_len, uint16_t *records, uint32_t *size)
+{
+	struct ss_list *path = &view_lchan(fv)->fs_path;
+	const struct ss_file *f = ss_get_file_from_path(path);
+	const struct ss_fcp_file_descr *d;
+
+	*structure = 0;
+	*rec_len = 0;
+	*records = 0;
+	*size = 0;
+	if (!f || !f->fcp_file_descr || f->fcp_file_descr->type == SS_FCP_DF_OR_ADF)
+		return false;
+	d = f->fcp_file_descr;
+	if (d->structure == SS_FCP_LINEAR_FIXED || d->structure == SS_FCP_CYCLIC) {
+		*structure = d->structure == SS_FCP_CYCLIC ? 0x03 : 0x01;
+		*rec_len = (uint16_t)d->record_len;
+		*records = (uint16_t)d->number_of_records;
+		*size = (uint32_t)d->record_len * d->number_of_records;
+	} else {
+		*size = (uint32_t)ss_storage_get_file_len(path);
+	}
+	return true;
 }
 
 uint16_t ss_fv_read_binary(struct ss_fileview *fv, uint16_t offset, uint8_t *data, size_t len)

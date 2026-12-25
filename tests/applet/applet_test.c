@@ -656,9 +656,9 @@ int main(void)
 	host_expect(&h, "SET STATUS lock application", 0xf0, 0x40, 0x80, APP_AID, NULL, 0x9000);
 	expect("SELECT locked application", "00a4040009" APP_AID "00", NULL, 0x6a82);
 	host_expect(&h, "SET STATUS unlock application", 0xf0, 0x40, 0x00, APP_AID, NULL, 0x9000);
-	host_expect(&h, "SET STATUS application state", 0xf0, 0x40, 0x0f, APP_AID, NULL, 0x9000);
+	host_expect(&h, "SET STATUS application state", 0xf0, 0x40, 0x0f, APP_AID, NULL, 0x6a80);
 	host_expect(&h, "GET STATUS application state", 0xf2, 0x40, 0x02, "4f05a0000000ff",
-		    "e3274f09" APP_AID "9f70010f", 0x9000);
+		    "e3274f09" APP_AID "9f700107", 0x9000);
 	host_expect(&h, "SET STATUS card locked", 0xf0, 0x80, 0x7f, "", NULL, 0x9000);
 	expect("SELECT application, card locked", "00a4040009" APP_AID "00", NULL, 0x6a82);
 	host_expect(&h, "SET STATUS card initialized", 0xf0, 0x80, 0x07, "", NULL, 0x6a80);
@@ -704,7 +704,7 @@ int main(void)
 	host_keys(&h2, 32, 0x40, 0x50, 0x60);
 	assert(host_open(&h2, 0x80, 0x31, 0x13, false, 1) == 0x9000);
 	host_expect(&h2, "GET STATUS applications (AES-256, SL 13)", 0xf2, 0x40, 0x02, "4f00",
-		    ARA_STATUS "e3274f09" APP_AID "9f70010f", 0x9000);
+		    ARA_STATUS "e3274f09" APP_AID "9f700107", 0x9000);
 	host_keys(&h, 24, 0x80, 0x90, 0xa0);
 	/* replace the AES-192 key set by itself with a new KVN */
 	put_key_data(hex, &h2, 0x33, 24, 0x80, false);

@@ -436,6 +436,8 @@ enum jc_exc {
 	JC_EXC_SUSPEND,
 	JC_EXC_SUCI,
 	JC_EXC_GEOLOCATION,
+	JC_EXC_SIM_TOOLKIT,
+	JC_EXC_SIM_VIEW,
 	JC_EXC_COUNT
 };
 
@@ -531,7 +533,9 @@ extern const struct jc_hidden_def jc_hidden_keydes, jc_hidden_keyaes, jc_hidden_
 	jc_hidden_keydsapublic, jc_hidden_keydsaprivate, jc_hidden_keydhpublic, jc_hidden_keydhprivate,
 	jc_hidden_keyecpublic, jc_hidden_keyecprivate, jc_hidden_keyecparams, jc_hidden_keyxecpublic,
 	jc_hidden_keyxecprivate, jc_hidden_keysm4;
-extern const struct jc_hidden_def jc_hidden_fileview, jc_hidden_adminfileview;
+extern const struct jc_hidden_def jc_hidden_fileview, jc_hidden_adminfileview, jc_hidden_simview;
+/* the SIMView objects of an applet back at the MF (jc_uicc.c), at its activation */
+void jc_uicc_sim_activate(struct jc_vm *vm, int applet);
 extern const struct jc_hidden_def jc_hidden_tkedit, jc_hidden_tkberedit, jc_hidden_tkpro, jc_hidden_tkprsp,
 	jc_hidden_tkenv, jc_hidden_tkenvrsp, jc_hidden_tkreg, jc_hidden_tktcap, jc_hidden_gpreg, jc_hidden_gpsc,
 	jc_hidden_gpcvm, jc_hidden_gpopen, jc_hidden_geoloc, jc_hidden_geoinfo;
@@ -721,15 +725,18 @@ struct jc_vm {
 	const uint8_t *resume_ipc;
 	/* uicc.toolkit (jc_toolkit.c): the handle of the trigger, the applet
 	 * triggered or waiting, the system handlers and their availability
-	 * while it waits, the ToolkitInterface objects of the session, the
-	 * number of the next proactive command */
+	 * while it waits, the ToolkitInterface objects of the session */
 	struct ss_toolkit *tk;
 	int8_t tk_applet;
 	int8_t tk_wait;
-	jc_ref tk_h[5];
+	jc_ref tk_h[9];
 	uint8_t tk_avail;
+	/* a method of sim.toolkit of 3GPP TS 43.019 is running (its
+	 * exceptions are those of sim.toolkit), the applet waits in its
+	 * ProactiveHandler.send() */
+	uint8_t tk_sim;
+	bool tk_wait_sim;
 	jc_ref tk_sio[JC_MAX_APPLETS];
-	uint8_t tk_cmd_num;
 	/* SUSPEND UICC (jc_runtime.c): suspended, a reset since, RESUME
 	 * going on */
 	bool uicc_suspended;

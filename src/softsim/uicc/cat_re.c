@@ -44,6 +44,8 @@
 #define TK_EVENTS_BYTES 17
 #define TK_TIMERS 8
 #define TK_CHANNELS 7
+/* the toolkit applications kept in candidates at a time */
+#define TK_INSTANCES_MAX 32
 
 #define MENU_ENABLED 0x01
 #define MENU_HELP 0x02
@@ -649,13 +651,77 @@ static uint16_t call_app(struct ss_toolkit *tk)
 	return sw;
 }
 
+/* Keep the candidates c[0..n-1] to be triggered when the application
+ * that waits has finished; false when they cannot be kept */
+static bool defer_rest(struct ss_context *ctx, int event, const uint8_t *env, size_t env_len, unsigned int avail,
+		       const struct candidate *c, int n)
+{
+	struct ss_cat_re *re = &ctx->cat_re;
+	int i;
+
+	if (re->defer.on || n > SS_CAT_RE_DEFER_MAX || env_len > sizeof(re->defer.env) ||
+	    re->secured_len > sizeof(re->defer.secured))
+		return false;
+	re->defer.on = true;
+	re->defer.event = event;
+	/* the response to the ENVELOPE is over */
+	re->defer.avail = avail & ~(unsigned int)(AV_ENV_RESPONSE | AV_BUSY);
+	re->defer.env_tag = re->env_tag;
+	re->defer.env_len = env ? env_len : 0;
+	if (env && env_len)
+		memcpy(re->defer.env, env, env_len);
+	re->defer.secured_len = re->secured ? re->secured_len : 0;
+	if (re->defer.secured_len)
+		memcpy(re->defer.secured, re->secured, re->defer.secured_len);
+	for (i = 0; i < n; i++)
+		re->defer.idx[i] = (uint8_t)c[i].idx;
+	re->defer.n = (uint8_t)n;
+	re->defer.next = 0;
+	return true;
+}
+
+/* The applications kept by defer_rest(), while none waits */
+static void run_deferred(struct ss_context *ctx)
+{
+	struct ss_cat_re *re = &ctx->cat_re;
+	struct ss_toolkit tk;
+	bool was_busy = re->busy;
+
+	if (!re->defer.on || re->busy)
+		return;
+	re->busy = true;
+	while (re->defer.next < re->defer.n && re->cmd_owner < 0) {
+		struct ss_apdu *none = NULL;
+
+		memset(&tk, 0, sizeof(tk));
+		tk.ctx = ctx;
+		tk.idx = re->defer.idx[re->defer.next++];
+		tk.event = re->defer.event;
+		if (re->defer.avail & AV_ENVELOPE) {
+			tk.env = re->defer.env;
+			tk.env_len = re->defer.env_len;
+			tk.env_tag = re->defer.env_tag;
+		}
+		tk.rsp_apdu = &none;
+		tk.secured = re->defer.secured_len ? re->defer.secured : NULL;
+		tk.secured_len = re->defer.secured_len;
+		tk.proactive = (re->defer.avail & AV_PROACTIVE) && proactive_free(ctx);
+		if (!rec_read(tk.idx, &tk.rec))
+			continue;
+		call_app(&tk);
+	}
+	if (re->defer.next >= re->defer.n)
+		memset(&re->defer, 0, sizeof(re->defer));
+	re->busy = was_busy;
+}
+
 /* Trigger the applications registered to event that pass filter.
  * Returns the number triggered; *busy when the only one asked for
  * REPLY_BUSY and the event allows it. */
 static int trigger(struct ss_context *ctx, int event, const uint8_t *env, size_t env_len, unsigned int avail,
 		   filter_fn filter, const void *arg, struct ss_apdu *apdu, bool *busy)
 {
-	struct candidate c[SS_APPLET_MODULES_MAX * 4];
+	struct candidate c[TK_INSTANCES_MAX];
 	struct ss_applet_instance inst;
 	struct ss_toolkit tk;
 	struct tk_record rec;
@@ -685,6 +751,11 @@ static int trigger(struct ss_context *ctx, int event, const uint8_t *env, size_t
 
 	ctx->cat_re.busy = true;
 	for (i = 0; i < n; i++) {
+		/* the one triggered waits for its TERMINAL RESPONSE: the others
+		 * after it */
+		if (i > 0 && (avail & AV_PROACTIVE) && ctx->cat_re.cmd_owner >= 0 &&
+		    defer_rest(ctx, event, env, env_len, avail, c + i, n - i))
+			break;
 		memset(&tk, 0, sizeof(tk));
 		tk.ctx = ctx;
 		tk.idx = c[i].idx;
@@ -1503,6 +1574,7 @@ static void term_resp(struct ss_context *ctx, uint8_t *data, uint8_t len)
 			tk_finish(&tk);
 		}
 	}
+	run_deferred(ctx);
 	ss_cat_re_poll(ctx);
 }
 
@@ -1571,7 +1643,7 @@ struct menu_item {
  * the order of the Menu Entries' list; an empty list removes the menu */
 static bool send_menu(struct ss_context *ctx)
 {
-	static struct tk_record recs[SS_APPLET_MODULES_MAX * 4];
+	static struct tk_record recs[TK_INSTANCES_MAX];
 	struct menu_item items[SS_ARRAY_SIZE(recs) * TK_MENU_MAX];
 	struct ss_applet_instance inst;
 	static const uint8_t default_attr[4] = { 0x00, 0x00, 0x03, 0x90 };
@@ -1788,7 +1860,7 @@ static void poll_negotiated(struct ss_context *ctx, struct ss_apdu *apdu, uint8_
  * triggered, else the newest. It is deregistered when triggered. */
 static bool trigger_pha(struct ss_context *ctx)
 {
-	struct candidate c[SS_APPLET_MODULES_MAX * 4];
+	struct candidate c[TK_INSTANCES_MAX];
 	struct ss_applet_instance inst;
 	struct ss_toolkit tk;
 	struct tk_record rec;
@@ -1832,6 +1904,14 @@ static bool trigger_pha(struct ss_context *ctx)
 	return true;
 }
 
+/* A proactive command the terminal supports: its bit (byte, b1 = 1) in the
+ * TERMINAL PROFILE (TS 102 223 5.2); none is sent that is not there */
+static bool tp_has(const struct ss_context *ctx, unsigned int byte, unsigned int bit)
+{
+	return byte >= 1 && byte <= sizeof(ctx->proactive.term_profile) &&
+	       (ctx->proactive.term_profile[byte - 1] >> (bit - 1)) & 1;
+}
+
 void ss_cat_re_poll(struct ss_context *ctx)
 {
 	struct ss_cat_re *re = &ctx->cat_re;
@@ -1844,17 +1924,17 @@ void ss_cat_re_poll(struct ss_context *ctx)
 	for (rounds = 0; rounds < 16 && proactive_free(ctx); rounds++) {
 		if (re->menu_dirty) {
 			re->menu_dirty = false;
-			if (send_menu(ctx))
+			if (tp_has(ctx, 4, 6) && send_menu(ctx))
 				continue;
 		}
 		if (re->events_dirty) {
 			re->events_dirty = false;
-			if (send_events(ctx) && !proactive_free(ctx))
+			if (tp_has(ctx, 5, 1) && send_events(ctx) && !proactive_free(ctx))
 				continue;
 		}
 		if (re->poll_dirty) {
 			re->poll_dirty = false;
-			if (send_poll(ctx) && !proactive_free(ctx))
+			if (tp_has(ctx, 3, 6) && send_poll(ctx) && !proactive_free(ctx))
 				continue;
 		}
 		if (!trigger_pha(ctx))
@@ -2458,7 +2538,7 @@ void ss_cat_re_remote_done(struct ss_context *ctx)
 	struct ss_cat_re_update mine[SS_CAT_RE_REMOTE_UPDATES];
 	struct ss_toolkit tk;
 	struct tk_record rec;
-	struct candidate c[SS_APPLET_MODULES_MAX * 4];
+	struct candidate c[TK_INSTANCES_MAX];
 	uint8_t env[200];
 	const uint8_t *aid = NULL;
 	size_t aid_len = 0, len;
@@ -2681,7 +2761,9 @@ static uint16_t parse_params(const uint8_t *params, size_t len, struct tk_params
 	p->timers = v[pos++];
 	p->text = v[pos++];
 	p->menus = v[pos++];
-	if (p->priority == 0 || p->timers > TK_TIMERS || pos + 2u * p->menus + 1 > vlen)
+	/* 'CA' may end after the menu entries (TS 102 226 8.2.1.3.2.1: 6 to n
+	 * bytes); the number of channels comes in '80' of 'EA' */
+	if (p->priority == 0 || p->timers > TK_TIMERS || pos + 2u * p->menus + (sim ? 0 : 1) > vlen)
 		return SS_SW_ERR_DATA;
 	/* more than this card keeps */
 	if (p->menus > TK_MENU_MAX || p->text > TK_TEXT_MAX)
@@ -2692,7 +2774,7 @@ static uint16_t parse_params(const uint8_t *params, size_t len, struct tk_params
 		if (p->slots[i][1] >= 0x80)
 			return SS_SW_ERR_DATA;
 	}
-	p->channels = v[pos++];
+	p->channels = pos < vlen ? v[pos++] : 0;
 	/* more than TS 102 223 allows (TS 102 226 8.2.1.3.2.3) */
 	if (p->channels > TK_CHANNELS)
 		return SS_SW_ERR_DATA;
@@ -2823,6 +2905,18 @@ uint16_t ss_cat_re_install(int idx, const uint8_t *params, size_t len)
 	rec.msl = p.msl;
 	rec.tar_count = p.tar_count;
 	memcpy(rec.tars, p.tars, sizeof(rec.tars));
+	/* without TAR values the TAR of the AID, its bytes 13 to 15 (TS 102 226
+	 * 8.2.1.3.2.7, TS 101 220 annex D), unless another has it */
+#ifndef CONFIG_DISABLE_GP
+	if (!p.tar_count) {
+		struct ss_applet_instance inst;
+
+		if (ss_applet_registry_read(idx, &inst) == 1 && inst.aid_len == 16 && !tar_taken(inst.aid + 12)) {
+			rec.tar_count = 1;
+			memcpy(rec.tars[0], inst.aid + 12, 3);
+		}
+	}
+#endif
 	/* services need EF A011 */
 	svc[0] = p.services;
 	svc[1] = 0;
@@ -2830,6 +2924,21 @@ uint16_t ss_cat_re_install(int idx, const uint8_t *params, size_t len)
 		return SS_SW_ERR_NO_SPACE;
 	mx_clear(idx);
 	return rec_write(idx, &rec) < 0 ? SS_SW_ERR_MEMORY : SS_SW_OK;
+}
+
+void ss_cat_re_state_changed(struct ss_context *ctx, int idx)
+{
+	struct ss_context *mc = main_ctx(ctx);
+	struct tk_record rec;
+	unsigned int j;
+
+	if (!mc || !rec_read(idx, &rec))
+		return;
+	for (j = 0; j < TK_MENU_MAX; j++)
+		if (rec.menu[j].order)
+			mc->cat_re.menu_dirty = true;
+	mc->cat_re.events_dirty = true;
+	mc->cat_re.poll_dirty = true;
 }
 
 void ss_cat_re_uninstall(struct ss_context *ctx, int idx)

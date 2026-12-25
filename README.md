@@ -130,7 +130,9 @@ What the card does
   3GPP TS 31.130 (the (U)SAT events, the USATEnvelopeHandler), `uicc.usim.suci` (an
   applet's SUCICalculator answers GET IDENTITY) and `uicc.usim.geolocation` (GEOGRAPHICAL
   LOCATION REQUEST, the location of the reporting envelope in GAD shapes or NMEA
-  sentences); the GlobalPlatform Card API
+  sentences); the SIM API for Java Card of 3GPP TS 43.019 (`sim.toolkit`: the registry
+  from the applet's constructor on, the system handlers, MEProfile, processToolkit(byte);
+  `sim.access`: the SIMView on the GSM interface); the GlobalPlatform Card API
   (`org.globalplatform`: GPSystem, GPRegistryEntry with the privileges, the SecureChannel
   of the ISD with SCP03 and SCP02 sessions for applets, personalization data through
   Application and Personalization, the PINs of the card as CVMs, Global Services of applets
@@ -155,8 +157,8 @@ What the card does
   RETRIEVE DATA and SET DATA of BER-TLV files.
 
 **Not there (yet)**: of the Java Card platform the other optional packages; of the
-`uicc.usim.*` API of TS 31.130 the SUCI of a calculator in the 5G NSWO context, `sim.*` of
-TS 43.019, Java Card RMI and extended length APDUs; access
+`uicc.usim.*` API of TS 31.130 the SUCI of a calculator in the 5G NSWO context, Java Card
+RMI and extended length APDUs; access
 rules from the file system (ARF) in the ARA-M's answers,
 R-MAC for SCP02 and SCP81, supplementary security domains, BIP, eUICC (SGP.22/32); COMP128-2
 and COMP128-3 for the SIM's RUN GSM ALGORITHM (described for implementers in

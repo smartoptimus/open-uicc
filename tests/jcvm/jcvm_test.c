@@ -74,14 +74,15 @@ static const struct {
 	{ "toolkit", cap_toolkit, sizeof(cap_toolkit) },
 	{ "gp", cap_gp, sizeof(cap_gp) },
 	{ "usat", cap_usat, sizeof(cap_usat) },
+	{ "sim", cap_sim, sizeof(cap_sim) },
 };
 
 #ifdef JCVM_TEST_SUSPEND
 /* jcvm_suspend: without CONFIG_DISABLE_SUSPEND only */
 static const char *const scripts[] = { "uicc_suspend" };
 #elif defined(JCVM_TEST_USAT)
-/* jcvm_usat: secured packets, without CONFIG_DISABLE_SMS only */
-static const char *const scripts[] = { "usat_toolkit" };
+/* jcvm_usat: secured packets, sim.toolkit; without CONFIG_DISABLE_SMS only */
+static const char *const scripts[] = { "usat_toolkit", "sim_toolkit" };
 #else
 static const char *const scripts[] = { "basic",
 				       "shared",

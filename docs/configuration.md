@@ -184,7 +184,9 @@ Linear fixed, one record of 255 bytes for each record of `a007` (`struct tk_reco
 with UICC toolkit parameters (TS 102 226 §8.2.1.3.2.2.1, tag `EA`/`80`, or the SIM
 toolkit parameters `EF`/`CA`) writes it: priority, number of timers, longest menu text
 (at most 20), menu entries (at most 4, position and item identifier each), channels
-(at most 7), MSL and TARs (at most 3). The application then adds its registrations:
+(at most 7), MSL and TARs (at most 3). `CA` may end after the menu entries (TS 102 226
+§8.2.1.3.2.1: 6 to n bytes). Without TAR values an AID of 16 bytes gives the TAR, its bytes
+13 to 15 (§8.2.1.3.2.7), unless another application has it. The application then adds its registrations:
 events, menu entries with their place in the Menu Entries' list, timers, a poll
 interval, files for the file events. EF.ARR record 6.
 
@@ -563,7 +565,9 @@ Linear fixed, 11-byte records, `struct cntr_record` in `uicc_remote_cmd.c`.
 | 3 | 3 | TAR mask (`FFFFFF` = exact match) |
 | 6 | 5 | CNTR: the last accepted counter |
 
-When the counter reaches `FFFFFFFFFF`, the TAR is blocked (PoR status `04`).
+When the counter reaches `FFFFFFFFFF`, the TAR is blocked (PoR status `04`). A record is
+needed only for the counter modes that check the counter (SPI1 b5b4 `10`, `11`); with
+`00` and `01` the counter is ignored and not stored (TS 102 225 §5.1.4).
 Default: `B00011`, `B00012` and `000000`, each with the exact TAR, and `C00000` with
 mask `F00000`: one counter for the TARs of toolkit applications (TS 31.130 formatted
 events). A toolkit application's TAR needs no record in `a004`: its MSL comes from the

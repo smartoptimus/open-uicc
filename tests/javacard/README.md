@@ -6,7 +6,8 @@ test `javacard` run. The uicc and toolkit applets also need the files of ETSI TS
 (`UICC_API`: the jar of its Annex A and the export files of its Annex B), the gp applets
 the GlobalPlatform Card API org.globalplatform 1.8 (`GP_API`: its jar and `exports23`), the usat applet
 the files of 3GPP TS 31.130 (`USIM_API`: the sources of its Annex A in `src`, compiled here, and the
-export files of its Annex B in `exp`). `build.sh` compiles them with a JDK and converts them with the
+export files of its Annex B in `exp`), the sim applet the files of 3GPP TS 43.019 (`SIM_API`: its
+Annex A sources in `Annex_A_java`, its Annex B export files in `Annex_B_Export_Files`). `build.sh` compiles them with a JDK and converts them with the
 converter of the Java Card Development Kit Tools into CAP files, and writes their load
 file data blocks into `tests/jcvm/caps.h`, which is part of the repository, so the
 tests need no development kit.
@@ -22,6 +23,7 @@ tests need no development kit.
 | `org.openuicc.jctest.toolkit` | `F05549434370` | `F0554943437001` | The toolkit of ETSI TS 102 241 (`uicc.toolkit`): registration at its installation, a log of the events it is triggered on with what their handlers give, the registry and the handlers in commands (INS '70' to '73'); status words `66xx` ToolkitException |
 | `org.openuicc.jctest.gp` | `F05549434380` | `F0554943438001`, `F0554943438002` | The GlobalPlatform Card API (`org.globalplatform`, converted with its export files): GPSystem and GPRegistryEntry (INS '30' to '39'), the SecureChannel ('50', '82', '3A' to '3F'), CVMs and Global Services ('40' to '4F') in commands, personalization data through Personalization (`…01`) and Application (`…02`, also a Global Services Application with GpCvm and Echo; `…03` another instance) |
 | `org.openuicc.jctest.usat` | `F05549434390` | `F0554943439001` | `uicc.usim.toolkit` of 3GPP TS 31.130: the (U)SAT events with TAR `C00021`, a log of the USATEnvelopeHandler of each (INS '30'); status words `66xx` ToolkitException; `uicc.usim.suci`: the applet as SUCICalculator (INS '32' to '34'), `69xx` SUCIException; `uicc.usim.geolocation`: the parameters (INS '35'), a request on EVENT_DOWNLOAD_USER_ACTIVITY and the listener in the log, `6Axx` GeoLocationException (converted with `-i`) |
+| `org.openuicc.jctest.sim` | `F055494343A0` | `F055494343A001` | The SIM API for Java Card of 3GPP TS 43.019 (`sim.toolkit`, `sim.access`; script `sim_toolkit` in `jcvm_usat`): the registry taken in the constructor before `register()`, the handlers in `processToolkit(byte)` with a log (INS '30'), the registry ('32'), MEProfile ('33'), the handlers outside `processToolkit()` ('34'), the exceptions ('35'), the SIMView with a path per command ('31'); status words `64xx` SIMViewException, `66xx` ToolkitException of `sim.toolkit` |
 | `org.openuicc.jctest.crypto` | `F05549434350` | `F0554943435001` | `javacard.security` and `javacardx.crypto` (API 3.2, converted with `-target 3.2.0`): keys, key pairs, Signature, Cipher, AEADCipher, MessageDigest, KeyAgreement, RandomData, Checksum and the one-shot objects in numbered slots, one operation per command; status words `6Axx` CryptoException (`xx` the reason), `6Bxx` another CardRuntimeException, `6F01`..`6FFF` other exceptions |
 
 The expected answers of `tests/jcvm/*.script` (`jcvm_test.ok`) come from the

@@ -13,7 +13,8 @@ struct ss_apdu;
 struct ss_lchan;
 struct ss_context;
 
-#define SS_APPLET_MODULES_MAX 8
+/* applet classes of the loaded packages (a package has up to 32) */
+#define SS_APPLET_MODULES_MAX 32
 /* modules built into the firmware: the ARA (ara.c) */
 #define SS_APPLET_BUILTIN 1
 #define SS_APPLET_MODULES_ALL (SS_APPLET_MODULES_MAX + SS_APPLET_BUILTIN)

@@ -268,6 +268,7 @@ static uint16_t run_process(struct jc_vm *vm, int applet, struct ss_applet_cmd *
 
 	apdu_setup(vm, cmd, selecting);
 	vm->current_applet = (int8_t)applet;
+	jc_uicc_sim_activate(vm, applet);
 	if (call_applet(vm, applet, TOK_PROCESS, &arg, 1, NULL) < 0)
 		sw = exception_sw(vm);
 	if (end_tx(vm))
@@ -1122,6 +1123,23 @@ static uint16_t delete_elf(const uint8_t *elf_aid, size_t elf_aid_len)
 	return SW_OK;
 }
 
+static bool elf_at(unsigned int idx, uint8_t *aid, size_t *aid_len)
+{
+	struct jc_vm *vm = &jc_vm;
+	unsigned int s, k = 0;
+
+	for (s = JC_API_SLOTS; s < JC_MAX_PACKAGES; s++) {
+		const struct jc_pkg *p = &vm->pkgs[s];
+
+		if (!p->used || p->api || k++ != idx)
+			continue;
+		memcpy(aid, p->aid, p->aid_len);
+		*aid_len = p->aid_len;
+		return true;
+	}
+	return false;
+}
+
 static void power_up(void)
 {
 	struct jc_vm *vm = &jc_vm;
@@ -1270,6 +1288,7 @@ static const struct ss_applet_loader jc_loader = {
 	.load_begin = load_begin,
 	.load_block = load_block,
 	.delete_elf = delete_elf,
+	.elf_at = elf_at,
 	.power_up = power_up,
 	.suspend = jc_suspend,
 };

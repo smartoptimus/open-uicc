@@ -75,6 +75,9 @@ struct ss_ussd_rx {
 };
 
 /* State of the CAT Runtime Environment in a card session */
+#define SS_CAT_RE_DEFER_MAX 32
+#define SS_CAT_RE_DEFER_SECURED 512
+
 struct ss_cat_re {
 	/* TERMINAL PROFILE received: a CAT session */
 	bool session;
@@ -110,6 +113,21 @@ struct ss_cat_re {
 	/* the secured data of a _FORMATTED_ event being triggered */
 	const uint8_t *secured;
 	size_t secured_len;
+	/* the applications still to be triggered on an event after one
+	 * that waits for the TERMINAL RESPONSE of its proactive command
+	 * (TS 102 241 6.2: one after the other), with a copy of the ENVELOPE
+	 * and of the secured data */
+	struct {
+		bool on;
+		int event;
+		unsigned int avail;
+		uint8_t env_tag;
+		uint8_t n, next;
+		uint8_t idx[SS_CAT_RE_DEFER_MAX];
+		size_t env_len, secured_len;
+		uint8_t env[256];
+		uint8_t secured[SS_CAT_RE_DEFER_SECURED];
+	} defer;
 	/* the SMS-PP, Cell Broadcast or USSD download ENVELOPE being
 	 * processed */
 	const uint8_t *env;
@@ -173,3 +191,7 @@ uint16_t ss_cat_re_install(int idx, const uint8_t *params, size_t len);
 void ss_cat_re_installed(struct ss_context *ctx, int idx);
 /* DELETE of an application */
 void ss_cat_re_uninstall(struct ss_context *ctx, int idx);
+/*! The life cycle state of application idx changed (made selectable,
+ *  locked, unlocked): the menu, event list and poll interval it has a part
+ *  in are told to the terminal again */
+void ss_cat_re_state_changed(struct ss_context *ctx, int idx);

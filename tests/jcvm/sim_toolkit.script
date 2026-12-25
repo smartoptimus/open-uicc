@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+# sim.toolkit and sim.access of 3GPP TS 43.019 (tests/javacard sim applet):
+# the registry taken in the constructor before Applet.register(), the
+# ToolkitException and SIMViewException of the SIM API, MEProfile, the
+# system handlers in processToolkit(byte) (the log '30': event, then what it
+# gives), the applet waiting in ProactiveHandler.send(), and the SIMView on
+# the GSM interface, back at the MF at each activation. The SIM file access
+# and toolkit parameters ('CA' in 'EF'): full access, priority 1, two
+# timers, menu texts of 16 bytes, one menu entry, MSL '00', TAR 'C00031'
+load sim
+install F055494343A0 F055494343A001 F055494343A001 - - - CA0F010001021001010000010003C00031
+select 00A4040007F055494343A00100
+# the constructor: the same entry twice, the menu item, setEvent of
+# EVENT_MENU_SELECTION ('0D' EVENT_NOT_ALLOWED), the same SIMView twice
+built 8036000000
+# outside processToolkit(): HANDLER_NOT_AVAILABLE for each handler
+handlers 8034000000
+# the exceptions of the SIM API
+toolkit-exception 8035000500
+view-exception 8035010700
+# MEProfile before TERMINAL PROFILE: ME_PROFILE_NOT_AVAILABLE
+profile-none 8033000000
+# the CAT session: SET UP MENU, EVENT_PROFILE_DOWNLOAD
+tp 8010000014ffffffffffffffffffffffffffffffffffffffff
+setup-menu 8012000000
+tr-menu 801400000C810301250082028281830100
+setup-events 8012000000
+tr-events 801400000C810301050082028281830100
+log-profile 8030000000
+# MEProfile: bits, past the profile, a mask, a value, a copy
+profile-0 8033000000
+profile-159 8033010002009F
+profile-200 803301000200C8
+profile-mask 8033020002FF01
+profile-value 8033030004000F0004
+profile-value-reversed 80330300040000000C
+profile-copy 803304000400000004
+# a menu selection: DISPLAY TEXT, then GET INPUT; the applet waits for
+# each TERMINAL RESPONSE
+menu 80C2000009D30782020181900180
+display 8012000000
+tr-display 801400000C810301218082028281830100
+input 8012000000
+tr-input 80140000138103012300820282818301008D050431323334
+log-menu 8030000000
+# EVENT_UNFORMATTED_SMS_PP_ENV: the envelope response with the
+# acknowledgement, then with SW1_RP_ERROR
+unformatted-sms 80c2000021d11f820283818b1904039121430004624080119342800a706c61696e2074657874
+log-sms 8030000000
+unformatted-sms-error 80c2000021d11f820283818b1904039121430004624080119342800aee6c61696e2074657874
+log-sms-error 8030000000
+# EVENT_FORMATTED_SMS_PP_ENV: a command packet without security for TAR
+# 'C00031', the secured data 'AABB'
+formatted-sms 80C200002CD12A820283818B2440039121437FF6624080119342801502700000100D00000000C00031000000000000AABB
+log-formatted 8030000000
+# the registry: events, an event list (all or none), timers, poll
+# interval, menu entries
+is-profile-download 8032020100
+event-list 80320300020C0D
+is-mt-call 8032020C00
+event-list-refused 80320300020E07
+is-disconnected 8032020E00
+clear-mt-call 8032010C00
+is-mt-call-cleared 8032020C00
+clear-menu-selection 8032010700
+set-timer-expiration 8032000B00
+timer-1 8032040000
+timer-2 8032040000
+timer-none 8032040000
+release-1 8032050100
+release-unknown 8032050500
+timer-again 8032040000
+poll 8032060002001E
+poll-get 8032070000
+menu-disable 8032098000
+menu-enable 8032088000
+menu-change 80320A80034E6577
+menu-change-unknown 80320A4203414243
+menu-change-long 80320A8011414243444546474849505152535455565758
+menu-init-none 80320B000378797A
+# the SIMView: the MF at each activation (STATUS), DF_GSM, EF_KC
+# (transparent): read, update, invalidate, rehabilitate
+status-mf 803102160100
+select-gsm 8031011603007F20
+# a new activation: the MF again
+status-mf-again 803102160100
+select-kc 8031010F05017F206F20
+read-kc 8031030907027F206F200000
+update-kc 803104000A027F206F200000112233
+read-kc-again 8031030907027F206F200000
+read-kc-past 8031030507027F206F200007
+invalidate-kc 8031090005027F206F20
+read-invalidated 8031030907027F206F200000
+rehabilitate-kc 80310A0005027F206F20
+read-rehabilitated 8031030307027F206F200000
+# EF_ADN (linear fixed, 30 bytes): a whole record, a part of one, past
+# the record, a record that is not there, an invalid mode, SEEK
+update-record-2 8031060026027F106F3A0204004142FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+update-record-1-part 803106000B027F106F3A010402AABBCC
+read-record-1 8031050808027F106F3A010400
+read-record-past 8031050408027F106F3A01041C
+read-record-11 8031050108027F106F3A0B0400
+read-record-mode 8031050108027F106F3A010500
+seek 8031070007027F106F3A4142
+seek-missing 8031070007027F106F3A5A5A
+seek-empty 8031070005027F106F3A
+read-binary-linear 8031030207027F106F3A0000
+# EF_ACM (cyclic, a link to the one of the USIM): INCREASE
+increase 8031080008027F206F39000001
+# no such file; no EF at the MF
+select-unknown 8031000003001234
+read-record-mf 803105010400010400

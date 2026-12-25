@@ -82,7 +82,7 @@ ETSI TS 1xx xxx).
 | [3GPP TS 43.020](https://www.3gpp.org/ftp/Specs/archive/43_series/43.020/43020-h10.zip) | V17.1.0 | Security related network functions | A3 and A8 of the SIM (reference) |
 | [3GPP TS 35.231](https://www.3gpp.org/ftp/Specs/archive/35_series/35.231/35231-h00.zip) | V17.0.0 | Tuak algorithm set: Algorithm specification | Tuak (`src/softsim/milenage`) |
 | [3GPP TS 35.232](https://www.3gpp.org/ftp/Specs/archive/35_series/35.232/35232-h00.zip) | V17.0.0 | Tuak algorithm set: Implementers' test data | Test vectors |
-| [3GPP TS 43.019](https://www.3gpp.org/ftp/Specs/archive/43_series/43.019/43019-600.zip) | V6.0.0 | SIM API for Java Card; Stage 2 | Reference (`sim.*` is not implemented) |
+| [3GPP TS 43.019](https://www.3gpp.org/ftp/Specs/archive/43_series/43.019/43019-600.zip) | V6.0.0 | SIM API for Java Card; Stage 2 | `sim.toolkit` and `sim.access` in the JCVM (`jc_toolkit.c`, `jc_uicc.c`); its Annex A sources and Annex B export files build the test applet `tests/javacard` sim, the export files give `jc_api_tables.c` (`utils/jc_exp2c.py`) |
 | [3GPP TS 51.011](https://www.3gpp.org/ftp/Specs/archive/51_series/51.011/51011-4f0.zip) | V4.15.0 | Specification of the SIM-ME interface | The GSM interface (class `A0`): DF_GSM, its EFs and RUN GSM ALGORITHM of the SIM, the commands of the R-UIM (`uicc_2g.c`) |
 | [3GPP TS 51.014](https://www.3gpp.org/ftp/Specs/archive/51_series/51.014/51014-450.zip) | V4.5.0 | Specification of the SIM Application Toolkit for the SIM-ME interface | Toolkit on the GSM interface |
 
@@ -97,7 +97,7 @@ the scripts that can be run against the card.
 | [3GPP TS 51.017](https://www.3gpp.org/ftp/Specs/archive/51_series/51.017/51017-420.zip) | V4.2.0 | Subscriber Identity Module (SIM); conformance test specification | Card test suite `c51017`: the commands of TS 51.011 on the GSM interface |
 | [3GPP TS 31.048](https://www.3gpp.org/ftp/Specs/archive/31_series/31.048/31048-510.zip) | V5.1.0 | Security mechanisms for the (U)SIM application toolkit; Test specification | The test card `profile/examples/ts31048.apdu` (key sets of 4.4.1, Annex C); its Annex E test area scripts, converted by `utils/ts31048.py`, run in ctest `ts31048` when the archive is in `specs/docs` (they are ETSI's and not in the repository) |
 | [3GPP TS 23.048](https://www.3gpp.org/ftp/Specs/archive/23_series/23.048/23048-590.zip) | V5.9.0 | Security mechanisms for the (U)SIM application toolkit; Stage 2 | The base of TS 31.048 (now TS 31.115, 31.116, ETSI TS 102 225, 102 226) |
-| [3GPP TS 51.013](https://www.3gpp.org/ftp/Specs/archive/51_series/51.013/51013-h00.zip) | V17.0.0 | Test specification for SIM API for Java Card | Reference (`sim.*` is not implemented) |
+| [3GPP TS 51.013](https://www.3gpp.org/ftp/Specs/archive/51_series/51.013/51013-h00.zip) | V17.0.0 | Test specification for SIM API for Java Card | Reference for the tests of `sim.toolkit` and `sim.access` |
 | [3GPP TS 31.124](https://www.3gpp.org/ftp/Specs/archive/31_series/31.124/31124-h50.zip) | V17.5.0 | Mobile Equipment (ME) conformance test specification; USAT conformance test specification | Reference for the toolkit (the terminal side) |
 | [ETSI TS 102 230-2](https://www.etsi.org/deliver/etsi_ts/102200_102299/10223002/17.05.00_60/ts_10223002v170500p.pdf) | V17.5.0 | Smart Cards; UICC-Terminal interface; Physical, electrical and logical test specification; Part 2: UICC features | The TS 102 221 tests that TS 31.122 clause 6 refers to |
 

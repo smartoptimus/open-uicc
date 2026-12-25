@@ -17,7 +17,11 @@ the byte code.
 
 An export root holds the export files as <package>/javacard/<name>.exp. The
 export files come with the development kits of the platform (Java Card, ETSI
-TS 102 241, 3GPP TS 31.130); they are not part of this repository.
+TS 102 241, 3GPP TS 31.130, 3GPP TS 43.019 for sim.access and sim.toolkit, the
+GlobalPlatform Card API); they are not part of this repository. The tables of
+src/softsim/jcvm are made with the export files of Java Card 3.2.0 and the packages
+in the order of jc_api_packages (new ones at the end: the classes keep their
+indexes, which the stored heap holds).
 """
 
 import argparse

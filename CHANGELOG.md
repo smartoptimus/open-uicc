@@ -516,3 +516,29 @@ CC BY-SA 4.0.
   `6CXX` on the T=0 interface (ISO/IEC 7816-3: 256 bytes).
 - Card tests: on T=0 a warning (`62XX`, `63XX`) to a command with data has its data
   fetched by GET RESPONSE.
+- SIM API for Java Card of 3GPP TS 43.019 in the JCVM: `sim.toolkit` (ToolkitRegistry
+  from the constructor on, before `Applet.register()`; the system handlers, sharing the
+  lists of those of `uicc.toolkit`; MEProfile; `processToolkit(byte)` on the Applet
+  object; the ToolkitException of `sim.toolkit`) and `sim.access` (the SIMView of each
+  applet through the GSM interface, under the access domain of its SIM toolkit
+  parameters, at the MF at each activation; SIMViewException from the status words of TS
+  51.011). The API tables come from the export files of its Annex B. Test applet
+  `tests/javacard` sim and script `sim_toolkit` (in `jcvm_usat`).
+- TS 31.048 remote applet management now runs with the test applets: ANA_INS_LOAD,
+  RAM_RAB_CMDS, RAM_RAB_MNGT, RAM_RCC_INPT and RAM_RCC_STRC pass; ANA_INS_INMS and
+  ANA_RAM_CMDS but for Release 17 differences (`tests/ts31048/expected.txt`).
+- CAT runtime: applications registered to one event are triggered one after the other
+  also when one waits for the TERMINAL RESPONSE of its proactive command (the others
+  after it, TS 102 241 6.2); SET UP MENU, SET UP EVENT LIST and POLL INTERVAL only when
+  the TERMINAL PROFILE has them; the menu again after an application is locked,
+  unlocked or made selectable; command number `01` for the commands of applets too.
+- INSTALL: the SIM file access and toolkit parameters (`CA`) may end after the menu
+  entries; without TAR values the TAR comes from bytes 13 to 15 of an AID of 16 bytes;
+  memory limits `C6`, `C7`, `C8` of 2 bytes, or 4 for a value above 32767 (`6A80`
+  otherwise); packages with up to 32 applets (`SS_APPLET_MODULES_MAX`).
+- GlobalPlatform: SET STATUS of an application by the ISD locks with b8 set and unlocks
+  with b8 clear, the other bits ignored, to the current state refused (GP 2.3.1
+  11.10.2.2); load files without applets (libraries) in GET STATUS and DELETE (loader
+  `elf_at()`); GET STATUS also in the response format of older versions (P2 b2 `0`).
+- OTA: a counter record (`a005`) is needed only for the counter modes that check the
+  counter (TS 102 225 5.1.4).

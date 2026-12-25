@@ -2068,10 +2068,16 @@ static int receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_
 		goto out;
 	}
 
-	cntr_record = find_cntr(&p, &cntr_path, &cntr);
-	if (!cntr_record) {
-		rc = SS_SW_WARN_UNCHANGED;
-		goto out;
+	/* a counter is kept for the counter modes that check it; without
+	 * them the counter field is ignored (TS 102 225 5.1.4) */
+	cntr = 0;
+	cntr_record = 0;
+	if (p.cntr_mode == CNTR_HIGHER || p.cntr_mode == CNTR_ONE_HIGHER) {
+		cntr_record = find_cntr(&p, &cntr_path, &cntr);
+		if (!cntr_record) {
+			rc = SS_SW_WARN_UNCHANGED;
+			goto out;
+		}
 	}
 	/* the packet met the MSL of the TAR (a checksum proved the sender, or
 	 * the MSL asks for none): a counter out of range is reported */
@@ -2081,7 +2087,7 @@ static int receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_
 				   SS_SW_WARN_UNCHANGED;
 		goto out;
 	}
-	if (store_cntr(&cntr_path, cntr_record, cntr) < 0) {
+	if (cntr_record && store_cntr(&cntr_path, cntr_record, cntr) < 0) {
 		rc = SS_SW_WARN_UNCHANGED;
 		goto out;
 	}
