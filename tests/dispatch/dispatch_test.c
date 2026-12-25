@@ -57,7 +57,10 @@ int main(void)
 	assert(tpdu("SELECT MF", "00a40004023f00") == 0x612b);
 	assert(tpdu("GET RESPONSE P1 01", "00c0010010") == 0x6b00);
 	assert(tpdu("SELECT MF", "00a40004023f00") == 0x612b);
-	assert(tpdu("GET RESPONSE 00 (all)", "00c0000000") == 0x9000 && rsp_len == 0x2b);
+	/* P3 '00' is 256 bytes on T=0 (ISO/IEC 7816-3 10.3.2): '6CXX' with the
+	 * length there is */
+	assert(tpdu("GET RESPONSE 00 (256 bytes)", "00c0000000") == 0x6c2b);
+	assert(tpdu("GET RESPONSE 2b", "00c000002b") == 0x9000 && rsp_len == 0x2b);
 
 	printf("== response lost on another channel\n");
 	assert(tpdu("MANAGE CHANNEL open", "0070000001") == 0x9000 && rsp[0] == 0x01);

@@ -68,6 +68,11 @@ describes the card, [`handset-test-check.apdu`](examples/handset-test-check.apdu
 [`handset-test-ara.apdu`](examples/handset-test-ara.apdu) check it (ctest
 `profile_handset`).
 
+[`examples/ts31048.apdu`](examples/ts31048.apdu), made by [`ts31048.py`](examples/ts31048.py),
+is the card for the test suite of 3GPP TS 31.048: its key sets and TARs, CHV1 `1111`
+and DF_SIMTEST `0319` with its test EFs ([docs/card-tests.md](../docs/card-tests.md),
+"TS 31.048"; ctest `ts31048`).
+
 The scripts are APDU scripts of `uicc-test` ([docs/card-tests.md](../docs/card-tests.md),
 "Scripts"): `> APDU` and `< expected response` lines. A step without its expected
 answer is reported, the following steps are still sent, and the run fails.

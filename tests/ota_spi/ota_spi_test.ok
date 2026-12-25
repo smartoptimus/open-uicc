@@ -2,14 +2,14 @@
 checksum, PoR required (SPI 1209, CNTR 1): 9000, PoR status 00 data 01612b
 checksum, no PoR (SPI 1208, CNTR 2): 9000
 PoR on error, no error (SPI 120a, CNTR 3): 9000
-PoR on error, replay (SPI 120a, CNTR 3): 9000, PoR status 02 data 
+PoR on error, replay (SPI 120a, CNTR 3): 6200, PoR status 02 data 
 PoR on error, command fails (SPI 120a, CNTR 4): 9000, PoR status 00 data 016986
-wrong checksum (SPI 1209, CNTR 5): 6200
-ciphering without checksum (SPI 1409, CNTR 5): 6200
+wrong checksum (SPI 1209, CNTR 5): 9000
+ciphering without checksum (SPI 1409, CNTR 5): 9000
 ciphering and checksum (SPI 1609, CNTR 5): 9000, PoR status 00 data 01612b
 == refused codings
-redundancy check (SPI 1109, CNTR 6): 6200
-reserved PoR coding (SPI 120b, CNTR 6): 6200
+redundancy check (SPI 1109, CNTR 6): 9000
+reserved PoR coding (SPI 120b, CNTR 6): 9000
 == MSL 04: ciphering only
 ciphering without checksum (SPI 0401, CNTR 0): 9000, PoR status 00 data 01612b
 done

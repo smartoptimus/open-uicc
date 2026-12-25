@@ -58,7 +58,7 @@ RAM definite: GET STATUS of the ISD: 9000, response as expected
 RAM indefinite: GET STATUS of the ISD: 9000, response as expected
 RAM compact: GET STATUS, GET RESPONSE: 9000, response as expected
 RAM: SELECT refused: 9000, response as expected
-RAM: no ciphering, below the MSL: 9000, response as expected
+RAM: no ciphering, below the MSL: 6200, response as expected
 RAM: PUT KEY, key set 20 to 21: 9000, response as expected
 RAM: PUT KEY of a new key set refused: 9000, response as expected
 RAM compact: INSTALL [for load]: 9000, response as expected

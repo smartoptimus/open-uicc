@@ -7,7 +7,8 @@ GET RESPONSE again (nothing left): 6f00, 0 bytes of data, 5 of 5 bytes taken
 SELECT MF: 612b, 0 bytes of data, 7 of 7 bytes taken
 GET RESPONSE P1 01: 6b00, 0 bytes of data, 5 of 5 bytes taken
 SELECT MF: 612b, 0 bytes of data, 7 of 7 bytes taken
-GET RESPONSE 00 (all): 9000, 43 bytes of data, 5 of 5 bytes taken
+GET RESPONSE 00 (256 bytes): 6c2b, 0 bytes of data, 5 of 5 bytes taken
+GET RESPONSE 2b: 9000, 43 bytes of data, 5 of 5 bytes taken
 == response lost on another channel
 MANAGE CHANNEL open: 9000, 1 bytes of data, 5 of 5 bytes taken
 SELECT MF: 612b, 0 bytes of data, 7 of 7 bytes taken

@@ -492,3 +492,27 @@ CC BY-SA 4.0.
   EF the record pointer is on record 1, the last updated.
 - Fixed: loading a persistent Java Card object of length 0 passed a null pointer to
   `memcpy()` (UBSan).
+- TS 31.048 test suite: `utils/ts31048.py` converts the test area scripts of its Annex
+  E (from the specification's archive, not in the repository) into APDU scripts;
+  `profile/examples/ts31048.apdu` (made by `ts31048.py`) is its test card (key sets of
+  4.4.1, TARs `012345`, `012347`, `000000`, CHV1 of Annex C.1, DF_SIMTEST of Annex C.2);
+  ctest `ts31048` compares the results with `tests/ts31048/expected.txt`. Remote file
+  management and the security test areas pass, but for response packets to senders the
+  card cannot authenticate (none, as TS 31.115 4.2 requires); remote applet management
+  with the test applets needs `sim.toolkit` of TS 43.019.
+- APDU scripts: `XX` for any byte in expected data, several status words separated by
+  commas, `profile sim|usim <hex>` (TERMINAL PROFILE and the proactive commands
+  answered), `switch` / `case` / `end`.
+- OTA (found by TS 31.048): a discarded command packet (unreadable header, unsupported
+  coding, no keys, wrong checksum, below the MSL without a checksum) answers `9000`
+  with no further action (TS 102 225 4.1); a response packet with an error status goes
+  with `6200` (`9EXX` on the GSM interface) as an RP-ERROR; a counter out of range is
+  reported when the packet meets the MSL; a PoR asked for by SMS-SUBMIT goes only by
+  SEND SHORT MESSAGE (no status `0B` notice), with TP-PID `00`; padding octets of a
+  ciphered response packet are `00`.
+- Remote file management of the SIM: `9FXX` counts as success in a command string,
+  SELECT by path from the MF (P1 `08`) in a command string (TS 31.048 5.4.2.1); GET
+  RESPONSE with P3 `00` gives all the data in a command string (TS 102 226 5.1.1), and
+  `6CXX` on the T=0 interface (ISO/IEC 7816-3: 256 bytes).
+- Card tests: on T=0 a warning (`62XX`, `63XX`) to a command with data has its data
+  fetched by GET RESPONSE.

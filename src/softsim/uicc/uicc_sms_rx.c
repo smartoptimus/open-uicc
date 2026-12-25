@@ -30,9 +30,10 @@
 /* Command packet identifier in the user data header (TS 31.115 6.2) */
 #define IEI_CPI 0x70
 
-/* TP-PID "(U)SIM data download" (TS 23.040 9.2.3.9) and TP-DCS class 2,
+/* TP-PID of a plain short message (TS 23.040 9.2.3.9: the response goes to
+ * the sending entity, not to a SIM; TS 31.048 5.2.6) and TP-DCS class 2,
  * 8-bit data (TS 23.038 4) of the response SMS */
-#define RESPONSE_TP_PID 0x7F
+#define RESPONSE_TP_PID 0x00
 #define RESPONSE_TP_DCS 0xF6
 
 /* Most parts of a concatenated SM that are buffered (TS 23.040 allows 255).

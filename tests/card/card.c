@@ -277,6 +277,25 @@ uint16_t card_apdu(struct card *card, const uint8_t *cmd, size_t len, uint8_t *r
 		}
 		break;
 	}
+	/* T=0, a command with data: a warning ('62XX', '63XX') with data to fetch by GET
+	 * RESPONSE (TS 102 221 7.3.1.1.4); the warning stays the SW */
+	if (!is_t1(card) && !got && len > 5 && len >= 5u + cmd[4] && ((sw >> 8) == 0x62 || (sw >> 8) == 0x63)) {
+		uint8_t get[5] = { (uint8_t)((cmd[0] & 0x40) ? (0x40 | (cmd[0] & 0x0F)) : (cmd[0] & 0x03)), 0xC0, 0, 0,
+				   0 };
+		uint16_t gsw;
+
+		n = exchange(card, get, sizeof(get), out, sizeof(out));
+		gsw = n >= 2 ? (uint16_t)(out[n - 2] << 8 | out[n - 1]) : 0;
+		if ((gsw >> 8) == 0x6C) {
+			get[4] = (uint8_t)gsw;
+			n = exchange(card, get, sizeof(get), out, sizeof(out));
+			gsw = n >= 2 ? (uint16_t)(out[n - 2] << 8 | out[n - 1]) : 0;
+		}
+		if (gsw == 0x9000 && n > 2) {
+			memcpy(rsp, out, n - 2);
+			got = n - 2;
+		}
+	}
 	*rsp_len = got;
 	return sw;
 }

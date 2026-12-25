@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+#
+# The results that tests/ts31048/run.sh expects of the test area scripts of
+# 3GPP TS 31.048 V5.1.0 Annex E on the card of profile/examples/ts31048.apdu:
+# "pass", or the number of failed checks of a script that does not pass and
+# why (docs/card-tests.md, "TS 31.048"). A script not listed must pass.
+#
+# Remote applet management with the test applets: they import sim.toolkit and
+# sim.access of 3GPP TS 43.019 (SIM API for Java Card), which the card does
+# not have, so LOAD links no CAP file and the applets are missing.
+sim_ana_ins_inms_1 90 sim.toolkit
+usim_ana_ins_inms_1 90 sim.toolkit
+sim_ana_ins_load_1 5 sim.toolkit
+usim_ana_ins_load_1 5 sim.toolkit
+sim_ana_ram_cmds_1 29 sim.toolkit
+usim_ana_ram_cmds_1 38 sim.toolkit
+sim_ram_rab_cmds_1 5 sim.toolkit
+usim_ram_rab_cmds_1 5 sim.toolkit
+sim_ram_rab_mngt_1 16 sim.toolkit
+usim_ram_rab_mngt_1 16 sim.toolkit
+sim_ram_rcc_inpt_1 4 sim.toolkit
+usim_ram_rcc_inpt_1 4 sim.toolkit
+sim_ram_rcc_strc_1 1 sim.toolkit
+usim_ram_rcc_strc_1 1 sim.toolkit
+sim_ram_srp_smsp_1 3 sim.toolkit
+usim_ram_srp_smsp_1 4 sim.toolkit
+#
+# Response packets for a command packet whose sender the card cannot
+# authenticate (wrong cryptographic checksum, unknown TAR, below the MSL of
+# the TAR without a checksum): Release 5 expects a response packet with the
+# error; ETSI TS 102 225 4.1 rule 4 allows either, and 3GPP TS 31.115 4.2
+# (Release 17) requires none for SMS: the packet is discarded.
+sim_rfm_srp_smsp_1 2 unauthenticated-por
+usim_rfm_urp_smsp_1 3 unauthenticated-por
+sim_sec_spp_smr_1 10 unauthenticated-por
+usim_sec_spp_smr_1 14 unauthenticated-por

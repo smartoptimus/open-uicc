@@ -29,10 +29,17 @@
  *   save <name> <offset> <len>    bytes of the last response as $name
  *   needs <feature>|sim           skip the script without it
  *   level modify|destructive      skip it without --modify / --destructive
+ *   profile sim|usim <hex>        TERMINAL PROFILE (class 'A0' or '80'), then
+ *                                 FETCH and a TERMINAL RESPONSE of success for
+ *                                 each proactive command until none is pending
+ *   switch, case <SW>..., end     the steps after the case whose SW matches
+ *                                 that of the last command, up to the next
+ *                                 case or end
  *
- * Expected data: hex (spaces allowed) where '*' stands for any bytes, '#N'
- * for N bytes of any value; nothing for no data. The SW is 4 hex digits,
- * 'x' matches any digit. $adm, $pin1, $puk1, $pin2, $puk2 are replaced by the values of
+ * Expected data: hex (spaces allowed) where '*' stands for any bytes, 'XX'
+ * for one byte of any value, '#N' for N bytes of any value; nothing for no
+ * data. The SW is 4 hex digits, 'x' matches any digit; several SWs are
+ * separated by commas. $adm, $pin1, $puk1, $pin2, $puk2 are replaced by the values of
  * the card description, $<name> by a value saved with save.
  */
 
@@ -122,12 +129,67 @@ static bool sw_matches(const char *pattern, uint16_t sw)
 	return true;
 }
 
+/* Hex with 'XX' for any byte into want and mask (0 for any); the number of
+ * bytes */
+static size_t hex_mask(uint8_t *want, uint8_t *mask, size_t size, const char *hex)
+{
+	size_t n = 0;
+
+	while (*hex && n < size) {
+		if (isspace((unsigned char)*hex)) {
+			hex++;
+			continue;
+		}
+		if (!hex[1])
+			break;
+		if (tolower((unsigned char)hex[0]) == 'x' && tolower((unsigned char)hex[1]) == 'x') {
+			want[n] = 0;
+			mask[n++] = 0;
+		} else {
+			char b[3] = { hex[0], hex[1], 0 };
+
+			want[n] = (uint8_t)strtoul(b, NULL, 16);
+			mask[n++] = 0xFF;
+		}
+		hex += 2;
+	}
+	return n;
+}
+
+static bool masked_eq(const uint8_t *data, const uint8_t *want, const uint8_t *mask, size_t n)
+{
+	size_t i;
+
+	for (i = 0; i < n; i++)
+		if ((data[i] & mask[i]) != want[i])
+			return false;
+	return true;
+}
+
+/* One of the SWs of a list separated by commas */
+static bool sw_any(const char *list, uint16_t sw)
+{
+	char one[8];
+
+	while (*list) {
+		size_t n = strcspn(list, ",");
+
+		snprintf(one, sizeof(one), "%.*s", (int)(n < 7 ? n : 7), list);
+		if (sw_matches(one, sw))
+			return true;
+		list += n;
+		if (*list)
+			list++;
+	}
+	return false;
+}
+
 /* data against hex pieces separated by '*' (any bytes): the first piece at
  * the start, the last at the end unless the pattern ends in '*' */
 static bool glob_hex(const char *spec, const uint8_t *data, size_t len, char *why, size_t why_len)
 {
 	char piece[1024];
-	uint8_t want[512];
+	uint8_t want[512], mask[512];
 	size_t pos = 0, n;
 	bool first = true;
 
@@ -136,25 +198,25 @@ static bool glob_hex(const char *spec, const uint8_t *data, size_t len, char *wh
 		size_t plen = star ? (size_t)(star - spec) : strlen(spec);
 
 		snprintf(piece, sizeof(piece), "%.*s", (int)plen, spec);
-		n = hex2bin(want, sizeof(want), piece);
+		n = hex_mask(want, mask, sizeof(want), piece);
 		if (first && !star) {
 			/* no '*': all of the data */
-			if (len != n || memcmp(data, want, n))
+			if (len != n || !masked_eq(data, want, mask, n))
 				break;
 			return true;
 		}
 		if (first) {
-			if (len < n || memcmp(data, want, n))
+			if (len < n || !masked_eq(data, want, mask, n))
 				break;
 			pos = n;
 		} else if (!star) {
 			/* the last piece: at the end */
-			if (len - pos < n || memcmp(data + len - n, want, n))
+			if (len - pos < n || !masked_eq(data + len - n, want, mask, n))
 				break;
 			return true;
 		} else {
 			/* a middle piece: the next place it occurs */
-			while (pos + n <= len && memcmp(data + pos, want, n))
+			while (pos + n <= len && !masked_eq(data + pos, want, mask, n))
 				pos++;
 			if (pos + n > len)
 				break;
@@ -189,7 +251,7 @@ static bool expect(char *spec, const uint8_t *data, size_t len, uint16_t sw, cha
 		*sw_tok++ = 0;
 	}
 	spec += strspn(spec, " \t");
-	if (!sw_matches(sw_tok, sw)) {
+	if (!sw_any(sw_tok, sw)) {
 		snprintf(why, why_len, "status word %04x, expected %s", sw, sw_tok);
 		return false;
 	}
@@ -235,6 +297,72 @@ static char *word(char **p)
 	return w;
 }
 
+/* One TPDU as it is; the SW, the data in out (out_len) */
+static uint16_t raw_tpdu(const uint8_t *cmd, size_t len, uint8_t *out, size_t out_size, size_t *out_len)
+{
+	size_t n = card_tpdu(the_card, cmd, len, out, out_size);
+	char hex[600] = "", c[600] = "";
+
+	put_hex(c, sizeof(c), cmd, len < 200 ? len : 200);
+	note("> %s", c);
+	if (n < 2) {
+		*out_len = 0;
+		return 0;
+	}
+	*out_len = n - 2;
+	put_hex(hex, sizeof(hex), out, *out_len < 200 ? *out_len : 200);
+	note("< %s %02x%02x", hex, out[n - 2], out[n - 1]);
+	return (uint16_t)(out[n - 2] << 8 | out[n - 1]);
+}
+
+/* TERMINAL PROFILE, then each proactive command fetched and answered with
+ * a TERMINAL RESPONSE of success (TS 102 223 6.8: its command details,
+ * device identities ME to UICC, result '00'); the last SW */
+static uint16_t terminal_profile(uint8_t cla, const uint8_t *tp, size_t tp_len)
+{
+	uint8_t cmd[300], out[300];
+	size_t n = 0, out_len;
+	uint16_t sw;
+	int rounds;
+
+	cmd[n++] = cla;
+	cmd[n++] = 0x10;
+	cmd[n++] = 0;
+	cmd[n++] = 0;
+	cmd[n++] = (uint8_t)tp_len;
+	memcpy(cmd + n, tp, tp_len);
+	sw = raw_tpdu(cmd, n + tp_len, out, sizeof(out), &out_len);
+	for (rounds = 0; rounds < 32 && (sw >> 8) == 0x91; rounds++) {
+		const uint8_t fetch[5] = { cla, 0x12, 0, 0, (uint8_t)sw };
+		const uint8_t *cd;
+		size_t cd_len;
+
+		sw = raw_tpdu(fetch, sizeof(fetch), out, sizeof(out), &out_len);
+		if (sw != 0x9000 || out_len < 2 || out[0] != 0xD0)
+			break;
+		cd = tlv_find(out + (out[1] == 0x81 ? 3 : 2), out_len - (out[1] == 0x81 ? 3 : 2), 0x81, &cd_len);
+		if (!cd)
+			cd = tlv_find(out + (out[1] == 0x81 ? 3 : 2), out_len - (out[1] == 0x81 ? 3 : 2), 0x01,
+				      &cd_len);
+		if (!cd || cd_len != 3)
+			break;
+		n = 0;
+		cmd[n++] = cla;
+		cmd[n++] = 0x14;
+		cmd[n++] = 0;
+		cmd[n++] = 0;
+		cmd[n++] = 12;
+		cmd[n++] = 0x81;
+		cmd[n++] = 3;
+		memcpy(cmd + n, cd, 3);
+		n += 3;
+		memcpy(cmd + n, "\x82\x02\x82\x81\x83\x01\x00", 7);
+		n += 7;
+		sw = raw_tpdu(cmd, n, out, sizeof(out), &out_len);
+	}
+	return sw;
+}
+
 void script_run(const char *path)
 {
 	FILE *f = fopen(path, "r");
@@ -244,6 +372,9 @@ void script_run(const char *path)
 	uint16_t sw = 0;
 	int lineno = 0;
 	bool sent = false;
+	/* switch: 0 outside, 1 looking for the case, 2 in it, 3 after it */
+	int in_switch = 0;
+	uint16_t switch_sw = 0;
 
 	REQUIRE(f != NULL);
 	memset(saved, 0, sizeof(saved));
@@ -257,6 +388,25 @@ void script_run(const char *path)
 			continue;
 		expand(p, sizeof(line) - (size_t)(p - line));
 		op = word(&p);
+
+		if (!strcmp(op, "switch")) {
+			in_switch = 1;
+			switch_sw = sw;
+			continue;
+		}
+		if (!strcmp(op, "case")) {
+			if (in_switch == 1 && sw_any(p, switch_sw))
+				in_switch = 2;
+			else if (in_switch == 2)
+				in_switch = 3;
+			continue;
+		}
+		if (!strcmp(op, "end")) {
+			in_switch = 0;
+			continue;
+		}
+		if (in_switch == 1 || in_switch == 3)
+			continue;
 
 		if (!strcmp(op, ">") || !strcmp(op, ">>") || !strcmp(op, ">app")) {
 			len = hex2bin(cmd, sizeof(cmd), p);
@@ -355,6 +505,14 @@ void script_run(const char *path)
 			sw = tx_bin(env, n);
 			memcpy(out, rsp, rsp_len);
 			out_len = rsp_len;
+			sent = true;
+		} else if (!strcmp(op, "profile")) {
+			char *mode = word(&p);
+			uint8_t tp[64];
+			size_t tp_len = hex2bin(tp, sizeof(tp), p);
+
+			sw = terminal_profile(!strcmp(mode, "sim") ? 0xA0 : 0x80, tp, tp_len);
+			out_len = 0;
 			sent = true;
 		} else if (!strcmp(op, "save")) {
 			char *name = word(&p), *off = word(&p);

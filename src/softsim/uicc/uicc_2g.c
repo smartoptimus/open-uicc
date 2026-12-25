@@ -199,6 +199,38 @@ static int select_fid(const struct ss_lchan *lchan, uint16_t fid, struct ss_list
 	return sw;
 }
 
+/* A file by its path from the MF, each FID a child of the one before */
+static int select_path_from_mf(const uint8_t *p, size_t len, struct ss_list *out)
+{
+	struct ss_list cur;
+	size_t i;
+
+	ss_fs_init(&cur);
+	if (ss_list_empty(&cur))
+		return SW_NOT_FOUND;
+	for (i = 0; i + 1 < len; i += 2) {
+		uint16_t fid = (uint16_t)(p[i] << 8 | p[i + 1]);
+		struct ss_list next;
+
+		if ((fid & 0xFFF0) == 0x7FF0 || !child(&cur, fid, &next)) {
+			ss_path_reset(&cur);
+			return SW_NOT_FOUND;
+		}
+		ss_path_reset(&cur);
+		if (ss_fs_utils_path_clone(&cur, &next) < 0) {
+			ss_path_reset(&next);
+			return SS_SW_ERR_MEMORY;
+		}
+		ss_path_reset(&next);
+	}
+	if (ss_fs_utils_path_clone(out, &cur) < 0) {
+		ss_path_reset(&cur);
+		return SS_SW_ERR_MEMORY;
+	}
+	ss_path_reset(&cur);
+	return 0;
+}
+
 /* The CHV statuses (TS 51.011 9.2.1 detail 2) of CHV1 and CHV2 into r */
 static void chv_status(uint8_t r[4], bool *chv1_disabled)
 {
@@ -339,14 +371,24 @@ static int cmd_select(struct ss_apdu *apdu)
 	uint16_t fid;
 	int sw;
 
-	if (apdu->hdr.p1 != 0x00 || apdu->hdr.p2 != 0x00)
-		return SS_SW_ERR_P1P2;
-	if (apdu->lc != 2)
-		return SS_SW_ERR_LENGTH;
-	fid = (uint16_t)(apdu->cmd[0] << 8 | apdu->cmd[1]);
-	sw = select_fid(lchan, fid, &path);
-	if (sw)
-		return sw;
+	/* by path from the MF ('3F00' left out) in a command string of remote
+	 * file management of the SIM (TS 31.048 5.4.2.1) */
+	if (apdu->hdr.p1 == 0x08 && apdu->hdr.p2 == 0x00 && apdu->ctx->remote_parent) {
+		if (apdu->lc < 2 || apdu->lc % 2)
+			return SS_SW_ERR_LENGTH;
+		sw = select_path_from_mf(apdu->cmd, apdu->lc, &path);
+		if (sw)
+			return sw;
+	} else {
+		if (apdu->hdr.p1 != 0x00 || apdu->hdr.p2 != 0x00)
+			return SS_SW_ERR_P1P2;
+		if (apdu->lc != 2)
+			return SS_SW_ERR_LENGTH;
+		fid = (uint16_t)(apdu->cmd[0] << 8 | apdu->cmd[1]);
+		sw = select_fid(lchan, fid, &path);
+		if (sw)
+			return sw;
+	}
 	ss_applet_deselect(lchan);
 	ss_path_reset(&lchan->fs_path);
 	ss_list_init(&lchan->fs_path);
@@ -408,6 +450,10 @@ static int cmd_get_response(struct ss_apdu *apdu)
 
 	if (apdu->hdr.p1 != 0x00 || apdu->hdr.p2 != 0x00)
 		return SS_SW_ERR_P1P2;
+	/* P3 '00' in a remote command string: all the data (TS 102 226
+	 * 5.1.1) */
+	if (!apdu->le && apdu->ctx->remote_parent && last)
+		want = last->rsp_len;
 	if (!last && apdu->ctx->after_reset) {
 		struct ss_list mf;
 		uint8_t r[22];
@@ -924,6 +970,10 @@ uint16_t ss_uicc_2g_sw(const struct ss_apdu *apdu, uint16_t sw)
 		return SW_ACCESS;
 	if ((sw & 0xFF00) == 0x6100)
 		return (uint16_t)(SW_RESPONSE | (sw & 0xFF));
+	/* SIM data download error with the response to fetch (TS 51.011
+	 * 9.4.1): an ENVELOPE answered with a warning and data */
+	if ((sw == SS_SW_WARN_UNCHANGED || (sw & 0xFF00) == 0x6300) && apdu->hdr.ins == 0xC2 && apdu->rsp_len)
+		return (uint16_t)(0x9E00 | (apdu->rsp_len > 0xFF ? 0xFF : apdu->rsp_len));
 	if (sw == SS_SW_OK && apdu->lc && apdu->rsp_len)
 		return (uint16_t)(SW_RESPONSE | (apdu->rsp_len > 0xFF ? 0xFF : apdu->rsp_len));
 	return sw;

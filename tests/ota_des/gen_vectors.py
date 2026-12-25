@@ -93,12 +93,12 @@ def envelope(tar, spi1, spi2, kic, kid, cntr, cmds, kic_key=None, kic_ecb=False,
 
 
 def response(tar, spi2, kid, cntr, rsc, data, kic_key=None, kic_ecb=False, kid_key=None):
-    """the response packet the card builds (padding '80' then '00')"""
+    """the response packet the card builds (padding '00')"""
     kind = {0: None, 1: "rc", 2: "cc"}[(spi2 >> 2) & 3]
     ilen = 0 if not kind else 8 if kind == "cc" else (2 if (kid & 0x0F) == 1 else 4)
     cipher = spi2 & 0x10
     pad = (8 - (5 + 2 + ilen + len(data)) % 8) % 8 if cipher else 0
-    padding = (b"\x80" + b"\0" * (pad - 1)) if pad else b""
+    padding = b"\0" * pad
     total = 16 + ilen + len(data) + pad
     hdr = bytes([0x02, 0x71, 0x00]) + (total - 5).to_bytes(2, "big") + bytes([10 + ilen]) + bytes.fromhex(tar) + cntr.to_bytes(5, "big") + bytes([pad, rsc])
     chk = integrity(kind, kid, kid_key, hdr + data + padding)
@@ -140,21 +140,21 @@ case("KIc 5d (DES-ECB), KID 41", 0x9000,
      envelope("b00011", 0x16, 0x19, 0x5D, 0x41, cntr, SELECT_MF, ecb, True, KEYS[4][2]),
      response("b00011", 0x19, 0x41, cntr, 0x00, OK_DATA, ecb, True, KEYS[4][2]))
 # a wrong checksum: no PoR, the counter stays
-case("KIc/KID 19, wrong checksum", 0x6200,
+case("KIc/KID 19, wrong checksum", 0x9000,
      envelope("b00011", 0x16, 0x19, 0x19, 0x19, cntr + 1, SELECT_MF, KEYS[1][1], False, KEYS[1][2], bad=True))
 # a key version with another algorithm than the packet's: no key
-case("KIc/KID 15: key version 1 is not two-key Triple DES", 0x6200,
+case("KIc/KID 15: key version 1 is not two-key Triple DES", 0x9000,
      envelope("b00011", 0x16, 0x19, 0x15, 0x15, cntr + 1, SELECT_MF, KEYS[2][1], False, KEYS[2][2]))
 # redundancy checks on TAR B00012 (MSL 01, no counter)
 for kid in (0x01, 0x05):
     case(f"RC with KID {kid:02x}, PoR with RC", 0x9000,
          envelope("b00012", 0x01, 0x05, 0x00, kid, 0, SELECT_MF),
          response("b00012", 0x05, kid, 0, 0x00, OK_DATA))
-case("RC wrong", 0x6200, envelope("b00012", 0x01, 0x05, 0x00, 0x05, 0, SELECT_MF, bad=True))
-case("RC with an AES KID", 0x6200, envelope("b00012", 0x01, 0x05, 0x00, 0x02, 0, SELECT_MF))
-case("RC for the command, CC for the PoR", 0x6200, envelope("b00012", 0x01, 0x09, 0x00, 0x05, 0, SELECT_MF))
+case("RC wrong", 0x9000, envelope("b00012", 0x01, 0x05, 0x00, 0x05, 0, SELECT_MF, bad=True))
+case("RC with an AES KID", 0x9000, envelope("b00012", 0x01, 0x05, 0x00, 0x02, 0, SELECT_MF))
+case("RC for the command, CC for the PoR", 0x9000, envelope("b00012", 0x01, 0x09, 0x00, 0x05, 0, SELECT_MF))
 # below the MSL of B00011 with only an RC: discarded
-case("RC on TAR b00011 (MSL 16)", 0x6200, envelope("b00011", 0x01, 0x05, 0x00, 0x05, 0, SELECT_MF))
+case("RC on TAR b00011 (MSL 16)", 0x9000, envelope("b00011", 0x01, 0x05, 0x00, 0x05, 0, SELECT_MF))
 
 print("/* SPDX-License-Identifier: CC-BY-SA-4.0 */")
 print("/* made by gen_vectors.py: name, status word, ENVELOPE, response packet */")

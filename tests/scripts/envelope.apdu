@@ -9,21 +9,23 @@ needs sim
 
 > 8010 0000 14 FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
 < 9000
-# 3DES (KIc or KID '35': DES family, 2-key 3DES) is not offered: '6200'
+# 3DES (KIc or KID '35': DES family, 2-key 3DES) is not offered: the packet
+# is discarded with no further action and no response packet (TS 102 225
+# 4.1)
 ota-hdr 16 19 35 32 00A4000C023F00
-< 6200
+< 9000
 ota-hdr 16 19 32 35 00A4000C023F00
-< 6200
+< 9000
 # a header that ends inside the counter: refused for the MSL first, with
-# the MSL relaxed for the length
+# the MSL relaxed for the length; discarded either way
 smspp 7000 000A0D 0000 0000 B00011 0000
-< 6200
+< 9000
 patch 3f00/a004 6 00
 restart
 > 8010 0000 14 FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
 < 9000
 smspp 7000 000A0D 0000 0000 B00011 0000
-< 6700
+< 9000
 # a template 'D1' of padding only
 > 80C2 0000 05 D103 FFFFFF
 < 6A80

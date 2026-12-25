@@ -490,7 +490,10 @@ static void get_response(struct ss_apdu *apdu)
 	} else if (!last) {
 		apdu->sw = SS_SW_ERR_UNKNOWN;
 		apdu->le = 0;
-	} else if (apdu->hdr.p3 > last->rsp_len) {
+	} else if (apdu->hdr.p3 > last->rsp_len ||
+		   (apdu->hdr.p3 == 0 && last->rsp_len < 256 && !apdu->ctx->remote_parent)) {
+		/* P3 '00' is 256 bytes on T=0 (ISO/IEC 7816-3 10.3.2); in a
+		 * remote command string all the data (TS 102 226 5.1.1) */
 		/* '6Cxx' with the length there is; the data stays for the next
 		 * try */
 		apdu->sw = (uint16_t)(0x6C00 | (last->rsp_len > 0xFF ? 0xFF : last->rsp_len));

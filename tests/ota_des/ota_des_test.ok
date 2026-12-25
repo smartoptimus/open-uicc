@@ -3,12 +3,12 @@ KIc/KID 25: ciphered, checksum, ciphered PoR with checksum: 9000, response packe
 KIc/KID 41: ciphered, checksum, ciphered PoR with checksum: 9000, response packet as expected
 KIc/KID 10: the algorithm of the key: 9000, response packet as expected
 KIc 5d (DES-ECB), KID 41: 9000, response packet as expected
-KIc/KID 19, wrong checksum: 6200
-KIc/KID 15: key version 1 is not two-key Triple DES: 6200
+KIc/KID 19, wrong checksum: 9000
+KIc/KID 15: key version 1 is not two-key Triple DES: 9000
 RC with KID 01, PoR with RC: 9000, response packet as expected
 RC with KID 05, PoR with RC: 9000, response packet as expected
-RC wrong: 6200
-RC with an AES KID: 6200
-RC for the command, CC for the PoR: 6200
-RC on TAR b00011 (MSL 16): 6200
+RC wrong: 9000
+RC with an AES KID: 9000
+RC for the command, CC for the PoR: 9000
+RC on TAR b00011 (MSL 16): 9000
 done

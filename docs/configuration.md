@@ -521,7 +521,7 @@ TAR must have the same MSL; the first record of the TAR gives it.
 
 Security parameters that the card accepts (TS 102 225 §5.1.1):
 
-| Field | Supported | Refused (status `6200`) |
+| Field | Supported | Refused (discarded) |
 |---|---|---|
 | SPI1 b2b1 | `00` none, `01` redundancy check (CRC 16, 2 bytes; CRC 32, 4 bytes), `10` cryptographic checksum (AES-CMAC or the CBC MAC of Triple DES or DES, 8 bytes) | `11` digital signature |
 | SPI1 b3 | ciphering on or off: AES-CBC, Triple DES outer-CBC, DES-CBC, DES-ECB; zero initial value | |
@@ -534,7 +534,24 @@ Security parameters that the card accepts (TS 102 225 §5.1.1):
 
 Only a cryptographic checksum proves the sender. The MSL decides which combinations
 a TAR takes: a packet below it is answered with PoR status `0A` when its checksum
-proves the sender, and refused without PoR otherwise.
+proves the sender, and discarded otherwise. A packet that meets the MSL and has a
+counter out of range is answered with status `02`, `03` or `04`.
+
+How the SMS-PP DOWNLOAD is answered:
+
+| Case | Status word, data |
+|---|---|
+| PoR with status `00`, or none asked for | `9000` (`61XX`/`9FXX` with the response packet on T=0) |
+| PoR with an error status in the SMS-DELIVER-REPORT (RP-ERROR) | `6200` with the response packet (`9EXX` on the GSM interface); on T=0 fetched by GET RESPONSE |
+| PoR by SMS-SUBMIT (SPI2 b6) | `9000`/`91XX`: SEND SHORT MESSAGE with the response packet, TP-PID `00`, TP-DCS `F6` |
+| PoR too large for the SMS-DELIVER-REPORT | status `0B` there, the response packet by SMS-SUBMIT (TS 31.115 4.1) |
+| Discarded: a header that cannot be read, codings or algorithms not supported, no keys for the TAR, a wrong checksum or redundancy check, below the MSL without a checksum | `9000`, no further action (TS 102 225 4.1; TS 31.115 4.2: no response packet for a sender that is not authenticated) |
+
+Padding octets of a ciphered response packet are `00`. In a compact command string
+the PoR gives the SW of the last command; `9FXX` of a command of the GSM interface
+counts as success, and the SIM's SELECT takes a path from the MF (P1 `08`, TS 31.048
+5.4.2.1); the data of a case 4 command comes with a GET RESPONSE in the string, whose
+P3 `00` means all of it (TS 102 226 5.1.1).
 
 #### `3f00/a005`: OTA counters
 

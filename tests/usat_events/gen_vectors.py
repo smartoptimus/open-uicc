@@ -99,7 +99,7 @@ def response(tar, cntr, rsc, data, spi2=0x19, ussd=False):
     ilen = 8 if use_cc else 0
     cipher = spi2 & 0x10
     pad = (8 - (5 + 2 + ilen + len(data)) % 8) % 8 if cipher else 0
-    padding = (b"\x80" + b"\0" * (pad - 1)) if pad else b""
+    padding = b"\0" * pad
     rpi = hx("04") if ussd else hx("027100")
     total = len(rpi) + 13 + ilen + len(data) + pad
     hdr = (rpi + (total - len(rpi) - 2).to_bytes(2, "big") + bytes([10 + ilen]) + hx(tar) +
@@ -162,11 +162,12 @@ step("formatted SMS-PP for TAR C00001", formatted(TAR_A, 1, b"hello, A"), 0x9000
      response(TAR_A, 1, 0x00, hx("cafe")))
 # MSL '06' of A: a cryptographic checksum and ciphering; the counter is
 # not checked; without ciphering the response status is '0A' (insufficient
-# security level), the application is not triggered
-step("formatted SMS-PP below the MSL of A", formatted(TAR_A, 2, b"no cipher", spi1=0x12), 0x9000,
+# security level, with '6200'), the application is not triggered
+step("formatted SMS-PP below the MSL of A", formatted(TAR_A, 2, b"no cipher", spi1=0x12), 0x6200,
      response(TAR_A, 2, 0x0A, b""))
-# no application and no keys record for 'C00002': no response packet
-step("formatted SMS-PP for a TAR nobody has", formatted("c00002", 3, b"nobody"), 0x6200)
+# no application and no keys record for 'C00002': no response packet, the
+# packet is discarded (TS 102 225 4.1)
+step("formatted SMS-PP for a TAR nobody has", formatted("c00002", 3, b"nobody"), 0x9000)
 
 # EVENT_UNFORMATTED_SMS_PP_ENV: A (priority 1) first, it posts '0102'; B
 # gets no EnvelopeResponseHandler

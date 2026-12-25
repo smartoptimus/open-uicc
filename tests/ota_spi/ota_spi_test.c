@@ -175,16 +175,18 @@ int main(void)
 	assert(rsp[15] == 0x00);
 	assert(send("checksum, no PoR", 0x12, 0x08, 2, SELECT_MF, false) == 0x9000 && rsp_len == 0);
 	assert(send("PoR on error, no error", 0x12, 0x0a, 3, SELECT_MF, false) == 0x9000 && rsp_len == 0);
-	assert(send("PoR on error, replay", 0x12, 0x0a, 3, SELECT_MF, false) == 0x9000 && rsp[15] == 0x02);
+	/* an error in the response packet: the warning with it (RP-ERROR) */
+	assert(send("PoR on error, replay", 0x12, 0x0a, 3, SELECT_MF, false) == 0x6200 && rsp[15] == 0x02);
 	assert(send("PoR on error, command fails", 0x12, 0x0a, 4, READ_MF, false) == 0x9000);
 	assert(rsp[15] == 0x00 && rsp[24] == 0x01 && rsp[25] != 0x90);
-	assert(send("wrong checksum", 0x12, 0x09, 5, SELECT_MF, true) == 0x6200);
-	assert(send("ciphering without checksum", 0x14, 0x09, 5, SELECT_MF, false) == 0x6200);
+	/* discarded, no further action (TS 102 225 4.1) */
+	assert(send("wrong checksum", 0x12, 0x09, 5, SELECT_MF, true) == 0x9000 && rsp_len == 0);
+	assert(send("ciphering without checksum", 0x14, 0x09, 5, SELECT_MF, false) == 0x9000 && rsp_len == 0);
 	assert(send("ciphering and checksum", 0x16, 0x09, 5, SELECT_MF, false) == 0x9000);
 
 	printf("== refused codings\n");
-	assert(send("redundancy check", 0x11, 0x09, 6, SELECT_MF, false) == 0x6200);
-	assert(send("reserved PoR coding", 0x12, 0x0b, 6, SELECT_MF, false) == 0x6200);
+	assert(send("redundancy check", 0x11, 0x09, 6, SELECT_MF, false) == 0x9000 && rsp_len == 0);
+	assert(send("reserved PoR coding", 0x12, 0x0b, 6, SELECT_MF, false) == 0x9000 && rsp_len == 0);
 
 	printf("== MSL 04: ciphering only\n");
 	set_msl("04");

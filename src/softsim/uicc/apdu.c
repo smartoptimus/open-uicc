@@ -28,8 +28,8 @@ static bool keep_for_get_response(const struct ss_apdu *apdu)
 {
 	uint8_t sw1 = apdu->sw >> 8;
 
-	/* '9FXX' of the GSM interface (TS 51.011 9.4.1) too */
-	return sw1 == 0x61 || sw1 == 0x9F || ((sw1 == 0x62 || sw1 == 0x63) && apdu->rsp_len);
+	/* '9FXX' and '9EXX' of the GSM interface (TS 51.011 9.4.1) too */
+	return sw1 == 0x61 || sw1 == 0x9F || sw1 == 0x9E || ((sw1 == 0x62 || sw1 == 0x63) && apdu->rsp_len);
 }
 
 void ss_apdu_toss(struct ss_apdu *apdu)

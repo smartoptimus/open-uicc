@@ -114,14 +114,14 @@ def envelope(app, cntr, data, spi1=0x16, spi2=0x19):
 
 
 def response(app, cntr, rsc, data, spi2=0x19):
-    """the response packet the card builds (padding '80' then '00')"""
+    """the response packet the card builds (padding '00')"""
     tar, kx, kic, kid = app[:4]
     use_cc = ((spi2 >> 2) & 3) == 2
     ilen = 8 if use_cc else 0
     cipher = spi2 & 0x10
     b = blk(app)
     pad = (b - (5 + 2 + ilen + len(data)) % b) % b if cipher else 0
-    padding = (b"\x80" + b"\0" * (pad - 1)) if pad else b""
+    padding = b"\0" * pad
     total = 16 + ilen + len(data) + pad
     hdr = hx("027100") + (total - 5).to_bytes(2, "big") + bytes([10 + ilen]) + hx(tar) + cntr.to_bytes(5, "big") + bytes([pad, rsc])
     chk = cc(app, kid, hdr + data + padding) if use_cc else b""
@@ -169,9 +169,12 @@ def step(name, apdu, sw, rsp=b""):
 counters = {RFM[0]: 0x100, RAM[0]: 0}
 
 
-def ota(name, app, script, rsp_data, sw=0x9000, spi1=0x16, rsc=0x00):
+def ota(name, app, script, rsp_data, sw=None, spi1=0x16, rsc=0x00):
     counters[app[0]] += 1
     c = counters[app[0]]
+    # a response packet with an error status: '6200' with it (RP-ERROR)
+    if sw is None:
+        sw = 0x9000 if rsc == 0x00 else 0x6200
     step(name, envelope(app, c, script, spi1), sw, response(app, c, rsc, rsp_data))
 
 

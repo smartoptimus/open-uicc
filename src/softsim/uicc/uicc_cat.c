@@ -96,7 +96,8 @@ static int sms_pp_download(struct ss_apdu *apdu, const uint8_t *value, size_t va
 			       ss_cat_re_registered(SS_TK_EVENT_UNFORMATTED_SMS_PP_ENV) ? &unformatted : NULL, false);
 	apdu->ctx->cat_re.env = NULL;
 	apdu->ctx->cat_re.env_len = 0;
-	if (rc != 0)
+	/* a response packet with an error goes with the warning */
+	if (rc != 0 && rc != SS_SW_WARN_UNCHANGED)
 		apdu->rsp_len = 0;
 	ss_ctlv_free(objects);
 	/* EVENT_UNFORMATTED_SMS_PP_ENV (TS 31.130 6.2); without an

@@ -114,6 +114,10 @@
 /* UDHL to RSC: a whole AES block, as the checksum needs */
 #define RSP_HDR_LEN 16
 
+/* receive(): a response packet with an error status is in the response
+ * (answered with a warning) */
+#define RC_ERROR_RESPONSE 1
+
 /* Response status codes (TS 102 225 5.2.2, TS 31.115 7) */
 #define RSC_POR_OK 0x00
 #define RSC_CNTR_LOW 0x02
@@ -1151,7 +1155,9 @@ static struct script_result run_compact(struct ss_context *main_ctx, const uint8
 		cmds_len -= used;
 		sw = (uint16_t)(out[1] << 8 | out[2]);
 		SS_LOGP(SREMOTECMD, LDEBUG, "remote command %u: %04x\n", out[0], sw);
-		if (!ss_sw_is_successful(sw)) {
+		/* '9FXX' of the GSM interface: success, the response to fetch
+		 * (TS 51.011 9.4.1, remote file management of the SIM) */
+		if (!ss_sw_is_successful(sw) && (sw >> 8) != 0x9F) {
 			res.error = true;
 			break;
 		}
@@ -1501,7 +1507,7 @@ static bool exp_capdu(struct exp_run *r, const uint8_t *v, size_t len, uint8_t *
 	r->tentative = !r->indefinite && !has_le ? at : SIZE_MAX;
 
 	SS_LOGP(SREMOTECMD, LDEBUG, "remote command %u: %04x\n", r->count, sw);
-	if (!ss_sw_is_successful(sw)) {
+	if (!ss_sw_is_successful(sw) && (sw >> 8) != 0x9F) {
 		if (r->error_action)
 			action_run(r, r->error_action, r->error_action_len, false);
 		return false;
@@ -1725,10 +1731,10 @@ static size_t build_response(uint8_t *buf, size_t buf_size, size_t data_len, uin
 	assert(len <= buf_size);
 	if (data_len && d)
 		memmove(buf + data_at, buf + data_at + d, data_len);
-	if (pcntr) {
-		buf[data_at + data_len] = 0x80;
-		memset(buf + data_at + data_len + 1, 0, pcntr - 1u);
-	}
+	/* padding octets of any value (TS 102 225 5.1.4): '00', as the
+	 * response packets of TS 31.048 have them */
+	if (pcntr)
+		memset(buf + data_at + data_len, 0, pcntr);
 
 	if (p->ussd) {
 		buf[0] = USSD_RPI;
@@ -1802,6 +1808,13 @@ static int deliver_response(struct ss_buf *msg, const struct packet *p, const st
 		return 0;
 	}
 	*sms_response = msg;
+	/* PoR asked for by SMS-SUBMIT: it goes by SEND SHORT MESSAGE alone;
+	 * one too large for the SMS-DELIVER-REPORT goes there too, announced
+	 * there with the status '0B' (TS 31.115 4.1) */
+	if (p->por_by_submit) {
+		*response_len = 0;
+		return 0;
+	}
 	len = build_response(notice, sizeof(notice), 0, RSC_WILL_SMS_SUBMIT, p, keys);
 	if (len > *response_len)
 		len = 0;
@@ -1816,6 +1829,7 @@ static int answer_error(uint8_t rsc, const struct packet *p, const struct keys *
 			uint8_t *response, struct ss_buf **sms_response)
 {
 	struct ss_buf *msg;
+	int rc;
 
 	SS_LOGP(SREMOTECMD, LERROR, "command packet refused, response status %02x\n", rsc);
 	if (p->por == POR_NONE) {
@@ -1830,7 +1844,12 @@ static int answer_error(uint8_t rsc, const struct packet *p, const struct keys *
 		ss_buf_free(msg);
 		return SS_SW_WARN_UNCHANGED;
 	}
-	return deliver_response(msg, p, keys, response_len, response, sms_response);
+	rc = deliver_response(msg, p, keys, response_len, response, sms_response);
+	/* a response packet with an error in the SMS-DELIVER-REPORT: the
+	 * warning with the data, an RP-ERROR (TS 31.111 7.1.1.2) */
+	if (rc == 0 && *response_len && !p->ussd && !p->por_by_submit)
+		rc = RC_ERROR_RESPONSE;
+	return rc;
 }
 
 /* Verify and open a packet; 0 when the script may run, a status word, or
@@ -2054,11 +2073,12 @@ static int receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_
 		rc = SS_SW_WARN_UNCHANGED;
 		goto out;
 	}
+	/* the packet met the MSL of the TAR (a checksum proved the sender, or
+	 * the MSL asks for none): a counter out of range is reported */
 	rsc = check_cntr(&p, &cntr);
 	if (rsc != RSC_POR_OK) {
-		rc = p.in_int == INT_CC && answered(t) ?
-			     answer_error(rsc, &p, &keys, response_len, response, sms_response) :
-			     SS_SW_WARN_UNCHANGED;
+		rc = answered(t) ? answer_error(rsc, &p, &keys, response_len, response, sms_response) :
+				   SS_SW_WARN_UNCHANGED;
 		goto out;
 	}
 	if (store_cntr(&cntr_path, cntr_record, cntr) < 0) {
@@ -2120,6 +2140,11 @@ static int receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_
 	rc = deliver_response(msg, &p, &keys, response_len, response, sms_response);
 
 out:
+	/* nothing in the response unless it is a response packet */
+	if (rc == RC_ERROR_RESPONSE)
+		rc = SS_SW_WARN_UNCHANGED;
+	else if (rc != 0)
+		*response_len = 0;
 	ss_path_reset(&cntr_path);
 	ss_memzero(&keys, sizeof(keys));
 	return rc;
@@ -2128,7 +2153,13 @@ out:
 int ss_uicc_remote_cmd_receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_len, uint8_t *response,
 			       struct ss_buf **sms_response, struct ss_context *main_ctx)
 {
-	return receive(cmd_packet_len, cmd_packet, response_len, response, sms_response, main_ctx, T_SMS_PP);
+	int rc = receive(cmd_packet_len, cmd_packet, response_len, response, sms_response, main_ctx, T_SMS_PP);
+
+	/* a packet discarded without a response packet: no further action
+	 * (TS 102 225 4.1, rules 2, 4 and 5; TS 31.048 5.2) */
+	if ((rc == SS_SW_WARN_UNCHANGED || rc == SS_SW_ERR_LENGTH) && !*response_len)
+		rc = 0;
+	return rc;
 }
 
 int ss_uicc_remote_cmd_receive_ussd(size_t um_len, uint8_t *um, size_t *response_len, uint8_t *response,

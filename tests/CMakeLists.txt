@@ -128,6 +128,16 @@ if(TARGET uicc-test)
 	add_test(NAME profile_handset COMMAND sh -c "${ht}")
 endif()
 
+# The test area scripts of 3GPP TS 31.048 Annex E on the card of
+# profile/examples/ts31048.apdu: skipped without the specification in
+# specs/docs (specs/fetch.sh 31.048), whose scripts are not in the repository
+# (and in the builds with OTA, GlobalPlatform and the Java Card VM, which the
+# expected results assume)
+if(TARGET uicc-test AND NOT CONFIG_DISABLE_SMS AND NOT CONFIG_DISABLE_GP AND NOT CONFIG_DISABLE_JCVM)
+	add_test(NAME ts31048 COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/ts31048/run.sh" "${PROJECT_BINARY_DIR}")
+	set_tests_properties(ts31048 PROPERTIES SKIP_RETURN_CODE 77)
+endif()
+
 # The profile tree: FCPs, sizes, SFI tables, access rule references
 find_package(Python3 COMPONENTS Interpreter)
 

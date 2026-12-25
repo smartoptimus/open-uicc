@@ -186,7 +186,8 @@ static int por_status(uint64_t cntr)
 	return pkt[15];
 }
 
-#define REFUSED 0x6200
+/* a refused packet is discarded: no further action (TS 102 225 4.1) */
+#define REFUSED 0x9000
 #define ACCEPTED(sw) (((sw) >> 8) == 0x91)
 
 static void expect_por(const char *name, uint8_t spi1, uint64_t cntr, int rsc)
@@ -195,7 +196,8 @@ static void expect_por(const char *name, uint8_t spi1, uint64_t cntr, int rsc)
 	int got = por_status(cntr);
 
 	printf("  response status %02x\n", got);
-	assert(sw == 0x9000 && got == rsc);
+	/* a response packet with an error goes with '6200' (RP-ERROR) */
+	assert(sw == (rsc ? 0x6200 : 0x9000) && got == rsc);
 }
 
 /* Set the MSL of the TAR record (ASCII hex file, byte 3) */

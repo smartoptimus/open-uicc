@@ -22,9 +22,9 @@ result after '01': 0
 SEND SHORT MESSAGE 1: d01e8103011300820281838b130100048174117ff60a00010203040506070809
 result after '35': -22
 == concatenation IEs
-0 parts: 6200, collected 0
-part 0 of 2: 6200, collected 0
-part 3 of 2: 6200, collected 0
+0 parts: 0000, collected 0
+part 0 of 2: 0000, collected 0
+part 3 of 2: 0000, collected 0
 ref 0, part 1: 0000, parts 2 received 1 ref 0
-ref 0, part 2: 6200, collected 0
+ref 0, part 2: 0000, collected 0
 ref 1 after an unfinished ref 0: 0000, ref 1 received 1

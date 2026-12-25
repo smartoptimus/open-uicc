@@ -158,11 +158,13 @@ on a fresh copy of `files/`; those that only send APDUs (`needs usim`, not
 | `> 00A4 0004 02 3F00 00` | an APDU; the runner does GET RESPONSE and the repeat after `6Cxx` |
 | `>> 00A4 0004 02 3F00` | one TPDU as it is |
 | `>app 00A4 0804 000002 2FE2 0000` | an APDU through `ss_application_apdu_transact()`, also with extended lengths (sim only) |
-| `< 6229 82027821* 9000` | the expected response: data (hex, `*` for any bytes, `#N` for N bytes) and the status word (`x` for any digit) |
+| `< 6229 82027821* 9000` | the expected response: data (hex, `*` for any bytes, `XX` for any byte, `#N` for N bytes) and the status word (`x` for any digit; several separated by commas) |
 | `ota <APDUs>` | the remote APDUs in a secured SMS-PP packet for the TAR and keys of the description (`ota-sms`: PoR by SMS) |
 | `ota-hdr <spi1> <spi2> <kic> <kid> <APDUs>` | the same with these header bytes |
 | `smspp <udh> <ud>` | an ENVELOPE (SMS-PP DOWNLOAD) with an SMS-DELIVER: user data header IEs without UDHL in one word (`-` none, `=` empty) and the user data |
 | `save <name> <offset> <len>` | bytes of the last response, used later as `$name` |
+| `profile sim\|usim <hex>` | TERMINAL PROFILE (class `A0` or `80`), then FETCH and a TERMINAL RESPONSE of success for each proactive command until none is pending |
+| `switch`, `case <SW>,...`, `end` | the steps after the case whose SWs match the SW of the last command |
 | `reset` | power cycle |
 | `restart` | a new context, as after a host restart without RAM (sim only) |
 | `poll [n]` | `ss_poll()`, as the host calls it (sim only) |
@@ -172,6 +174,40 @@ on a fresh copy of `files/`; those that only send APDUs (`needs usim`, not
 
 `$adm`, `$pin1`, `$puk1`, `$pin2` and `$puk2` stand for the values of the card description. `#` starts
 a comment.
+
+## TS 31.048
+
+The test suite of 3GPP TS 31.048 V5.1.0 (security mechanisms and remote file and
+applet management of the (U)SIM application toolkit) comes as test area scripts in its
+Annex E, which are ETSI's and not in this repository. [`utils/ts31048.py`](../utils/ts31048.py)
+converts them into APDU scripts: for each test area and number the `.ldr`, `.scr` and
+`.clr` files in this order, `RST` as a reset with SELECT of the MF (SIM, class `A0`)
+or of the USIM by its partial AID, `INI` as `profile`, `CMD` as a TPDU (`>>`) with its
+expected data and status words, `SWI` as `switch`/`case`/`end`.
+
+The card: [`profile/examples/ts31048.apdu`](../profile/examples/ts31048.apdu), made by
+[`ts31048.py`](../profile/examples/ts31048.py), after `perso.apdu` and before
+`lock.apdu`: the key sets of 4.4.1 (DES 1 to 7, Triple DES 9 and 10, DES-ECB 15),
+TARs `012345` and `012347` of remote file management without a minimum security level,
+`000000` with a checksum, CHV1 `1111` and UNBLOCK CHV1 `33333333` (Annex C.1), and
+DF_SIMTEST `0319` with its EFs `6F01` to `6F12` (Annex C.2). Its description is
+[`ts31048.conf`](../profile/examples/ts31048.conf).
+
+    specs/fetch.sh 31.048                  # specs/docs/3gpp/31048-510.zip
+    ctest -R ts31048                       # tests/ts31048/run.sh
+    python3 utils/ts31048.py specs/docs/3gpp/31048-510.zip /tmp/ts31048
+    uicc-test --card pcsc --conf profile/examples/ts31048.conf --modify /tmp/ts31048/usim_rfm_ucc_inpt_1.apdu
+
+`ctest ts31048` runs each script on a fresh copy of the card and compares the result
+with [`tests/ts31048/expected.txt`](../tests/ts31048/expected.txt); it is skipped
+without the archive. Results:
+
+| Test areas | Scripts | Result |
+|---|---|---|
+| RFM_SCC_INPT, RFM_SCC_OUPT, RFM_SRB_CMDS, RFM_UCC_INPT, RFM_UCC_OUPT, RFM_URB_CMDS (remote file management) | 6 | pass |
+| SEC_SPP_* (SMS-PP: counters, checksums, ciphering with DES, Triple DES and DES-ECB, MSL), SEC_SCB_* (Cell Broadcast) | 26 | pass, except SEC_SPP_SMR below |
+| RFM_SRP_SMSP, RFM_URP_SMSP, SEC_SPP_SMR (response packets) | 4 | pass but for the cases of a sender the card cannot authenticate: a wrong checksum, an unknown TAR, below the MSL without a checksum. Release 5 expects a response packet with the error; TS 102 225 4.1 allows it or none; TS 31.115 4.2 (Release 17) requires none for SMS, and the card discards the packet |
+| ANA_*, RAM_* (remote applet management with the test applets) | 16 | fail: the applets import `sim.toolkit` and `sim.access` of TS 43.019, which the card does not have; LOAD links no CAP file |
 
 ## Adding a test
 
