@@ -17,6 +17,16 @@
  * Encoding: hex text by default (two characters per byte, readable and
  * editable), raw bytes with CONFIG_COMPACT_STORAGE.
  *
+ * File body sharing: a link EF has no content of its own, it uses that of a
+ * data EF (a SIM's EF of DF_GSM and the USIM's, as the COS of commercial
+ * cards shares them). In 'A5' of the FCPs (storage.h): the link EF has the
+ * path of the data EF from the MF ('93', set by CREATE FILE from the file
+ * mirroring object '91'), the data EF the number of its link EFs and its
+ * flags ('92'). A data EF deleted while link EFs use it is deleted
+ * logically: its FCP is flagged, it is found by no selection and counted in
+ * no DF, its content stays for the link EFs; when the last of them is
+ * deleted it goes.
+ *
  * Transactions (storage.h): an undo journal, <storage>/journal. Before a
  * change, what it changes is appended to the journal as a record:
  *
@@ -128,6 +138,175 @@ __attribute__((weak)) const char *ss_storage_get_path(void)
 	return storage_path;
 }
 
+/* The value of the first object with a one-byte tag in [p, end), NULL if
+ * there is none or the objects are malformed */
+static const uint8_t *find_object(const uint8_t *p, const uint8_t *end, uint8_t tag, size_t *len)
+{
+	while (p && p + 2 <= end) {
+		size_t l = p[1], hdr = 2;
+
+		if (l == 0x81) {
+			if (p + 3 > end)
+				return NULL;
+			l = p[2];
+			hdr = 3;
+		} else if (l > 0x7f) {
+			return NULL;
+		}
+		if (p + hdr + l > end)
+			return NULL;
+		if (p[0] == tag) {
+			*len = l;
+			return p + hdr;
+		}
+		p += hdr + l;
+	}
+	return NULL;
+}
+
+int ss_storage_link_of(const struct ss_buf *fci, uint16_t fids[SS_STORAGE_LINK_MAX], size_t *n)
+{
+	const uint8_t *v;
+	size_t len = 0, i;
+
+	if (!fci)
+		return 0;
+	v = find_object(fci->data, fci->data + fci->len, 0x62, &len);
+	v = v ? find_object(v, v + len, 0xA5, &len) : NULL;
+	v = v ? find_object(v, v + len, SS_STORAGE_TAG_LINK_PATH, &len) : NULL;
+	if (!v)
+		return 0;
+	if (len < 2 || len % 2 || len / 2 > SS_STORAGE_LINK_MAX)
+		return -1;
+	*n = len / 2;
+	for (i = 0; i < *n; i++)
+		fids[i] = (uint16_t)(v[2 * i] << 8 | v[2 * i + 1]);
+	return 1;
+}
+
+void ss_storage_link_state(const struct ss_buf *fci, unsigned int *links, bool *deleted)
+{
+	const uint8_t *v;
+	size_t len = 0;
+
+	*links = 0;
+	*deleted = false;
+	if (!fci)
+		return;
+	v = find_object(fci->data, fci->data + fci->len, 0x62, &len);
+	v = v ? find_object(v, v + len, 0xA5, &len) : NULL;
+	v = v ? find_object(v, v + len, SS_STORAGE_TAG_LINK_STATE, &len) : NULL;
+	if (v && len == 2) {
+		*links = v[0];
+		*deleted = (v[1] & SS_STORAGE_LINK_DELETED) != 0;
+	}
+}
+
+/* Append a BER-TLV object with a one-byte tag (values below 256 bytes) */
+static size_t put_object(uint8_t *out, uint8_t tag, const uint8_t *v, size_t len)
+{
+	size_t n = 0;
+
+	out[n++] = tag;
+	if (len > 0x7f)
+		out[n++] = 0x81;
+	out[n++] = (uint8_t)len;
+	if (len)
+		memcpy(out + n, v, len);
+	return n + len;
+}
+
+struct ss_buf *ss_storage_fcp_set(const struct ss_buf *fci, bool in_a5, uint8_t tag, const uint8_t *v, size_t len)
+{
+	uint8_t body[256], a5[200];
+	const uint8_t *t, *p, *end;
+	size_t tlen = 0, bn = 0, an = 0, ins = 0;
+	bool a5_seen = false;
+
+	t = fci ? find_object(fci->data, fci->data + fci->len, 0x62, &tlen) : NULL;
+	if (!t || len > 120)
+		return NULL;
+	for (p = t, end = t + tlen; p < end;) {
+		size_t l = p[1], hdr = 2;
+
+		if (l == 0x81) {
+			l = p[2];
+			hdr = 3;
+		}
+		if (in_a5 && p[0] == 0xA5) {
+			const uint8_t *q, *qend = p + hdr + l;
+
+			/* the objects of 'A5' but tag, then tag */
+			for (q = p + hdr; q < qend;) {
+				size_t ql = q[1], qh = 2;
+
+				if (ql == 0x81) {
+					ql = q[2];
+					qh = 3;
+				}
+				if (q[0] != tag) {
+					if (an + qh + ql > sizeof(a5))
+						return NULL;
+					memcpy(a5 + an, q, qh + ql);
+					an += qh + ql;
+				}
+				q += qh + ql;
+			}
+			if (v) {
+				if (an + 3 + len > sizeof(a5))
+					return NULL;
+				an += put_object(a5 + an, tag, v, len);
+			}
+			if (bn + 3 + an > sizeof(body))
+				return NULL;
+			if (an)
+				bn += put_object(body + bn, 0xA5, a5, an);
+			a5_seen = true;
+		} else if (!in_a5 && p[0] == tag) {
+			if (v) {
+				if (bn + 3 + len > sizeof(body))
+					return NULL;
+				bn += put_object(body + bn, tag, v, len);
+			}
+			a5_seen = true;
+		} else {
+			if (bn + hdr + l > sizeof(body))
+				return NULL;
+			memcpy(body + bn, p, hdr + l);
+			bn += hdr + l;
+			/* a new 'A5' goes after the descriptor, FID and DF name */
+			if (p[0] == 0x82 || p[0] == 0x83 || p[0] == 0x84)
+				ins = bn;
+		}
+		p += hdr + l;
+	}
+	/* not there yet: a new object (in a new 'A5') at the end */
+	if (!a5_seen && v) {
+		if (in_a5) {
+			uint8_t obj[sizeof(a5) + 3];
+			size_t on;
+
+			an = put_object(a5, tag, v, len);
+			on = put_object(obj, 0xA5, a5, an);
+			if (bn + on > sizeof(body))
+				return NULL;
+			memmove(body + ins + on, body + ins, bn - ins);
+			memcpy(body + ins, obj, on);
+			bn += on;
+		} else {
+			if (bn + 3 + len > sizeof(body))
+				return NULL;
+			bn += put_object(body + bn, tag, v, len);
+		}
+	}
+	{
+		uint8_t out[260];
+		size_t on = put_object(out, 0x62, body, bn);
+
+		return ss_buf_alloc_and_cpy(out, on);
+	}
+}
+
 /* Host path of the content (def false) or the FCP (def true) of the file at
  * the tip of path. Host paths are shorter than SS_STORAGE_PATH_MAX, the size
  * of the buffers of the callers and of the ports. */
@@ -171,6 +350,44 @@ static int host_path(char *out, size_t out_len, const struct ss_list *path, bool
 too_long:
 	SS_LOGP(SSTORAGE, LERROR, "host path longer than %u characters\n", (unsigned int)out_len - 1);
 	return -EINVAL;
+}
+
+/* Host path of the content of the file at the tip of path: for a link EF
+ * that of its data EF */
+static int content_path(char *out, size_t out_len, const struct ss_list *path)
+{
+	const struct ss_file *file = tip(path);
+	uint16_t fids[SS_STORAGE_LINK_MAX];
+	size_t n = 0, used, i;
+	int rc;
+
+	rc = file ? ss_storage_link_of(file->fci, fids, &n) : 0;
+	if (rc < 0)
+		return -EINVAL;
+	if (rc == 0)
+		return host_path(out, out_len, path, false);
+	rc = snprintf(out, out_len, "%s%s3f00", storage_path, PATH_SEPARATOR);
+	if (rc < 0 || (size_t)rc >= out_len)
+		return -EINVAL;
+	used = (size_t)rc;
+	for (i = 0; i < n; i++) {
+		rc = snprintf(out + used, out_len - used, "%s%04x", PATH_SEPARATOR, (unsigned int)fids[i]);
+		if (rc < 0 || (size_t)rc >= out_len - used)
+			return -EINVAL;
+		used += (size_t)rc;
+	}
+	SS_LOGP(SSTORAGE, LDEBUG, "content of the data EF: %s\n", out);
+	return 0;
+}
+
+/* Whether the file at the tip of path is a link EF */
+static bool is_link(const struct ss_list *path)
+{
+	const struct ss_file *file = tip(path);
+	uint16_t fids[SS_STORAGE_LINK_MAX];
+	size_t n;
+
+	return file && ss_storage_link_of(file->fci, fids, &n) != 0;
 }
 
 #ifdef CONFIG_COMPACT_STORAGE
@@ -319,6 +536,16 @@ static int read_fcp(const char *hpath, struct ss_buf **fci)
 	return 0;
 }
 
+/* Whether an FCP is that of a data EF deleted logically */
+static bool hidden(const struct ss_buf *fci)
+{
+	unsigned int links;
+	bool deleted;
+
+	ss_storage_link_state(fci, &links, &deleted);
+	return deleted;
+}
+
 int ss_storage_get_file_def(struct ss_list *path)
 {
 	char hpath[SS_STORAGE_PATH_MAX];
@@ -331,7 +558,15 @@ int ss_storage_get_file_def(struct ss_list *path)
 	if (host_path(hpath, sizeof(hpath), path, true) < 0)
 		return -EINVAL;
 	/* the caller owns and frees file->fci */
-	return read_fcp(hpath, &file->fci);
+	if (read_fcp(hpath, &file->fci) < 0)
+		return -EINVAL;
+	/* a data EF deleted while link EFs use it is found no more */
+	if (hidden(file->fci)) {
+		ss_buf_free(file->fci);
+		file->fci = NULL;
+		return -ENOENT;
+	}
+	return 0;
 }
 
 struct ss_buf *ss_storage_read_file(const struct ss_list *path, size_t read_offset, size_t read_len)
@@ -341,7 +576,7 @@ struct ss_buf *ss_storage_read_file(const struct ss_list *path, size_t read_offs
 	ss_FILE f;
 	int rc;
 
-	if (host_path(hpath, sizeof(hpath), path, false) < 0)
+	if (content_path(hpath, sizeof(hpath), path) < 0)
 		return NULL;
 	if (read_offset > (size_t)LONG_MAX / STORED_PER_BYTE)
 		return NULL;
@@ -712,7 +947,7 @@ int ss_storage_write_file(const struct ss_list *path, const uint8_t *data, size_
 	ss_FILE f;
 	int rc;
 
-	if (host_path(hpath, sizeof(hpath), path, false) < 0)
+	if (content_path(hpath, sizeof(hpath), path) < 0)
 		return -EINVAL;
 	if (write_offset > (size_t)LONG_MAX / STORED_PER_BYTE || write_len > (size_t)LONG_MAX / STORED_PER_BYTE)
 		return -EINVAL;
@@ -764,7 +999,7 @@ size_t ss_storage_get_file_len(const struct ss_list *path)
 	char hpath[SS_STORAGE_PATH_MAX];
 	int size;
 
-	if (host_path(hpath, sizeof(hpath), path, false) < 0)
+	if (content_path(hpath, sizeof(hpath), path) < 0)
 		return 0;
 	size = ss_file_size(hpath);
 	if (size < 0) {
@@ -783,16 +1018,35 @@ int ss_storage_delete(const struct ss_list *path)
 	return remove_file(path);
 }
 
+static int write_def_host(const char *hdef, const struct ss_buf *fci);
+static int set_link_state(const char *hdef, const struct ss_buf *fci, unsigned int links, bool deleted);
+
 static int remove_file(const struct ss_list *path)
 {
 	char def_path[SS_STORAGE_PATH_MAX];
 	char content_path[SS_STORAGE_PATH_MAX];
+	const struct ss_file *file = tip(path);
+	unsigned int links;
+	bool deleted;
 
-	if (!tip(path))
+	if (!file)
 		return -EINVAL;
 	if (host_path(def_path, sizeof(def_path), path, true) < 0 ||
 	    host_path(content_path, sizeof(content_path), path, false) < 0)
 		return -EINVAL;
+
+	/* a link EF: its FCP, and one link EF less for the data EF */
+	if (is_link(path)) {
+		if (ss_delete_file(def_path) < 0) {
+			SS_LOGP(SSTORAGE, LERROR, "cannot delete %s\n", def_path);
+			return -EINVAL;
+		}
+		return ss_storage_link_adjust(path, -1);
+	}
+	/* a data EF with link EFs: deleted logically, the content stays */
+	ss_storage_link_state(file->fci, &links, &deleted);
+	if (links > 0)
+		return set_link_state(def_path, file->fci, links, true);
 
 	if (!borrows_def(path) && ss_delete_file(def_path) < 0) {
 		SS_LOGP(SSTORAGE, LERROR, "cannot delete %s\n", def_path);
@@ -804,6 +1058,131 @@ static int remove_file(const struct ss_list *path)
 		return -EINVAL;
 	}
 	return 0;
+}
+
+/* Write a stored FCP; in a transaction the old one comes back on abort */
+static int write_def_host(const char *hdef, const struct ss_buf *fci)
+{
+	ss_FILE f;
+	int rc;
+
+	if (tx.open) {
+		int size = ss_file_size(hdef);
+		uint8_t fields[8];
+
+		if (size < 0)
+			return -EINVAL;
+		put32(fields, (uint32_t)size);
+		rc = journal_append(REC_LEN, hdef, fields, 4, NULL, 0, 0);
+		if (rc == 0) {
+			put32(fields, 0);
+			put32(fields + 4, (uint32_t)size);
+			rc = journal_append(REC_WRITE, hdef, fields, 8, hdef, 0, (size_t)size);
+		}
+		if (rc != 0)
+			return rc == -ENOSPC ? -ENOSPC : -EINVAL;
+	}
+	f = ss_fopen((char *)hdef, "w");
+	if (!f)
+		return -EINVAL;
+	rc = write_bytes(f, fci->data, fci->len);
+	ss_fclose(f);
+	return rc == 0 ? 0 : -EINVAL;
+}
+
+/* Store the number of link EFs and the deleted flag of a data EF ('92'; no
+ * object for none and not deleted) */
+static int set_link_state(const char *hdef, const struct ss_buf *fci, unsigned int links, bool deleted)
+{
+	uint8_t v[2] = { (uint8_t)(links > 0xff ? 0xff : links), deleted ? SS_STORAGE_LINK_DELETED : 0 };
+	struct ss_buf *upd =
+		ss_storage_fcp_set(fci, true, SS_STORAGE_TAG_LINK_STATE, links || deleted ? v : NULL, sizeof(v));
+	int rc;
+
+	if (!upd)
+		return -EINVAL;
+	rc = write_def_host(hdef, upd);
+	ss_buf_free(upd);
+	return rc;
+}
+
+int ss_storage_link_adjust(const struct ss_list *link_path, int delta)
+{
+	char content[SS_STORAGE_PATH_MAX], hdef[SS_STORAGE_PATH_MAX];
+	struct ss_buf *fci = NULL;
+	unsigned int links;
+	bool deleted;
+	int rc, n;
+
+	if (content_path(content, sizeof(content), link_path) < 0)
+		return -EINVAL;
+	n = snprintf(hdef, sizeof(hdef), "%s.def", content);
+	if (n < 0 || (size_t)n >= sizeof(hdef) || read_fcp(hdef, &fci) < 0)
+		return -EINVAL;
+	ss_storage_link_state(fci, &links, &deleted);
+	if (delta < 0 && links < (unsigned int)-delta)
+		links = 0;
+	else
+		links = (unsigned int)((int)links + delta);
+	if (links == 0 && deleted) {
+		/* the last link EF of a deleted data EF: it goes too */
+		ss_buf_free(fci);
+		if (ss_delete_file(hdef) < 0 || ss_delete_file(content) < 0)
+			return -EINVAL;
+		return 0;
+	}
+	rc = set_link_state(hdef, fci, links, deleted);
+	ss_buf_free(fci);
+	return rc;
+}
+
+struct link_scan {
+	char dir[SS_STORAGE_PATH_MAX];
+	bool found;
+	int depth;
+};
+
+static int scan_links(const char *name, void *arg)
+{
+	struct link_scan *ls = arg;
+	char hpath[SS_STORAGE_PATH_MAX];
+	size_t len = strlen(name);
+	int n;
+
+	if (ls->found)
+		return 0;
+	n = snprintf(hpath, sizeof(hpath), "%s%s%s", ls->dir, PATH_SEPARATOR, name);
+	if (n < 0 || (size_t)n >= sizeof(hpath))
+		return 0;
+	if (len > 4 && !strcmp(name + len - 4, ".def")) {
+		struct ss_buf *fci = NULL;
+		unsigned int links;
+		bool deleted;
+
+		if (read_fcp(hpath, &fci) == 0) {
+			ss_storage_link_state(fci, &links, &deleted);
+			ls->found = links > 0;
+			ss_buf_free(fci);
+		}
+	} else if (ss_file_size(hpath) < 0 && ls->depth < 8) {
+		/* a DF: its files too */
+		struct link_scan sub = { .found = false, .depth = ls->depth + 1 };
+
+		memcpy(sub.dir, hpath, (size_t)n + 1);
+		if (ss_list_dir(sub.dir, scan_links, &sub) == 0)
+			ls->found = sub.found;
+	}
+	return 0;
+}
+
+bool ss_storage_df_has_links(const struct ss_list *path)
+{
+	struct link_scan ls = { .found = false, .depth = 0 };
+
+	if (!ss_list_dir || host_path(ls.dir, sizeof(ls.dir), path, false) < 0)
+		return false;
+	ss_list_dir(ls.dir, scan_links, &ls);
+	return ls.found;
 }
 
 static int store_def(const struct ss_list *path);
@@ -870,6 +1249,8 @@ int ss_storage_set_file_len(const struct ss_list *path, size_t new_len)
 	ss_FILE f;
 	int rc;
 
+	if (is_link(path))
+		return -ENOTSUP;
 	if (host_path(hpath, sizeof(hpath), path, false) < 0)
 		return -EINVAL;
 	if (ss_file_size(hpath) < 0)
@@ -922,6 +1303,21 @@ int ss_storage_set_file_len(const struct ss_list *path, size_t new_len)
 	return 0;
 }
 
+/* Whether the FID at the tip of path is that of a data EF deleted
+ * logically, which keeps it */
+static bool fid_taken(const struct ss_list *path)
+{
+	char hpath[SS_STORAGE_PATH_MAX];
+	struct ss_buf *old = NULL;
+	bool taken;
+
+	if (borrows_def(path) || host_path(hpath, sizeof(hpath), path, true) < 0 || ss_access(hpath, R_OK) != 0)
+		return false;
+	taken = read_fcp(hpath, &old) == 0 && hidden(old);
+	ss_buf_free(old);
+	return taken;
+}
+
 int ss_storage_create_file(const struct ss_list *path, size_t file_len)
 {
 	char hpath[SS_STORAGE_PATH_MAX];
@@ -929,6 +1325,8 @@ int ss_storage_create_file(const struct ss_list *path, size_t file_len)
 	ss_FILE f;
 	int rc;
 
+	if (fid_taken(path))
+		return -EEXIST;
 	/* the SQN files a101.. use the FCP of a100 once it is there */
 	def = !(borrows_def(path) && host_path(hpath, sizeof(hpath), path, true) == 0 && ss_access(hpath, R_OK) == 0);
 	if (host_path(hpath, sizeof(hpath), path, false) < 0)
@@ -942,6 +1340,18 @@ int ss_storage_create_file(const struct ss_list *path, size_t file_len)
 	}
 	if (def && store_def(path) < 0)
 		return -EINVAL;
+	/* a link EF: only its FCP, its data EF must be there */
+	if (is_link(path)) {
+		char target[SS_STORAGE_PATH_MAX];
+
+		if (content_path(target, sizeof(target), path) < 0 || ss_file_size(target) < 0) {
+			SS_LOGP(SSTORAGE, LERROR, "the data EF of the link EF is not there\n");
+			if (host_path(target, sizeof(target), path, true) == 0)
+				ss_delete_file(target);
+			return -EINVAL;
+		}
+		return 0;
+	}
 
 	f = ss_fopen(hpath, "w");
 	if (!f) {
@@ -965,6 +1375,8 @@ int ss_storage_create_dir(const struct ss_list *path)
 
 	if (tx.open)
 		return -EBUSY;
+	if (fid_taken(path))
+		return -EEXIST;
 	if (store_def(path) < 0)
 		return -EINVAL;
 	if (host_path(hpath, sizeof(hpath), path, false) < 0) {
@@ -995,8 +1407,15 @@ static int count_child(const char *name, void *arg)
 	unsigned int fid = 0;
 	int i, n;
 
-	/* a FID of four hex digits; the .def files, the journal and the
-	 * longer names of the internal files are left out */
+	/* a FID of four hex digits; the .def files (but those of link EFs,
+	 * which have no content), the journal and the longer names of the
+	 * internal files are left out */
+	if (strlen(name) == 8 && !strcmp(name + 4, ".def")) {
+		n = snprintf(hpath, sizeof(hpath), "%s%s%.4s", cc->dir, PATH_SEPARATOR, name);
+		if (n > 0 && (size_t)n < sizeof(hpath) && ss_access(hpath, F_OK) != 0)
+			cc->efs++;
+		return 0;
+	}
 	if (strlen(name) != 4)
 		return 0;
 	for (i = 0; i < 4; i++) {
@@ -1009,9 +1428,19 @@ static int count_child(const char *name, void *arg)
 	n = snprintf(hpath, sizeof(hpath), "%s%s%s", cc->dir, PATH_SEPARATOR, name);
 	if (n < 0 || (size_t)n >= sizeof(hpath))
 		return 0;
-	if (ss_file_size(hpath) >= 0)
-		cc->efs++;
-	else if (cc->adfs || (fid & 0xFFF0) != 0x7FF0)
+	if (ss_file_size(hpath) >= 0) {
+		char hdef[SS_STORAGE_PATH_MAX];
+		struct ss_buf *fci = NULL;
+		bool gone = false;
+
+		/* a data EF deleted logically is in no DF */
+		n = snprintf(hdef, sizeof(hdef), "%s.def", hpath);
+		if (n > 0 && (size_t)n < sizeof(hdef) && read_fcp(hdef, &fci) == 0)
+			gone = hidden(fci);
+		ss_buf_free(fci);
+		if (!gone)
+			cc->efs++;
+	} else if (cc->adfs || (fid & 0xFFF0) != 0x7FF0)
 		cc->dfs++;
 	return 0;
 }

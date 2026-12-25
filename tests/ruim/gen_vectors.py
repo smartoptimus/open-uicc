@@ -225,7 +225,9 @@ step("GET RESPONSE: BLOCK_ID not supported", "a0c0000003", "0000079000")
 step("MMD DOWNLOAD REQUEST", "a0c6000003" + "000100", "9f02")
 step("GET RESPONSE: BLOCK_ID not supported", "a0c0000002", "00079000")
 step("SELECT MF", *sel(0x3F00, len(mf)))
-step("RUN CAVE outside DF_CDMA", "a088000011" + cs.run_cave(0, R1, 24, D1, 0, cs.ESN)[5:-1].hex(), "9804")
+# INS '88' outside DF_CDMA and DF_GSM: the current DF does not go with the
+# command (TS 51.011 9.4.4)
+step("RUN CAVE outside DF_CDMA", "a088000011" + cs.run_cave(0, R1, 24, D1, 0, cs.ESN)[5:-1].hex(), "9408")
 step("MMD CONFIGURATION REQUEST outside DF_CDMA", "a0c4000001" + "00", "9804")
 
 print("/* SPDX-License-Identifier: CC-BY-SA-4.0 */")

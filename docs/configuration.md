@@ -35,6 +35,46 @@ A DF is a directory. The path is `%04x` per level (`%08x` for the 32-bit FIDs).
 `CONFIG_ALT_FILE_SEPARATOR` uses `_` instead of `/`. All files with FID `a1xx` use the
 one FCP `a100.def`.
 
+#### File body sharing (link EFs of the SIM and the USIM)
+
+As on the COS of commercial cards, an EF can be a link EF that uses the content (the
+body) of a data EF, so that what the SIM writes the USIM reads and the other way. The
+file mirroring object of the card vendors' CREATE FILE names the data EF: in the
+proprietary template `A5`, `91` with `9A` the AID of an ADF (optional; without it the
+path starts at the MF) and `9B` the path of the data EF from there (2 bytes per FID,
+never the MF first). Example, EF.IMSI of DF_GSM linked to the USIM's:
+
+```
+62 30 82 02 41 21  83 02 6F 07
+      A5 18 91 16 9A 10 A0000000871002FFFFFFFF8907090000 9B 02 6F 07
+      8A 01 05  8B 03 2F 06 05  80 02 00 00  88 00
+```
+
+* The link EF takes the structure, record length and size of the data EF: its own
+  record length and `80` are not used, `0000` is fine. The data EF must be an EF of the
+  same type and structure, not a link EF, not EF.DIR or an EF.ARR, not a BER-TLV EF; a
+  link EF is no EF.ARR. Else `6A80`.
+* The card stores two objects of its own in `A5` (removed from what CREATE FILE gets,
+  not shown in the SELECT response): `93` in the link EF, the path of the data EF from
+  the MF, and `92` in the data EF, the number of its link EFs and its flags. A link EF
+  has no content of its own (only `<fid>.def`).
+* Each EF keeps its own FCP: FID, access rules, life cycle status, SFI. The access
+  rule of the selected EF applies.
+* RESIZE FILE of a link EF, or of a data EF that has link EFs, answers `6985`.
+* DELETE FILE of a link EF deletes it and counts one link EF less. DELETE FILE of a
+  data EF that has link EFs deletes it logically: it is selected by no FID or path and
+  counted in no DF, its FID stays taken (CREATE FILE with it answers `6A89`), its
+  content stays for the link EFs; when the last of them is deleted it goes too.
+  DELETE FILE of a DF that holds such a data EF answers `6985`.
+* Not taken over from the vendor cards: a data EF need not be in the initialization
+  state to be linked; a DF that holds a data EF with link EFs cannot be deleted
+  (the vendors delete the data EF logically).
+* `utils/tree.py` lists and checks link EFs and the counts, `perso` writes the link EFs
+  after the DFs they link to.
+
+The test profile makes EF.IMSI, EF.HPPLMN, EF.ACC, EF.FPLMN, EF.LOCI and EF.AD of
+DF_GSM link EFs of the USIM's data EFs of the same FID, and EF.LOCIGPRS of EF.PSLOCI.
+
 ### 1.2 Standard files that act as settings
 
 These files are defined by the specifications. The table gives only the files whose
@@ -48,7 +88,7 @@ values change the behaviour of the card.
 | `3f00/2f08` | EF.UMPC | Power class and options. Default `3C 05 02 00 00`: 60 mA, T_OP 5, additional info bit 2 = SUSPEND UICC supported | TS 102 221 §13.6 |
 | `3f00/7f10/6f54` | EF.SUME | Title of SET UP MENU: alpha identifier, icon, text attribute TLVs. Default "open-uicc" | TS 102 222 §7.1 |
 | `3f00/7f10/6f53` | EF.RMA | Proactive commands that remote scripts reference ([below](#3f007f106f53-efrma)) | TS 102 222 §7.2 |
-| `3f00/7f20` | DF_GSM | The SIM on the GSM interface (class `A0`): RUN GSM ALGORITHM works with DF_GSM or one of its EFs current and CHV1, with the keys of `a01f`, else `a001` ([below](#3f00a01f-keys-of-the-sim-optional)) | TS 51.011 §9.2.16 |
+| `3f00/7f20` | DF_GSM | The SIM on the GSM interface (class `A0`): RUN GSM ALGORITHM works with DF_GSM or one of its EFs current and CHV1 (`9408` elsewhere, `6710` for a length not 16), with the keys of `a01f`, else `a001` ([below](#3f00a01f-keys-of-the-sim-optional)). EFs coded alike in the SIM and the USIM are link EFs of the USIM's ([file body sharing](#file-body-sharing-link-efs-of-the-sim-and-the-usim)) | TS 51.011 §9.2.16, §9.4 |
 | `3f00/7f20/6f07`, `6f38`, `6fae` | EF.IMSI, EF.SST, EF.Phase | The SIM's IMSI (test profile: the USIM's, 001010000000001), services (1 CHV1 disable, 7 PLMN selector, 17 SPN, 25–27 data download and menu selection, 29 proactive SIM, 38 GPRS), phase `03` (phase 2, PROFILE DOWNLOAD required). EF.LP, EF.Kc, EF.PLMNsel, EF.HPPLMN, EF.SPN, EF.BCCH, EF.ACC, EF.FPLMN, EF.LOCI, EF.AD, EF.KcGPRS, EF.LOCIGPRS hold the values of TS 51.011 for a new card; the access conditions are those of TS 51.011 by records 2, 4 and 5 of the MF's EF.ARR | TS 51.011 §10.3 |
 | `3f00/7ff0/6f07` | EF.IMSI | Subscriber identity | TS 31.102 §4.2.2 |
 | `3f00/7ff0/6f38` | EF.UST | Services of the USIM. Service 27 (GSM access): AUTHENTICATE in the GSM context is refused (`6B00`) without it, and the 3G context returns Kc only with it | TS 31.102 §4.2.8, §7.1.2 |
@@ -101,7 +141,7 @@ without `a012`).
 | 0 | 16 | K (MILENAGE) |
 | 16 | 16 | OPc, or OP if the flag is `01` |
 | 32 | 1 | Flag: `00` = the field holds OPc, `01` = the field holds OP (the card calculates OPc for each AUTHENTICATE) |
-| 33 | 1 | Algorithm: `00` MILENAGE (3GPP TS 35.206), `01` Tuak (TS 35.231, keys in `a00b`), `02` the test algorithm of TS 34.108 §8.1.2 ("XOR", for test equipment: K only, the SQN not checked, AMF `FFFF` asks for a resynchronisation) |
+| 33 | 1 | Algorithm: `00` MILENAGE (3GPP TS 35.206), `01` Tuak (TS 35.231, keys in `a00b`), `02` the test algorithm of TS 34.108 §8.1.2 ("XOR", for test equipment: K only, the SQN not checked, AMF `FFFF` asks for a resynchronisation), `04` COMP128-1 (the A3/A8 of the GSM Association as published in 1998: K only, SRES and Kc in the GSM context; AUTHENTICATE in the 3G context answers `6F00`). `03` is not used |
 | 34 | 1 | Options (optional): bit 1 = the SQN is not checked (a laboratory option: every SQN is accepted, SEQ_MS still follows the highest one); bit 2 = the SIM's RUN GSM ALGORITHM gives SRES by derivation function #2 of TS 55.205 (the first 32 bits of RES) in place of #1 (c2) |
 | 35 | 1 | RES length of the test algorithm in bytes, 4 to 16 (optional; absent or `00`: 16) |
 
@@ -114,7 +154,7 @@ Transparent, the layout of `a001` (34 to 36 bytes). With it the SIM's RUN GSM AL
 file; without it those of `a001`. SRES and Kc are the GSM context of the algorithm:
 SRES = c2(RES) (or the first 32 bits of RES with option bit 2), Kc = c3(CK, IK) (TS 33.102
 §6.8.1.2); with MILENAGE this is GSM-MILENAGE (TS 55.205), with the test algorithm the
-GSM mode of TS 34.108 §8.1.2. The USIM's AUTHENTICATE in the GSM context always uses `a001`
+GSM mode of TS 34.108 §8.1.2. With algorithm `04` they are those of COMP128-1. The USIM's AUTHENTICATE in the GSM context always uses `a001`
 and c2. EF.ARR record 7. The test profile has none: the SIM and the USIM share `a001`.
 `utils/image.py` writes a card's K and OPc into `a01f` too when the image has it.
 

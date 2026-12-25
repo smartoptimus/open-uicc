@@ -56,6 +56,35 @@ const char *ss_storage_get_path(void);
  *  \returns 0, -EINVAL if it is missing or malformed. */
 int ss_storage_get_file_def(struct ss_list *path);
 
+/*! File body sharing (link EFs and data EFs, storage.c): proprietary
+ *  objects in 'A5' of the FCP. '91' (file mirroring, given to CREATE FILE:
+ *  '9A' the AID of an ADF, '9B' the path of the data EF from it or from the
+ *  MF) is kept as given; the card adds '93', the path of the data EF from
+ *  the MF (the MF left out, 2 bytes per FID), to the link EF, and '92', the
+ *  number of link EFs and the flags, to the data EF. */
+#define SS_STORAGE_TAG_LINK_PATH 0x93
+#define SS_STORAGE_TAG_LINK_STATE 0x92
+#define SS_STORAGE_LINK_DELETED 0x01
+#define SS_STORAGE_LINK_MAX 8
+
+/*! The path of the data EF of a link EF ('93' of its FCP fci). Returns 1 and
+ *  the FIDs, 0 for no link EF, -1 for a malformed path. */
+int ss_storage_link_of(const struct ss_buf *fci, uint16_t fids[SS_STORAGE_LINK_MAX], size_t *n);
+
+/*! The number of link EFs of a data EF and whether it is deleted ('92') */
+void ss_storage_link_state(const struct ss_buf *fci, unsigned int *links, bool *deleted);
+
+/*! A copy of the FCP fci with the object tag (in 'A5' with in_a5) set to v
+ *  (len bytes), or removed when v is NULL; NULL if it does not fit */
+struct ss_buf *ss_storage_fcp_set(const struct ss_buf *fci, bool in_a5, uint8_t tag, const uint8_t *v, size_t len);
+
+/*! Add delta to the number of link EFs of the data EF of the link EF at
+ *  the tip of link_path; a deleted data EF goes with its last link EF */
+int ss_storage_link_adjust(const struct ss_list *link_path, int delta);
+
+/*! Whether a data EF in the DF at the tip of path or below it has link EFs */
+bool ss_storage_df_has_links(const struct ss_list *path);
+
 /*! Read read_len bytes from read_offset.
  *  \returns a new buffer, NULL if the file is missing or shorter. */
 struct ss_buf *ss_storage_read_file(const struct ss_list *path, size_t read_offset, size_t read_len);

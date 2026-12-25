@@ -46,3 +46,18 @@ static const struct gsm_milenage_set gsm_milenage[] = {
 	{ "90dca4eda45b53cf0f12d7c9c3bc6a89", "9fddc72092c6ad036b6e464789315b78", "3ffcfe5b7b1111589920d3528e84e655",
 	  "cb9cccc4b9258e6dca4760379fb82581", "df58522f", "a95100e2", "ed29b2f1c27f9f34" },
 };
+
+/* COMP128-1: Ki, RAND, SRES, Kc; from another implementation of the
+ * published algorithm (ss_comp128.c) */
+struct comp128_set {
+	const char *ki, *rand, *sres, *kc;
+};
+
+static const struct comp128_set comp128v1[] = {
+	{ "00000000000000000000000000000000", "00000000000000000000000000000000", "09e55da4", "174757783dc40400" },
+	{ "ffffffffffffffffffffffffffffffff", "ffffffffffffffffffffffffffffffff", "fe65fd52", "8ed6680a9b77c400" },
+	{ "3eaa63d57f793a8654c4bc7697c993fa", "83e15b7db3892e43e37e2d62de6fe6d1", "d3b40388", "a1f88dcefd50c000" },
+	{ "6ab3ff4a3b07f2b871c5a99019b03f7e", "a4cd887ec4758e467c2e3b4059acaaa9", "62478595", "935e18b022de7000" },
+	{ "4e77b9cb856a60be9f00be89e983e3d2", "314dc1f5d27723d2834990d739280131", "e149dcde", "6e1bfd3a8dc5cc00" },
+	{ "327e0ae11c076e4e4857dedd1af0622f", "49ec49904b7cc50e4e06e0c761fdc295", "75662889", "e89e91f873bc1c00" },
+};

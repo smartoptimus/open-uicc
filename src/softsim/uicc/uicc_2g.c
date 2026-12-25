@@ -60,6 +60,8 @@
 #define SW_OUT_OF_RANGE 0x9402
 #define SW_NOT_FOUND 0x9404
 #define SW_INCONSISTENT 0x9408
+/* incorrect P3, '67' and the correct length (TS 51.011 9.4.6) */
+#define SW_P3 0x6700
 #define SW_ACCESS 0x9804
 #define SW_CHV_CONTRADICTION 0x9808
 #define SW_INVALIDATED 0x9810
@@ -655,7 +657,7 @@ static int cmd_run_gsm(struct ss_apdu *apdu)
 	if (apdu->hdr.p1 != 0x00 || apdu->hdr.p2 != 0x00)
 		return SS_SW_ERR_P1P2;
 	if (apdu->lc != 16)
-		return SS_SW_ERR_LENGTH;
+		return SW_P3 | 16;
 	if (!ss_uicc_pin_verified(SS_PIN_1, apdu->lchan))
 		return SW_ACCESS;
 	if (ss_uicc_auth_gsm(SS_AUTH_APP_SIM, apdu->cmd, out, out + 4) < 0) {
@@ -773,11 +775,16 @@ static int cmd_mmd(struct ss_apdu *apdu)
 	return 0;
 }
 
+/* Whether DF_CDMA or a file in it is current */
+static bool in_cdma_df(const struct ss_lchan *lchan)
+{
+	return ss_csim_active(lchan) && ss_fs_utils_path_starts_with(&lchan->fs_path, &lchan->adf_path);
+}
+
 /* Whether DF_CDMA or a file in it is current and CHV1 was verified */
 static bool in_cdma(const struct ss_lchan *lchan)
 {
-	return ss_csim_active(lchan) && ss_fs_utils_path_starts_with(&lchan->fs_path, &lchan->adf_path) &&
-	       ss_uicc_pin_verified(SS_PIN_1, lchan);
+	return in_cdma_df(lchan) && ss_uicc_pin_verified(SS_PIN_1, lchan);
 }
 
 /* ------------------------------------------------------------------------
@@ -820,8 +827,9 @@ static const struct ss_command run_gsm = C2G("RUN GSM ALGORITHM", 0x88, cmd_run_
 
 /* The command of a 'A0' APDU: one of TS 51.011 (INS '88' in DF_GSM: RUN
  * GSM ALGORITHM), or the CSIM's command for a cdma2000 one, whose header is
- * then the CSIM's. NULL with apdu->sw set ('6D00', '9804' outside DF_GSM
- * and DF_CDMA or without CHV1, '6B00'). */
+ * then the CSIM's. NULL with apdu->sw set ('6D00'; '9408' for INS '88'
+ * outside DF_GSM and DF_CDMA; '9804' for another cdma2000 command outside
+ * DF_CDMA or without CHV1; '6B00'). */
 const struct ss_command *ss_uicc_2g_match(struct ss_apdu *apdu)
 {
 	const struct cdma_map *m;
@@ -835,6 +843,12 @@ const struct ss_command *ss_uicc_2g_match(struct ss_apdu *apdu)
 	if (apdu->hdr.ins == run_gsm.ins && in_gsm(apdu->lchan)) {
 		SS_LOGP(SCMD, LINFO, "%s\n", run_gsm.name);
 		return &run_gsm;
+	}
+	/* RUN GSM ALGORITHM, RUN CAVE outside DF_GSM and DF_CDMA: the
+	 * current DF does not go with the command (TS 51.011 9.4.4) */
+	if (apdu->hdr.ins == run_gsm.ins && !in_cdma_df(apdu->lchan)) {
+		apdu->sw = SW_INCONSISTENT;
+		return NULL;
 	}
 	m = cdma_of(apdu->hdr.ins);
 	if (!m) {

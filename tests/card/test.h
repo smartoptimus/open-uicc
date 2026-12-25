@@ -101,7 +101,8 @@ struct card_conf {
 	uint8_t csim_aka_k[16];
 	bool have_csim_aka_k;
 	uint8_t csim_res_len;
-	/* SIM: the A3/A8 of RUN GSM ALGORITHM ("milenage", "tuak", "none"; the
+	/* SIM: the A3/A8 of RUN GSM ALGORITHM ("milenage", "tuak", "comp128v1",
+	 * "none"; the
 	 * USIM's aka if not given), its keys (else k and opc) and the SRES
 	 * derivation function of GSM-MILENAGE (1, or 2) */
 	char gsm_aka[16];

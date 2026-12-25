@@ -44,6 +44,9 @@ int ss_milenage_f2345_c(const struct ss_milenage_consts *mc, const uint8_t opc[1
 #define SS_AKA_XOR 2
 /* the SHA-1 based functions of 3GPP2 S.S0055 (ss_aka3gpp2.c): K only */
 #define SS_AKA_3GPP2 3
+/* COMP128-1 (ss_comp128.c): K only, the GSM context only (SRES and Kc of
+ * A3/A8, no AKA) */
+#define SS_AKA_COMP128V1 4
 
 /*! Subscriber key material (EF A001, for Tuak also A00B). A zeroed key is
  *  a MILENAGE key. */
@@ -99,8 +102,8 @@ int ss_aka_key_valid(const struct ss_milenage_key *key);
 
 /*! GSM context of a USIM (TS 33.102 6.8.1.2): SRES = c2(RES), Kc = c3(CK,
  *  IK) with the algorithm of the key; with MILENAGE this is GSM-MILENAGE
- *  (TS 55.205), SRES derivation function #1, or #2 with gsm_sres2. Outputs
- *  may be NULL */
+ *  (TS 55.205), SRES derivation function #1, or #2 with gsm_sres2. With
+ *  COMP128-1 SRES and Kc of A3/A8 themselves. Outputs may be NULL */
 int ss_aka_gsm(const struct ss_milenage_key *key, const uint8_t rand[16], uint8_t sres[4], uint8_t kc[8]);
 
 int ss_milenage_usim_check(const struct ss_milenage_key *key, struct ss_milenage_seq *seq,

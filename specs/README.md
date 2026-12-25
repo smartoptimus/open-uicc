@@ -197,9 +197,11 @@ Purchased from their publishers; not free.
 | IEC 61162-1 ([IEC webstore](https://webstore.iec.ch/)) | Maritime navigation; Digital interfaces (NMEA 0183) | NMEA sentences of GeoLocationInfo (`jc_usim.c`) |
 | GSMA SGP.22 ([GSMA](https://www.gsma.com/solutions-and-impact/technologies/esim/)) | RSP Technical Specification (free) | Reference (eUICC is not implemented) |
 
-Not used: COMP128 (the GSMA's example A3/A8 algorithms, given only to GSMA
-members under a confidentiality agreement); the SIM runs GSM-MILENAGE and the GSM
-context of the other algorithms.
+COMP128: the GSMA gives its A3/A8 example algorithms only to its members under a
+confidentiality agreement. COMP128-1 became public in 1998 (pages of the Racal Research
+GSM security study, completed by M. Briceno, I. Goldberg and D. Wagner from a SIM);
+`ss_comp128.c` is written from that description. COMP128-2 and -3 are public only as
+code, not as a description, and are not implemented.
 
 For the GSM part none of the documents may be redistributed (3GPP and ETSI): TS 51.011,
 51.014, 55.205, 43.020, 33.102 and 34.108 are linked above and `fetch.sh` downloads

@@ -10,9 +10,9 @@
  *   (10.3.19, 10.3.7), STATUS of DF_GSM;
  * - gsm_algorithm: RUN GSM ALGORITHM (9.2.16) with a random RAND, SRES and
  *   Kc by GET RESPONSE against GSM-MILENAGE (TS 55.205, SRES derivation
- *   function gsm_sres) or the GSM context of Tuak (TS 33.102 6.8.1.2) with
- *   gsm_k and gsm_opc (else k and opc); refused in the MF. Skipped when
- *   gsm_aka of the description is none (an A3/A8 such as COMP128).
+ *   function gsm_sres), the GSM context of Tuak (TS 33.102 6.8.1.2) or
+ *   COMP128-1 with gsm_k and gsm_opc (else k and opc); refused in the MF.
+ *   Skipped when gsm_aka of the description is none (another A3/A8).
  */
 
 #include <stdlib.h>
@@ -112,16 +112,16 @@ void t_gsm_algorithm(void)
 {
 	struct ss_milenage_key key;
 	uint8_t r[16], sres[4], kc[8];
-	bool tuak = !strcmp(conf.gsm_aka, "tuak");
+	bool tuak = !strcmp(conf.gsm_aka, "tuak"), comp128 = !strcmp(conf.gsm_aka, "comp128v1");
 
-	if (strcmp(conf.gsm_aka, "milenage") && !tuak)
+	if (strcmp(conf.gsm_aka, "milenage") && !tuak && !comp128)
 		skip("A3/A8 of the card not known (gsm_aka)");
 	select_gsm();
 	random_rand(r);
 	memset(&key, 0, sizeof(key));
 	memcpy(key.k, conf.have_gsm_keys ? conf.gsm_k : conf.k, sizeof(key.k));
 	memcpy(key.opc, conf.have_gsm_keys ? conf.gsm_opc : conf.opc, sizeof(key.opc));
-	key.alg = tuak ? SS_AKA_TUAK : SS_AKA_MILENAGE;
+	key.alg = tuak ? SS_AKA_TUAK : comp128 ? SS_AKA_COMP128V1 : SS_AKA_MILENAGE;
 	if (tuak) {
 		struct ss_tuak_params p = { (uint8_t)conf.k_len, 8, conf.res_len, 16, 16, conf.tuak_iterations };
 

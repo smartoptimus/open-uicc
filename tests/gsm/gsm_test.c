@@ -15,6 +15,8 @@
  *   55.205 6.3), SRES derivation function #1 and, with option bit 2 of
  *   the key file, #2; OP in place of OPc for the even ones; the USIM keeps
  *   A001;
+ * - COMP128-1 in A01F (algorithm '04') with vectors of another
+ *   implementation of the published algorithm;
  * - the test algorithm of TS 34.108 8.1.2 in A01F with RES of 8 and 16
  *   bytes, SRES and Kc by c2 and c3 (TS 33.102 6.8.1.2) worked out here.
  */
@@ -153,14 +155,14 @@ int main(void)
 
 	/* errors */
 	assert(send("RUN GSM ALGORITHM, P1 01", "a088010010 23553cbe9637a89d218ae64dae47bf35") == 0x6b00);
-	assert(send("RUN GSM ALGORITHM, 15 bytes", "a08800000f 23553cbe9637a89d218ae64dae47bf") == 0x6700);
+	assert(send("RUN GSM ALGORITHM, 15 bytes", "a08800000f 23553cbe9637a89d218ae64dae47bf") == 0x6710);
 
 	/* the keys of A001: the USIM's GSM context */
 	run_gsm("RUN GSM ALGORITHM (A001)", rand0, out);
 	printf("  SRES %s\n", ss_hexdump(out, 4));
 	printf("  Kc   %s\n", ss_hexdump(out + 4, 8));
 	assert(send("SELECT MF", "a0a40000023f00") == 0x9f16);
-	assert(send("RUN GSM ALGORITHM in the MF", "a088000010 23553cbe9637a89d218ae64dae47bf35") == 0x9804);
+	assert(send("RUN GSM ALGORITHM in the MF", "a088000010 23553cbe9637a89d218ae64dae47bf35") == 0x9408);
 	assert(send("SELECT USIM", "00a4040c07a0000000871002") == 0x9000);
 	assert(send("AUTHENTICATE, GSM context", "0088008011 10 23553cbe9637a89d218ae64dae47bf35") == 0x9000);
 	assert(rsp_len == 14 && rsp[0] == 4 && rsp[5] == 8);
@@ -187,6 +189,22 @@ int main(void)
 		hex(want, 4, t->sres2);
 		sim_keys(k, opc, op ? 0x01 : 0x00, 0x00, 0x02, 0x00);
 		snprintf(name, sizeof(name), "test set %zu, SRES #2%s", i + 1, op ? ", OP" : "");
+		run_gsm(name, rand, out);
+		assert(memcmp(out, want, 12) == 0);
+	}
+
+	/* COMP128-1 in A01F */
+	for (i = 0; i < sizeof(comp128v1) / sizeof(comp128v1[0]); i++) {
+		const struct comp128_set *t = &comp128v1[i];
+		char name[64];
+
+		hex(k, 16, t->ki);
+		hex(rand, 16, t->rand);
+		hex(want, 4, t->sres);
+		hex(want + 4, 8, t->kc);
+		memset(opc, 0, sizeof(opc));
+		sim_keys(k, opc, 0x00, 0x04, 0x00, 0x00);
+		snprintf(name, sizeof(name), "COMP128-1, set %zu", i + 1);
 		run_gsm(name, rand, out);
 		assert(memcmp(out, want, 12) == 0);
 	}

@@ -50,7 +50,6 @@ IMPI = f"{IMSI}@{REALM}"
 IMPU = f"sip:{IMSI}@{REALM}"
 
 USIM_DIR = "7FF0"
-GSM_DIR = "7F20"
 ISIM_DIR = "7FF1"
 PKCS15_AID = "A000000063504B43532D3135"
 ARA_C_AID = "A00000015141435C00"
@@ -225,15 +224,9 @@ comment("EF.ICCID: %s (with Luhn digit)" % ICCID)
 select("2FE2")
 write_binary(swap(ICCID))
 comment("ADF.USIM: EF.IMSI %s; EF.ACC class 9 (the last digit of the IMSI);\n"
-        "EF.AD: type approval with specific facilities ('81'), MNC of 2 digits" % IMSI)
+        "EF.AD: type approval with specific facilities ('81'), MNC of 2 digits;\n"
+        "the EFs of DF_GSM linked to these (perso.apdu) show the same" % IMSI)
 select(USIM_DIR, "6F07")
-write_binary("08" + swap("9" + IMSI))
-apdu("00A4 000C 02 6F78")
-write_binary(h(1 << int(IMSI[-1]), 4))
-apdu("00A4 000C 02 6FAD")
-write_binary("81000002")
-comment("DF_GSM (3GPP TS 51.011 10.3): EF.IMSI, EF.ACC and EF.AD as in the USIM")
-select(GSM_DIR, "6F07")
 write_binary("08" + swap("9" + IMSI))
 apdu("00A4 000C 02 6F78")
 write_binary(h(1 << int(IMSI[-1]), 4))

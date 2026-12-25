@@ -442,3 +442,15 @@ CC BY-SA 4.0.
   `gsm` (the 19 test sets of TS 55.205) and card tests `gsm/gsm_files`,
   `gsm/gsm_algorithm` (descriptions: `gsm_aka`, `gsm_k`, `gsm_opc`, `gsm_sres`); the
   example profiles and `utils/image.py` write DF_GSM's EF.IMSI (and `a01f`) too.
+- COMP128-1 for the SIM's RUN GSM ALGORITHM and the GSM context (algorithm `04` of the
+  key file), written from the description published in 1998; test vectors from another
+  implementation. RUN GSM ALGORITHM answers `6710` for a length other than 16 and
+  `9408` outside DF_GSM (RUN CAVE outside DF_CDMA too), as TS 51.011 9.4 has it.
+- File body sharing (link EFs and data EFs) as the card vendors' COS have it: CREATE
+  FILE with the file mirroring object `91` in `A5` (`9A` the AID of an ADF, `9B` the
+  path of the data EF) makes a link EF that uses the data EF's content and takes its
+  structure and size; the card keeps the path (`93`) and the number of link EFs
+  (`92`) in the FCPs. RESIZE FILE of either answers `6985`; DELETE FILE of a data EF in
+  use deletes it logically until its last link EF goes. The test profile makes EF.IMSI,
+  HPPLMN, ACC, FPLMN, LOCI, AD and LOCIGPRS of DF_GSM link EFs of the USIM's EFs;
+  `utils/tree.py` lists, checks and writes them. Test `linked_ef`.

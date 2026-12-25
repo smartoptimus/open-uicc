@@ -11,14 +11,18 @@ personalizes a blank card into it.
 
 A directory is a DF; next to every file <fid> or directory <fid> is
 <fid>.def with its FCP as hex text (the SQN files a101..a120 share
-a100.def); an EF's content is hex text. In each DF
-5f100001 is the SFI table: 2 bytes per SFI 1..31, the FID or FFFF.
+a100.def); an EF's content is hex text. A link EF (file body sharing: '93' in
+'A5' of its FCP, the path of its data EF from the MF; '92' of the data EF
+counts its link EFs) has only its <fid>.def and the content of the data
+EF. In each DF 5f100001 is the SFI table: 2 bytes per SFI
+1..31, the FID or FFFF.
 
 check finds what the card would refuse or get wrong at run time: an FCP that
 is no BER-TLV '62' template, an FID that differs from the file name, content
 of another length than the FCP says, an SFI ('88') that disagrees with the
 table of its DF, an access rule reference ('8B') to an EF.ARR record that is
-not there.
+not there, a link to an EF that is not there, is a link EF itself or has
+another structure or size, a count of link EFs that is wrong.
 """
 
 import argparse
@@ -81,13 +85,33 @@ class File:
         if not definition.exists() and len(path.name) == 4 and path.name.startswith("a1"):
             definition = path.parent / "a100.def"
             self.shared_def = True
+        self.link = None
+        self.links, self.deleted = 0, False
         try:
             outer = tlv_list(read_hex(definition))
             if not outer or outer[0][0] != 0x62:
                 raise ValueError("no FCP template '62'")
             self.fcp = dict(tlv_list(outer[0][1]))
+            # file body sharing ('A5'): a link EF has the path of its data
+            # EF from the MF in '93', a data EF its number of link EFs and
+            # flags in '92'
+            a5 = dict(tlv_list(self.fcp.get(0xA5, b"")))
+            link = a5.get(0x93)
+            if link is not None:
+                if not link or len(link) % 2:
+                    raise ValueError("link path '93' of an odd length")
+                self.link = [link[i:i + 2].hex() for i in range(0, len(link), 2)]
+            state = a5.get(0x92, b"\x00\x00")
+            self.links, self.deleted = (state[0], bool(state[1] & 1)) if len(state) == 2 else (0, False)
         except (ValueError, OSError) as e:
             self.error = f"FCP: {e}"
+        self.root = root
+
+    def content(self):
+        """the host file of the content: that of the data EF of a link EF"""
+        if self.link:
+            return self.root.joinpath("3f00", *self.link)
+        return self.path
 
     def descriptor(self):
         d = self.fcp.get(0x82, b"")
@@ -120,6 +144,10 @@ def walk(root):
     files = []
     for p in sorted(root.rglob("*")):
         if p.suffix == ".def":
+            # a link EF has its FCP only
+            stem = p.with_suffix("")
+            if not stem.exists() and len(stem.name) == 4 and stem.name != "a100":
+                files.append(File(stem, root))
             continue
         files.append(File(p, root))
     return files
@@ -170,10 +198,21 @@ def cmd_check(root):
         fid = f.fcp.get(0x83, b"").hex()
         if fid != f.fid and not f.shared_def:
             errors.append(f"{f.name}: FCP FID {fid or 'missing'}")
+        if f.link:
+            target = f.content()
+            if not target.is_file():
+                errors.append(f"{f.name}: linked to /{'/'.join(['3f00'] + f.link)}, not there")
+                continue
+            if File(target, root).link:
+                errors.append(f"{f.name}: linked to a link EF")
+            if File(target, root).descriptor() != f.descriptor():
+                errors.append(f"{f.name}: another structure than the EF it is linked to")
+            if File(target, root).size() != f.size():
+                errors.append(f"{f.name}: another size than the EF it is linked to")
         if not f.is_df:
             try:
-                n = len(read_hex(f.path))
-            except ValueError:
+                n = len(read_hex(f.content()))
+            except (ValueError, OSError):
                 errors.append(f"{f.name}: content is no hex text")
                 continue
             if f.size() is not None and n != f.size():
@@ -197,6 +236,16 @@ def cmd_check(root):
                 for r in records:
                     if recs and r not in recs:
                         errors.append(f"{f.name}: EF.ARR record {r} is not there")
+    # the number of link EFs of each data EF ('92')
+    all_files = walk(root)
+    using = {}
+    for f in all_files:
+        if f.link:
+            key = "/" + "/".join(["3f00"] + f.link)
+            using[key] = using.get(key, 0) + 1
+    for f in all_files:
+        if f.links != using.get(f.name, 0):
+            errors.append(f"{f.name}: '92' gives {f.links} link EFs, {using.get(f.name, 0)} name it")
     # SFI tables against the '88' objects
     for table in sorted(root.rglob(SFI_TABLE)):
         df = table.parent
@@ -315,6 +364,13 @@ CARD_MADE = (SFI_TABLE, "a1df1d01")
 
 
 def file_name(f):
+    if getattr(f, "link", None):
+        base = file_name_plain(f)
+        return f"{base}, linked to /{'/'.join(['3f00'] + f.link)}".lstrip(", ")
+    return file_name_plain(f)
+
+
+def file_name_plain(f):
     if f.fid.startswith("a1") and len(f.fid) == 4 and f.fid not in NAMES:
         return f"SQN: SEQ_MS of IND {int(f.fid, 16) - 0xa100} (internal)"
     if "/7ff1/" in f.name:
@@ -376,16 +432,22 @@ def perso_order(root):
     files last), then each DF with its content"""
     out = []
 
+    def links_in(d):
+        return any(p.suffix == ".def" and not p.with_suffix("").exists() for p in d.rglob("*.def"))
+
     def visit(d):
         kids = [p for p in sorted(d.iterdir()) if p.suffix != ".def"]
-        efs = [p for p in kids if p.is_file()]
+        # link EFs, which have their FCP only
+        kids += [p.with_suffix("") for p in sorted(d.iterdir())
+                 if p.suffix == ".def" and not p.with_suffix("").exists() and p.stem != "a100"]
+        efs = [p for p in kids if not p.is_dir()]
         efs.sort(key=lambda p: (p.name.startswith("a"), p.name))
         for p in efs:
             out.append(File(p, root))
-        for p in kids:
-            if p.is_dir():
-                out.append(File(p, root))
-                visit(p)
+        # DFs with link EFs after the others, whose EFs they use
+        for p in sorted((p for p in kids if p.is_dir()), key=lambda p: (links_in(p), p.name)):
+            out.append(File(p, root))
+            visit(p)
 
     visit(root / "3f00")
     return out
@@ -419,7 +481,7 @@ def cmd_perso(root, out, lock=True):
         if section_of(f.name) != section:
             section = section_of(f.name)
             lines += ["", "# " + "=" * 74, f"# {section}", "# " + "=" * 74, ""]
-        note = value_note(f, read_hex(f.path)) if not f.is_df else ""
+        note = value_note(f, read_hex(f.content())) if not f.is_df else ""
         lines.append(f"# {f.name}  {file_name(f)}".rstrip() + (f": {note}" if note else ""))
         if parent != current:
             lines.append(select_dir(parent))
@@ -428,6 +490,10 @@ def cmd_perso(root, out, lock=True):
         lines.append("< 9000")
         if f.is_df:
             current = parts
+            continue
+        if f.link:
+            # no content of its own
+            current = parent
             continue
         data = read_hex(f.path)
         d = f.descriptor()

@@ -269,7 +269,7 @@ static int load_key(struct ss_milenage_key *key, enum app app)
 		rc = load_tuak_key(key);
 		goto options;
 	}
-	if (alg != SS_AKA_MILENAGE && alg != SS_AKA_XOR) {
+	if (alg != SS_AKA_MILENAGE && alg != SS_AKA_XOR && alg != SS_AKA_COMP128V1) {
 		SS_LOGP(SAUTH, LERROR, "unknown algorithm %02x in %04x\n", alg, fid);
 		return -EINVAL;
 	}

@@ -854,11 +854,19 @@ int ss_uicc_file_ops_cmd_select(struct ss_apdu *apdu)
 	ss_access_populate(apdu->lchan);
 
 	if ((apdu->hdr.p2 & 0x0c) == 0x04) {
-		/* the FCP template, as one TLV */
-		if (file->fci->len > sizeof(apdu->rsp))
+		/* the FCP template, as one TLV, without the card's own objects of
+		 * file body sharing (storage.h) */
+		struct ss_buf *a = ss_storage_fcp_set(file->fci, true, SS_STORAGE_TAG_LINK_STATE, NULL, 0);
+		struct ss_buf *fcp = a ? ss_storage_fcp_set(a, true, SS_STORAGE_TAG_LINK_PATH, NULL, 0) : NULL;
+
+		ss_buf_free(a);
+		if (!fcp || fcp->len > sizeof(apdu->rsp)) {
+			ss_buf_free(fcp);
 			return SS_SW_ERR_MEMORY;
-		memcpy(apdu->rsp, file->fci->data, file->fci->len);
-		apdu->rsp_len = file->fci->len;
+		}
+		memcpy(apdu->rsp, fcp->data, fcp->len);
+		apdu->rsp_len = fcp->len;
+		ss_buf_free(fcp);
 	}
 	SS_LOGP(SFILE, LDEBUG, "selected %s\n", ss_fs_utils_dump_path(&apdu->lchan->fs_path));
 

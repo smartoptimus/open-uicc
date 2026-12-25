@@ -20,6 +20,7 @@
 #include <string.h>
 #include "crypto/ss_aes.h"
 #include "ss_aka3gpp2.h"
+#include "ss_comp128.h"
 #include "ss_milenage.h"
 
 #define IND_MASK ((1u << SS_MILENAGE_IND_LEN) - 1)
@@ -144,7 +145,22 @@ int ss_aka_gsm(const struct ss_milenage_key *key, const uint8_t rand[16], uint8_
 {
 	uint8_t opc[32], res[16] = { 0 }, ck[16], ik[16], res_len;
 	unsigned int i;
-	int rc = derive_opc(key, opc);
+	int rc;
+
+	/* A3/A8 of their own: no 3G functions */
+	if (key->alg == SS_AKA_COMP128V1) {
+		uint8_t s[4], c[8];
+
+		ss_comp128v1(key->k, rand, s, c);
+		if (sres)
+			memcpy(sres, s, sizeof(s));
+		if (kc)
+			memcpy(kc, c, sizeof(c));
+		ss_ct_memzero(s, sizeof(s));
+		ss_ct_memzero(c, sizeof(c));
+		return 0;
+	}
+	rc = derive_opc(key, opc);
 
 	if (rc == 0)
 		rc = f2345(key, opc, rand, res, &res_len, ck, ik, NULL, NULL);

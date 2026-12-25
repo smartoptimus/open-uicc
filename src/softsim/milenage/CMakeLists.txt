@@ -5,6 +5,7 @@ add_library(milenage
 		ss_aka3gpp2.c
 		ss_esp.c
 		ss_cave.c
+		ss_comp128.c
 		ss_milenage.c
 		ss_milenage_usim.c
 		ss_tuak.c
