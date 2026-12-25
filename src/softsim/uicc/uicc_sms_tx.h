@@ -39,6 +39,14 @@ struct ss_uicc_sms_tx_state {
 	bool last_msg;
 	/* reference of the last message, also for concatenation */
 	uint8_t msg_id;
+	/* a response packet going by SEND USSD (TS 31.115 6.4): the packet,
+	 * the strings sent of it, their number, their CCF reference; a
+	 * command waits for its TERMINAL RESPONSE */
+	struct ss_buf *ussd;
+	uint8_t ussd_sent;
+	uint8_t ussd_parts;
+	uint8_t ussd_ref;
+	bool ussd_pending;
 };
 
 void ss_uicc_sms_tx_clear(struct ss_context *ctx);
@@ -53,3 +61,13 @@ int ss_uicc_sms_tx(struct ss_context *ctx, struct ss_sm_hdr *sm_hdr, uint8_t *ud
 /* Issue SEND SHORT MESSAGE for the next queued TPDU when the proactive
  * channel is free */
 void ss_uicc_sms_tx_poll(struct ss_context *ctx);
+
+/* Send a response packet of TS 31.115 6.3 (RPI first) by SEND USSD as a
+ * concatenated USSD message (6.4, annex A: DCS '96', PFI '05', CCF, up to
+ * 156 bytes of the packet in each string); packet is taken over. A packet
+ * still going is dropped. Returns 0 or -EINVAL (no SEND USSD in the
+ * TERMINAL PROFILE, too many strings). */
+int ss_uicc_ussd_tx(struct ss_context *ctx, struct ss_buf *packet);
+
+/* Issue SEND USSD for the next string when the proactive channel is free */
+void ss_uicc_ussd_tx_poll(struct ss_context *ctx);

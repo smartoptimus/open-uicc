@@ -23,6 +23,7 @@
 #include "uicc_cat.h"
 #include "uicc_remote_cmd.h"
 #include "uicc_sms_rx.h"
+#include "uicc_sms_tx.h"
 #include "utils.h"
 
 /* The template of an ENVELOPE: tag, then a length of one byte or '81' xx;
@@ -283,6 +284,9 @@ static int ussd_download(struct ss_apdu *apdu, const uint8_t *value, size_t valu
 {
 	const uint8_t *s;
 	uint8_t *msg = NULL, *env;
+#ifndef CONFIG_DISABLE_SMS
+	struct ss_buf *out = NULL;
+#endif
 	size_t len, msg_len = 0, hdr, size, env_len;
 	bool bad;
 	int rc;
@@ -323,11 +327,15 @@ static int ussd_download(struct ss_apdu *apdu, const uint8_t *value, size_t valu
 		apdu->ctx->cat_re.env = env;
 		apdu->ctx->cat_re.env_len = env_len;
 		apdu->rsp_len = sizeof(apdu->rsp) < USSD_RSP_MAX ? sizeof(apdu->rsp) : USSD_RSP_MAX;
-		rc = ss_uicc_remote_cmd_receive_ussd(msg_len - hdr, msg + hdr, &apdu->rsp_len, apdu->rsp, apdu->ctx);
+		rc = ss_uicc_remote_cmd_receive_ussd(msg_len - hdr, msg + hdr, &apdu->rsp_len, apdu->rsp, &out,
+						     apdu->ctx);
 		apdu->ctx->cat_re.env = NULL;
 		apdu->ctx->cat_re.env_len = 0;
 		if (rc != 0)
 			apdu->rsp_len = 0;
+		/* the response packet in a concatenated USSD message */
+		if (out)
+			ss_uicc_ussd_tx(apdu->ctx, out);
 #endif
 	} else {
 		rc = ss_cat_re_unformatted(apdu, SS_TK_EVENT_UNFORMATTED_USSD, env, env_len);

@@ -138,10 +138,17 @@ static uint16_t a_process(const uint8_t *aid, size_t aid_len, struct ss_toolkit 
 		assert(ss_tk_secured_data(tk, &data, &len) == 0);
 		hex("A: secured data", data, len);
 		show_env("A", tk);
-		if (ss_tk_event(tk) == SS_TK_EVENT_FORMATTED_SMS_PP_ENV ||
-		    ss_tk_event(tk) == SS_TK_EVENT_FORMATTED_USSD)
+		if (ss_tk_event(tk) == SS_TK_EVENT_FORMATTED_USSD && len >= 4 && !memcmp(data, "long", 4)) {
+			/* an answer too long for the USSD string: SEND USSD */
+			uint8_t many[170];
+
+			for (size_t i = 0; i < sizeof(many); i++)
+				many[i] = (uint8_t)i;
+			assert(ss_tk_post(tk, many, sizeof(many), true) == 0);
+		} else if (ss_tk_event(tk) == SS_TK_EVENT_FORMATTED_SMS_PP_ENV ||
+			   ss_tk_event(tk) == SS_TK_EVENT_FORMATTED_USSD) {
 			assert(ss_tk_post(tk, cafe, sizeof(cafe), true) == 0);
-		else
+		} else
 			assert(ss_tk_post(tk, cafe, sizeof(cafe), true) == -EBUSY);
 		break;
 	case SS_TK_EVENT_UNFORMATTED_SMS_PP_ENV:

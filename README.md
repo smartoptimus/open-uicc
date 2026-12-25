@@ -144,8 +144,7 @@ What the card does
 
 **Not there (yet)**: of the Java Card platform the other optional packages; of the
 `uicc.usim.*` API of TS 31.130 the SUCI of a calculator in the 5G NSWO context, `sim.*` of
-TS 43.019, Java Card RMI and extended length APDUs; a USSD response packet too long
-for the answer (it would need SEND USSD), access
+TS 43.019, Java Card RMI and extended length APDUs; access
 rules from the file system (ARF) in the ARA-M's answers,
 R-MAC for SCP02 and SCP81, supplementary security domains, BIP, eUICC (SGP.22/32); a SIM
 (DF_GSM and its algorithms) on the GSM interface, which the R-UIM (class `A0`) has.

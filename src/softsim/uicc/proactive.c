@@ -21,6 +21,7 @@
 #ifndef CONFIG_DISABLE_SMS
 static const struct ss_proactive_task tasks[] = {
 	{ .name = "SM QUEUE", .handler = ss_uicc_sms_tx_poll },
+	{ .name = "USSD", .handler = ss_uicc_ussd_tx_poll },
 	{ .name = "REFRESH", .handler = ss_uicc_refresh_poll },
 };
 #endif

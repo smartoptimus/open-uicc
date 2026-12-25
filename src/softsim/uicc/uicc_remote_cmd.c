@@ -1705,9 +1705,10 @@ static struct script_result run_script(struct ss_context *main_ctx, const uint8_
  * identifier (TS 31.115 6.1, 6.3) */
 #define USSD_CPI 0x03
 #define USSD_RPI 0x04
-/* PFI: data formatted by TS 31.115 without CCF (annex A) */
+/* PFI: data formatted by TS 31.115 without CCF (annex A); a USSD string
+ * of 160 bytes (6) */
 #define USSD_PFI 0x01
-#define USSD_RSP_MAX 182
+#define USSD_RSP_MAX 160
 
 static size_t build_response(uint8_t *buf, size_t buf_size, size_t data_len, uint8_t rsc, const struct packet *p,
 			     const struct keys *keys)
@@ -1760,9 +1761,10 @@ fail:
 }
 
 /* Answer with a response packet: in the response to the envelope, or by
- * SMS-SUBMIT (then the envelope's response says so with RSC '0B'). msg is
- * the packet, which is handed over or freed. Returns the status word of
- * the envelope. */
+ * SMS-SUBMIT or SEND USSD (then the envelope's response says so with RSC
+ * '0B' or '0C', the packet goes to *sms_response). msg is the packet,
+ * which is handed over or freed. Returns the status word of the
+ * envelope. */
 static int deliver_response(struct ss_buf *msg, const struct packet *p, const struct keys *keys, size_t *response_len,
 			    uint8_t *response, struct ss_buf **sms_response)
 {
@@ -1770,8 +1772,8 @@ static int deliver_response(struct ss_buf *msg, const struct packet *p, const st
 	size_t len;
 
 	if (p->ussd) {
-		/* the USSD string of the answer: PFI, the response packet (TS
-		 * 31.115 annex A); up to 182 bytes (TS 31.111 7.6.2) */
+		/* the USSD string of the answer: PFI, the response packet of
+		 * up to 159 bytes (TS 31.115 6.3, 6.4, annex A) */
 		if (1 + msg->len <= *response_len && 1 + msg->len <= USSD_RSP_MAX) {
 			response[0] = USSD_PFI;
 			memcpy(response + 1, msg->data, msg->len);
@@ -1779,10 +1781,9 @@ static int deliver_response(struct ss_buf *msg, const struct packet *p, const st
 			ss_buf_free(msg);
 			return 0;
 		}
-		/* the packet would go by SEND USSD (TS 31.115 6.4), which
-		 * the card does not issue: only the notice */
-		SS_LOGP(SREMOTECMD, LERROR, "USSD response packet of %zu bytes not sent\n", msg->len);
-		ss_buf_free(msg);
+		/* a longer one goes by SEND USSD (6.4), the answer is the
+		 * notice with RSC '0C' */
+		*sms_response = msg;
 		len = build_response(notice, sizeof(notice), 0, RSC_WILL_SEND_USSD, p, keys);
 		if (len + 1 > *response_len)
 			len = 0;
@@ -2131,13 +2132,14 @@ int ss_uicc_remote_cmd_receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_
 }
 
 int ss_uicc_remote_cmd_receive_ussd(size_t um_len, uint8_t *um, size_t *response_len, uint8_t *response,
-				    struct ss_context *main_ctx)
+				    struct ss_buf **ussd_response, struct ss_context *main_ctx)
 {
+	*ussd_response = NULL;
 	if (um_len < 1 || um[0] != USSD_CPI) {
 		*response_len = 0;
 		return SS_SW_ERR_DATA;
 	}
-	return receive(um_len - 1, um + 1, response_len, response, NULL, main_ctx, T_USSD);
+	return receive(um_len - 1, um + 1, response_len, response, ussd_response, main_ctx, T_USSD);
 }
 
 void ss_uicc_remote_cmd_receive_cb(size_t cmd_packet_len, uint8_t *cmd_packet, struct ss_context *main_ctx)

@@ -223,6 +223,25 @@ um = hx("03") + packet(TAR_A, 7, b"a longer USSD message for A in two strings", 
 step("formatted USSD, string 1 of 2", ussd(0x96, hx("05" "4402" "01") + um[:30]), 0x9000)
 step("formatted USSD, string 2 of 2", ussd(0x96, hx("05" "4402" "02") + um[30:]), 0x9000,
      hx("01") + response(TAR_A, 7, 0x00, hx("cafe"), ussd=True))
+# an answer of 170 bytes: the response packet does not fit in the USSD
+# string (159 bytes, TS 31.115 6.4); the answer is the notice with RSC
+# '0C', then the packet goes by SEND USSD in two strings (DCS '96', PFI
+# '05', CCF: reference 1, 2 strings; 156 bytes of the packet in the first)
+long_rsp = response(TAR_A, 9, 0x00, bytes(range(170)), ussd=True)
+notice = hx("01") + response(TAR_A, 9, 0x0C, b"", ussd=True)
+def send_ussd(part):
+    s = tlv(0x8A, bytes([0x96, 0x05, 0x01, 0x02, part + 1]) + long_rsp[156 * part:156 * (part + 1)])
+    return tlv(0xD0, hx("8103011200" "82028183") + s)
+
+
+cmd1 = send_ussd(0)
+cmd2 = send_ussd(1)
+step("formatted USSD with a long answer", ussd(0x96, hx("0103") + packet(TAR_A, 9, b"long answer", cpi=hx("03"))),
+     0x9100 | len(cmd1), notice)
+step("FETCH SEND USSD 1/2", hx("80120000") + bytes([len(cmd1)]), 0x9000, cmd1)
+step("TERMINAL RESPONSE SEND USSD 1/2", hx("801400000c" "8103011200" "82028281" "830100"), 0x9100 | len(cmd2))
+step("FETCH SEND USSD 2/2", hx("80120000") + bytes([len(cmd2)]), 0x9000, cmd2)
+step("TERMINAL RESPONSE SEND USSD 2/2", hx("801400000c" "8103011200" "82028281" "830100"), 0x9000)
 step("formatted USSD for a TAR nobody has", ussd(0x96, hx("0103") + packet("c00002", 8, b"nobody", cpi=hx("03"))),
      0x6200)
 # EVENT_UNFORMATTED_USSD: A first, it posts '0102'

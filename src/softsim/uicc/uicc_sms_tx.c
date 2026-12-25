@@ -49,6 +49,7 @@ void ss_uicc_sms_tx_clear(struct ss_context *ctx)
 	struct ss_uicc_sms_tx_state *state = &ctx->proactive.sms_tx_state;
 
 	drop_queued(state, true, 0);
+	ss_buf_free(state->ussd);
 	memset(state, 0, sizeof(*state));
 	ss_list_init(&state->sm);
 }
@@ -291,4 +292,108 @@ void ss_uicc_sms_tx_poll(struct ss_context *ctx)
 		state->last_msg = sm->last_msg;
 	}
 	SS_FREE(sm);
+}
+
+/* ---- SEND USSD of a response packet (TS 31.115 6.4) */
+
+/* TERMINAL PROFILE byte 4 b3: SEND USSD (ETSI TS 102 223 5.2) */
+#define TP_SEND_USSD_BYTE 4
+#define TP_SEND_USSD_BIT 3
+#define TOC_SEND_USSD 0x12
+#define IEI_USSD_STRING 0x0A
+/* a USSD string of 160 bytes in USSD application mode: DCS '96' (8-bit,
+ * annex A), PFI '05' (TS 31.115 data with CCF), CCF (reference, number of
+ * strings, sequence number), then the part of the packet */
+#define USSD_DCS 0x96
+#define USSD_PFI_CCF 0x05
+#define USSD_STRING_MAX 160
+#define USSD_PART_MAX (USSD_STRING_MAX - 1 - 3)
+
+static void ussd_drop(struct ss_uicc_sms_tx_state *state)
+{
+	ss_buf_free(state->ussd);
+	state->ussd = NULL;
+	state->ussd_sent = 0;
+	state->ussd_parts = 0;
+	state->ussd_pending = false;
+}
+
+int ss_uicc_ussd_tx(struct ss_context *ctx, struct ss_buf *packet)
+{
+	struct ss_uicc_sms_tx_state *state = &ctx->proactive.sms_tx_state;
+	size_t parts = (packet->len + USSD_PART_MAX - 1) / USSD_PART_MAX;
+
+	if (!ss_list_initialized(&state->sm))
+		ss_uicc_sms_tx_clear(ctx);
+	if (!ss_proactive_term_prof_bit(ctx, TP_SEND_USSD_BYTE, TP_SEND_USSD_BIT) || !parts || parts > 0xFF) {
+		SS_LOGP(SSMS, LERROR, "no SEND USSD for a response packet of %zu bytes, dropped\n", packet->len);
+		ss_buf_free(packet);
+		return -EINVAL;
+	}
+	if (state->ussd)
+		SS_LOGP(SSMS, LERROR, "response packet by SEND USSD dropped for a new one\n");
+	ussd_drop(state);
+	state->ussd = packet;
+	state->ussd_parts = (uint8_t)parts;
+	state->ussd_ref++;
+	ss_uicc_ussd_tx_poll(ctx);
+	return 0;
+}
+
+/* TERMINAL RESPONSE to SEND USSD: the next string, or the rest dropped */
+static void ussd_response_cb(struct ss_context *ctx, uint8_t *resp_data, uint8_t resp_data_len)
+{
+	struct ss_uicc_sms_tx_state *state = &ctx->proactive.sms_tx_state;
+	int rc = ss_proactive_get_rc(resp_data, resp_data_len, SSMS);
+
+	state->ussd_pending = false;
+	if (!ss_proactive_rc_performed(rc) || state->ussd_sent >= state->ussd_parts) {
+		if (state->ussd_sent < state->ussd_parts)
+			SS_LOGP(SSMS, LERROR, "SEND USSD failed, response packet dropped\n");
+		ussd_drop(state);
+		return;
+	}
+	ss_uicc_ussd_tx_poll(ctx);
+}
+
+void ss_uicc_ussd_tx_poll(struct ss_context *ctx)
+{
+	struct ss_uicc_sms_tx_state *state = &ctx->proactive.sms_tx_state;
+	uint8_t cmd[16 + USSD_STRING_MAX];
+	size_t off, n, len = 0;
+
+	if (!state->ussd || state->ussd_pending || state->ussd_sent >= state->ussd_parts || !ss_proactive_rts(ctx))
+		return;
+	off = (size_t)state->ussd_sent * USSD_PART_MAX;
+	n = state->ussd->len - off < USSD_PART_MAX ? state->ussd->len - off : USSD_PART_MAX;
+	/* command details (number 1, qualifier 0), device identities UICC
+	 * to network, the USSD string */
+	cmd[len++] = 0x80 | TS_101_220_IEI_CMD_DETAILS;
+	cmd[len++] = 0x03;
+	cmd[len++] = 0x01;
+	cmd[len++] = TOC_SEND_USSD;
+	cmd[len++] = 0x00;
+	cmd[len++] = 0x80 | TS_101_220_IEI_DEV_ID;
+	cmd[len++] = 0x02;
+	cmd[len++] = 0x81;
+	cmd[len++] = 0x83;
+	cmd[len++] = 0x80 | IEI_USSD_STRING;
+	if (n + 5 > 0x7F)
+		cmd[len++] = 0x81;
+	cmd[len++] = (uint8_t)(n + 5);
+	cmd[len++] = USSD_DCS;
+	cmd[len++] = USSD_PFI_CCF;
+	cmd[len++] = state->ussd_ref;
+	cmd[len++] = state->ussd_parts;
+	cmd[len++] = (uint8_t)(state->ussd_sent + 1);
+	memcpy(cmd + len, state->ussd->data + off, n);
+	len += n;
+	SS_LOGP(SSMS, LINFO, "SEND USSD %u/%u: %s\n", state->ussd_sent + 1, state->ussd_parts, ss_hexdump(cmd, len));
+	if (ss_proactive_put(ctx, ussd_response_cb, cmd, len) < 0) {
+		SS_LOGP(SSMS, LERROR, "SEND USSD not issued, response packet dropped\n");
+		ussd_drop(state);
+		return;
+	}
+	state->ussd_sent++;
+	state->ussd_pending = true;
 }

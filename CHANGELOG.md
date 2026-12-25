@@ -361,6 +361,11 @@ CC BY-SA 4.0.
 - Test applet `org.openuicc.jctest.usat` for the three packages (built with the
   sources of TS 31.130 Annex A, `USIM_API` of `tests/javacard/build.sh`) and
   script `usat_toolkit` (test `jcvm_usat`) from `tests/jcvm/gen_usat.py`.
+- A USSD response packet longer than 159 bytes (TS 31.115 6.4) goes by SEND
+  USSD as a concatenated USSD message (DCS '96', PFI '05', CCF; the strings one
+  after the other, the rest dropped when one fails), the answer to the USSD
+  download is the notice with RSC '0C'. New: `ss_uicc_ussd_tx()`; the
+  parameter `ussd_response` of `ss_uicc_remote_cmd_receive_ussd()`.
 - Fixed: the PC/SC tests waited for a pcscd stopped by the test before them.
 - RandomData refuses to generate no bytes (ILLEGAL_VALUE, as the reference
   implementation); script `crypto_random`.
