@@ -19,7 +19,10 @@
  * - PUT KEY of the PSK TLS key set in a session, a session with the new PSK;
  * - retries: OPEN CHANNEL failing, opened again; the link dropped, TIMER
  *   MANAGEMENT with the retry waiting delay, at TIMER EXPIRATION a new
- *   channel and handshake, the last request with X-Admin-Resume.
+ *   channel and handshake, the last request with X-Admin-Resume;
+ * - PSK TLS keys: PUT KEY over SMS (a new key set, a PSK alone), the ISD's
+ *   parameters in two STORE DATA commands, PUT KEY under a Triple DES DEK
+ *   and STORE DATA of a PSK in sessions, sessions with the new PSKs.
  *
  * live.py with scp81_live.c runs sessions against OpenSSL instead.
  *

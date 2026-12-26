@@ -533,6 +533,50 @@ static void put_key_psk_data(char *hex, const struct host *session, uint8_t kvn,
 	sprintf(p, "03%02x%02x%02x", kcv[0], kcv[1], kcv[2]);
 }
 
+/* STORE DATA data field for a PSK TLS key set (GP Amendment B 3.8.2): DGI
+ * '00B9' with the CRT of the PSK (16 bytes from base) and, with_dek, of an
+ * AES-128 DEK from base + 0x10, then a DGI '8113' with each key encrypted
+ * with the session's DEK */
+static void store_psk_data(char *hex, const struct host *session, uint8_t kvn, uint8_t base, bool with_dek,
+			   bool bad_kcv)
+{
+	static const uint8_t zero[16];
+	uint8_t psk[16], dek[16], block[16], digest[SS_SHA1_LEN], kcv_dek[16], ones[16];
+	struct ss_aes_ctx c;
+	unsigned int i;
+	char *p = hex;
+
+	for (i = 0; i < 16; i++) {
+		psk[i] = base + i;
+		dek[i] = base + 0x10 + i;
+	}
+	ss_sha1(digest, psk, 16);
+	if (bad_kcv)
+		digest[1] ^= 0xff;
+	memset(ones, 0x01, 16);
+	ss_aes_setkey(&c, dek, 16);
+	ss_aes_encrypt_block(&c, ones, kcv_dek);
+	ss_aes_clear(&c);
+	p += sprintf(p, "00b9%02x", with_dek ? 0x2c : 0x16);
+	p += sprintf(p, "b9149501308001858101108201018301%02x8403%02x%02x%02x", kvn, digest[0], digest[1], digest[2]);
+	if (with_dek)
+		p += sprintf(p, "b9149501488001888101108201028301%02x8403%02x%02x%02x", kvn, kcv_dek[0], kcv_dek[1],
+			     kcv_dek[2]);
+	memcpy(block, psk, 16);
+	aes_cbc(session->dek, session->key_len, zero, block, 16, true);
+	p += sprintf(p, "811310");
+	for (i = 0; i < 16; i++)
+		p += sprintf(p, "%02x", block[i]);
+	if (with_dek) {
+		memcpy(block, dek, 16);
+		aes_cbc(session->dek, session->key_len, zero, block, 16, true);
+		p += sprintf(p, "811310");
+		for (i = 0; i < 16; i++)
+			p += sprintf(p, "%02x", block[i]);
+	}
+	*p = 0;
+}
+
 /* ------------------------------------------------------------------------ */
 
 int main(void)
@@ -721,6 +765,22 @@ int main(void)
 	host_expect(&h, "PUT KEY PSK TLS key set, wrong KCV", 0xd8, 0x00, 0x01, hex, NULL, 0x9485);
 	put_key_psk_data(hex, &h, 0x41, 0x90, false);
 	host_expect(&h, "PUT KEY PSK TLS key set", 0xd8, 0x00, 0x01, hex, "41", 0x9000);
+	store_psk_data(hex, &h, 0x41, 0xc0, true, true);
+	host_expect(&h, "STORE DATA PSK TLS key set, wrong KCV", 0xe2, 0x88, 0x00, hex, NULL, 0x6982);
+	store_psk_data(hex, &h, 0x41, 0xc0, true, false);
+	host_expect(&h, "STORE DATA PSK TLS key set", 0xe2, 0x88, 0x00, hex, NULL, 0x9000);
+	store_psk_data(hex, &h, 0x41, 0xd0, false, false);
+	host_expect(&h, "STORE DATA PSK alone, the DEK kept", 0xe2, 0x88, 0x00, hex, NULL, 0x9000);
+	host_expect(&h, "STORE DATA administration session parameters, first part", 0xe2, 0x10, 0x00,
+		    "850b850905636172", NULL, 0x9000);
+	host_expect(&h, "STORE DATA administration session parameters, wrong block", 0xe2, 0x90, 0x02, "6473024101",
+		    NULL, 0x6a86);
+	host_expect(&h, "STORE DATA administration session parameters, first part again", 0xe2, 0x10, 0x00,
+		    "850b850905636172", NULL, 0x9000);
+	host_expect(&h, "STORE DATA administration session parameters, second part", 0xe2, 0x90, 0x01, "6473024101",
+		    NULL, 0x9000);
+	host_expect(&h, "GET DATA administration session parameters of two parts", 0xca, 0x00, 0x85, "",
+		    "850b8509056361726473024101", 0x9000);
 	host_expect(&h, "STORE DATA administration session parameters", 0xe2, 0x90, 0x00, "850b8509056361726473024101",
 		    NULL, 0x9000);
 	host_expect(&h, "GET DATA administration session parameters", 0xca, 0x00, 0x85, "",

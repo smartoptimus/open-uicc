@@ -238,7 +238,9 @@ def store(name, p1, p2, data, sw="9000"):
     step(name, s.wrap(0xE2, p1, p2, data), sw)
 
 
-step("STORE DATA without INSTALL [for personalization]", s.wrap(0xE2, 0x90, 0x00, tlv(0xF2, b"")), "6985")
+# without INSTALL [for personalization] STORE DATA is for the ISD itself:
+# not its TLV '85', not in the DGI format of its keys
+step("STORE DATA without INSTALL [for personalization]", s.wrap(0xE2, 0x90, 0x00, tlv(0xF2, b"")), "6a86")
 step("INSTALL [for personalization] of an unknown application",
      s.wrap(0xE6, 0x20, 0x00, b"\0\0\x09" + bytes.fromhex("a00000015141434c99") + b"\0\0\0"), "6a88")
 perso(ARA_M)
@@ -246,7 +248,8 @@ r1 = tlv(0xE2, ref_do(aid_ref(APP1), dev_ref(HASH1)) + ar_do(apdu=b"\x01"))
 store("STORE DATA (Store): APDU ALWAYS for APP1 and HASH1", 0x90, 0x00, tlv(0xF0, r1))
 aram.store(REF1, b"\x01", None)
 new_tag()
-step("STORE DATA after the last block", s.wrap(0xE2, 0x90, 0x00, tlv(0xF2, b"")), "6985")
+# after the last block STORE DATA is for the ISD again
+step("STORE DATA after the last block", s.wrap(0xE2, 0x90, 0x00, tlv(0xF2, b"")), "6a86")
 step("GET DATA [Refresh tag], new", ch(1, "80cadf2000"), tlv(0xDF20, tag).hex() + "9000")
 step("GET DATA [All]", ch(1, "80caff4000"), tlv(0xFF40, all_rules()).hex() + "9000")
 

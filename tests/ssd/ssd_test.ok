@@ -15,7 +15,7 @@ SELECT SSD1 on channel 1: 9000
 SSD1: INITIALIZE UPDATE without key sets: 6a88
 SSD1: GET DATA key information: 9000
 SSD1: GET STATUS without a session: 6982
-STORE DATA to the ISD without INSTALL [for personalization]: 6985
+STORE DATA to the ISD: a CRT without its key: 6a80
 INSTALL [for personalization] SSD1: 9000
 STORE DATA: key check value wrong: 6982
 INSTALL [for personalization] SSD1: 9000

@@ -82,6 +82,14 @@ PUT KEY AES-192 key set: 325d77f79bed07edf70d 9000
 PUT KEY one key:  6a86
 PUT KEY PSK TLS key set, wrong KCV:  9485
 PUT KEY PSK TLS key set: 413893b8ee72cb 9000
+STORE DATA PSK TLS key set, wrong KCV:  6982
+STORE DATA PSK TLS key set:  9000
+STORE DATA PSK alone, the DEK kept:  9000
+STORE DATA administration session parameters, first part:  9000
+STORE DATA administration session parameters, wrong block:  6a86
+STORE DATA administration session parameters, first part again:  9000
+STORE DATA administration session parameters, second part:  9000
+GET DATA administration session parameters of two parts: 850b8509056361726473024101 9000
 STORE DATA administration session parameters:  9000
 GET DATA administration session parameters: 850b8509056361726473024101 9000
 GET DATA administration session parameters, '89':  6a88

@@ -269,4 +269,102 @@ resume after the link dropped: close_notify: SEND DATA: 9000
 resume after the link dropped: close_notify: TERMINAL RESPONSE: 910b
 resume after the link dropped: CLOSE CHANNEL: 9000
 resume after the link dropped: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+SMS: PUT KEY of a new PSK TLS key set: 9000
+SMS: PUT KEY of the PSK of key set 41: 9000
+SMS: the ISD's parameters in two STORE DATA: 9000
+PUT KEY, Triple DES DEK: SMS-PP with the triggering parameters: 911e
+PUT KEY, Triple DES DEK: OPEN CHANNEL: 9000
+PUT KEY, Triple DES DEK: OPEN CHANNEL: TERMINAL RESPONSE: 914d
+PUT KEY, Triple DES DEK: ClientHello: SEND DATA: 9000
+PUT KEY, Triple DES DEK: ClientHello: TERMINAL RESPONSE: 9000
+PUT KEY, Triple DES DEK: ServerHello, ServerHelloDone: Data available: 910e
+PUT KEY, Triple DES DEK: ServerHello, ServerHelloDone: RECEIVE DATA: 9000
+PUT KEY, Triple DES DEK: ServerHello, ServerHelloDone: TERMINAL RESPONSE: 917f
+PUT KEY, Triple DES DEK: ClientKeyExchange, ChangeCipherSpec, Finished: SEND DATA: 9000
+PUT KEY, Triple DES DEK: ClientKeyExchange, ChangeCipherSpec, Finished: TERMINAL RESPONSE: 9000
+PUT KEY, Triple DES DEK: server ChangeCipherSpec, Finished: Data available: 910e
+PUT KEY, Triple DES DEK: server ChangeCipherSpec, Finished: RECEIVE DATA: 9000
+PUT KEY, Triple DES DEK: server ChangeCipherSpec, Finished: TERMINAL RESPONSE: 91d4
+PUT KEY, Triple DES DEK: first POST: SEND DATA: 9000
+PUT KEY, Triple DES DEK: first POST: TERMINAL RESPONSE: 9000
+PUT KEY, Triple DES DEK: a script: Data available: 910e
+PUT KEY, Triple DES DEK: a script: RECEIVE DATA: 9000
+PUT KEY, Triple DES DEK: a script: TERMINAL RESPONSE: 910e
+PUT KEY, Triple DES DEK: a script: RECEIVE DATA: 9000
+PUT KEY, Triple DES DEK: a script: TERMINAL RESPONSE: 91d7
+PUT KEY, Triple DES DEK: POST with the response string: SEND DATA: 9000
+PUT KEY, Triple DES DEK: POST with the response string: TERMINAL RESPONSE: 91ac
+PUT KEY, Triple DES DEK: POST with the response string: SEND DATA: 9000
+PUT KEY, Triple DES DEK: POST with the response string: TERMINAL RESPONSE: 9000
+PUT KEY, Triple DES DEK: 204, the end: Data available: 910e
+PUT KEY, Triple DES DEK: 204, the end: RECEIVE DATA: 9000
+PUT KEY, Triple DES DEK: 204, the end: TERMINAL RESPONSE: 9152
+PUT KEY, Triple DES DEK: close_notify: SEND DATA: 9000
+PUT KEY, Triple DES DEK: close_notify: TERMINAL RESPONSE: 910b
+PUT KEY, Triple DES DEK: CLOSE CHANNEL: 9000
+PUT KEY, Triple DES DEK: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+STORE DATA of a PSK: SMS-PP with the triggering parameters: 911e
+STORE DATA of a PSK: OPEN CHANNEL: 9000
+STORE DATA of a PSK: OPEN CHANNEL: TERMINAL RESPONSE: 914d
+STORE DATA of a PSK: ClientHello: SEND DATA: 9000
+STORE DATA of a PSK: ClientHello: TERMINAL RESPONSE: 9000
+STORE DATA of a PSK: ServerHello, ServerHelloDone: Data available: 910e
+STORE DATA of a PSK: ServerHello, ServerHelloDone: RECEIVE DATA: 9000
+STORE DATA of a PSK: ServerHello, ServerHelloDone: TERMINAL RESPONSE: 917f
+STORE DATA of a PSK: ClientKeyExchange, ChangeCipherSpec, Finished: SEND DATA: 9000
+STORE DATA of a PSK: ClientKeyExchange, ChangeCipherSpec, Finished: TERMINAL RESPONSE: 9000
+STORE DATA of a PSK: server ChangeCipherSpec, Finished: Data available: 910e
+STORE DATA of a PSK: server ChangeCipherSpec, Finished: RECEIVE DATA: 9000
+STORE DATA of a PSK: server ChangeCipherSpec, Finished: TERMINAL RESPONSE: 91d4
+STORE DATA of a PSK: first POST: SEND DATA: 9000
+STORE DATA of a PSK: first POST: TERMINAL RESPONSE: 9000
+STORE DATA of a PSK: a script: Data available: 910e
+STORE DATA of a PSK: a script: RECEIVE DATA: 9000
+STORE DATA of a PSK: a script: TERMINAL RESPONSE: 910e
+STORE DATA of a PSK: a script: RECEIVE DATA: 9000
+STORE DATA of a PSK: a script: TERMINAL RESPONSE: 91d7
+STORE DATA of a PSK: POST with the response string: SEND DATA: 9000
+STORE DATA of a PSK: POST with the response string: TERMINAL RESPONSE: 91d7
+STORE DATA of a PSK: POST with the response string: SEND DATA: 9000
+STORE DATA of a PSK: POST with the response string: TERMINAL RESPONSE: 9112
+STORE DATA of a PSK: POST with the response string: SEND DATA: 9000
+STORE DATA of a PSK: POST with the response string: TERMINAL RESPONSE: 9000
+STORE DATA of a PSK: 204, the end: Data available: 910e
+STORE DATA of a PSK: 204, the end: RECEIVE DATA: 9000
+STORE DATA of a PSK: 204, the end: TERMINAL RESPONSE: 9152
+STORE DATA of a PSK: close_notify: SEND DATA: 9000
+STORE DATA of a PSK: close_notify: TERMINAL RESPONSE: 910b
+STORE DATA of a PSK: CLOSE CHANNEL: 9000
+STORE DATA of a PSK: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+PSK of STORE DATA: SMS-PP with the triggering parameters: 911e
+PSK of STORE DATA: OPEN CHANNEL: 9000
+PSK of STORE DATA: OPEN CHANNEL: TERMINAL RESPONSE: 914d
+PSK of STORE DATA: ClientHello: SEND DATA: 9000
+PSK of STORE DATA: ClientHello: TERMINAL RESPONSE: 9000
+PSK of STORE DATA: ServerHello, ServerHelloDone: Data available: 910e
+PSK of STORE DATA: ServerHello, ServerHelloDone: RECEIVE DATA: 9000
+PSK of STORE DATA: ServerHello, ServerHelloDone: TERMINAL RESPONSE: 915f
+PSK of STORE DATA: ClientKeyExchange, ChangeCipherSpec, Finished: SEND DATA: 9000
+PSK of STORE DATA: ClientKeyExchange, ChangeCipherSpec, Finished: TERMINAL RESPONSE: 9000
+PSK of STORE DATA: server ChangeCipherSpec, Finished: Data available: 910e
+PSK of STORE DATA: server ChangeCipherSpec, Finished: RECEIVE DATA: 9000
+PSK of STORE DATA: server ChangeCipherSpec, Finished: TERMINAL RESPONSE: 91c0
+PSK of STORE DATA: first POST: SEND DATA: 9000
+PSK of STORE DATA: first POST: TERMINAL RESPONSE: 9000
+PSK of STORE DATA (GET DATA): a script: Data available: 910e
+PSK of STORE DATA (GET DATA): a script: RECEIVE DATA: 9000
+PSK of STORE DATA (GET DATA): a script: TERMINAL RESPONSE: 910e
+PSK of STORE DATA (GET DATA): a script: RECEIVE DATA: 9000
+PSK of STORE DATA (GET DATA): a script: TERMINAL RESPONSE: 91d7
+PSK of STORE DATA (GET DATA): POST with the response string: SEND DATA: 9000
+PSK of STORE DATA (GET DATA): POST with the response string: TERMINAL RESPONSE: 91ca
+PSK of STORE DATA (GET DATA): POST with the response string: SEND DATA: 9000
+PSK of STORE DATA (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
+PSK of STORE DATA: 204, the end: Data available: 910e
+PSK of STORE DATA: 204, the end: RECEIVE DATA: 9000
+PSK of STORE DATA: 204, the end: TERMINAL RESPONSE: 9134
+PSK of STORE DATA: close_notify: SEND DATA: 9000
+PSK of STORE DATA: close_notify: TERMINAL RESPONSE: 910b
+PSK of STORE DATA: CLOSE CHANNEL: 9000
+PSK of STORE DATA: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
 done

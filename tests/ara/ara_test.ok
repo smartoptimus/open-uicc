@@ -14,11 +14,11 @@ STORE DATA, P1 without BER-TLV: 6a86
 SELECT ISD: 9000
 INITIALIZE UPDATE: 9000
 EXTERNAL AUTHENTICATE (SL 01): 9000
-STORE DATA without INSTALL [for personalization]: 6985
+STORE DATA without INSTALL [for personalization]: 6a86
 INSTALL [for personalization] of an unknown application: 6a88
 INSTALL [for personalization]: 9000
 STORE DATA (Store): APDU ALWAYS for APP1 and HASH1: 9000
-STORE DATA after the last block: 6985
+STORE DATA after the last block: 6a86
 GET DATA [Refresh tag], new: 9000
 GET DATA [All]: 9000
 INSTALL [for personalization]: 9000

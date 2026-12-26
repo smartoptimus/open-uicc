@@ -646,3 +646,17 @@ CC BY-SA 4.0.
   Python's `ssl` module, both cipher suites; skipped without PSK support), card test
   `gp/scp81` (feature `scp81`); the applet test with PUT KEY of a PSK TLS key set and the
   administration session parameters.
+- SCP81 key loading completed (GP Amendment B 3.7.1, 3.8, TS 102 226 §8.2.1.5): PSK TLS keys by
+  STORE DATA (DGI `00B9` with a CRT of key type `85`, KID 1, and the DEK with KID 2, then DGI
+  `8113`; the optional way of 3.8), also to the ISD itself without INSTALL [for
+  personalization]; a PSK alone, by PUT KEY or STORE DATA, keeps the DEK of the key set.
+  Under remote application management the DEK of PSK TLS keys: in an SCP81 session the DEK
+  of its PSK TLS key set, Triple DES now too, CBC with a zero ICV (3.3.3.1, 3.8.3); by RAM
+  over SMS and the other OTA transports the DEK of the changed key set, or for a new key set
+  the DEK of the key version of the command packet (Triple DES ECB, AES CBC). The TLV `85` of
+  the administration session parameters may span consecutive STORE DATA commands (block
+  numbers in P2). Tests: `tests/scp81` (PUT KEY of a new PSK TLS key set and of a PSK alone
+  over SMS, the parameters in two STORE DATA commands over SMS, PUT KEY under a Triple DES
+  DEK and STORE DATA of a PSK in SCP81 sessions, a session with each new PSK), the applet
+  test and the card test `gp/scp81` (STORE DATA of PSK TLS keys and of the TLV in two parts).
+  `specs/README.md` links TS 101 220 V18.3.0, the version that has the TAR values (Annex D).

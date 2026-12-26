@@ -35,7 +35,7 @@ Free of charge from the [ETSI deliverables](https://www.etsi.org/standards).
 
 | Specification | Version | Title | In open-uicc |
 |---|---|---|---|
-| [ETSI TS 101 220](https://www.etsi.org/deliver/etsi_ts/101200_101299/101220/17.02.00_60/ts_101220v170200p.pdf) | V17.2.0 | Smart Cards; ETSI numbering system for telecommunication application providers | BER-TLV and COMPREHENSION-TLV tags, AIDs, TAR values (`ctlv`, `btlv`, CAT, OTA) |
+| [ETSI TS 101 220](https://www.etsi.org/deliver/etsi_ts/101200_101299/101220/18.03.00_60/ts_101220v180300p.pdf) | V18.3.0 (Release 18; V17.2.0 of Release 17 has only void clauses and points there) | Smart Cards; ETSI numbering system for telecommunication application providers | BER-TLV and COMPREHENSION-TLV tags, AIDs, TAR values (`ctlv`, `btlv`, CAT, OTA) |
 | [ETSI TS 102 221](https://www.etsi.org/deliver/etsi_ts/102200_102299/102221/17.04.00_60/ts_102221v170400p.pdf) | V17.4.0 | Smart Cards; UICC-Terminal interface; Physical and logical characteristics | ATR, APDU coding and dispatch, file system, FCP, security attributes, PINs, logical channels, SUSPEND UICC (`src/softsim/uicc`) |
 | [ETSI TS 102 222](https://www.etsi.org/deliver/etsi_ts/102200_102299/102222/17.00.00_60/ts_102222v170000p.pdf) | V17.0.0 | Integrated Circuit Cards (ICC); Administrative commands for telecommunications applications | CREATE/DELETE/RESIZE FILE, TERMINATE, life cycle (`uicc_admin.c`) |
 | [ETSI TS 102 223](https://www.etsi.org/deliver/etsi_ts/102200_102299/102223/17.02.00_60/ts_102223v170200p.pdf) | V17.2.0 | Smart Cards; Card Application Toolkit (CAT) | TERMINAL PROFILE, proactive commands, ENVELOPE, event download, BIP (`uicc_cat.c`, `cat_re.c`, `proactive.c`, `bip.c`) |

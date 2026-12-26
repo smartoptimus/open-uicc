@@ -236,8 +236,10 @@ step("SSD1: GET DATA key information", "81ca00e000", "e0009000")
 step("SSD1: GET STATUS without a session", "81f2400202" + STATUS_ALL, "6982")
 
 # ------------------------------------------------------------- its first keys from the ISD
-step("STORE DATA to the ISD without INSTALL [for personalization]",
-     s.wrap(0xE2, 0x88, 0x00, dgi(0x00B9, crt(1, 0x31, ENC31))), "6985")
+# without INSTALL [for personalization] the keys go to the ISD itself
+# (11.11.4.1): a CRT without its DGI '8113'
+step("STORE DATA to the ISD: a CRT without its key",
+     s.wrap(0xE2, 0x88, 0x00, dgi(0x00B9, crt(1, 0x31, ENC31))), "6a80")
 step("INSTALL [for personalization] SSD1", s.wrap(0xE6, 0x20, 0x00, b"\0\0" + lv(SSD1) + b"\0\0\0"), "009000")
 step("STORE DATA: key check value wrong",
      s.wrap(0xE2, 0x88, 0x00, dgi(0x00B9, crt(1, 0x31, ENC32)) + dgi(0x8113, s.encrypt(ENC31))), "6982")

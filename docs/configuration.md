@@ -630,7 +630,10 @@ INITIALIZE UPDATE, written by PUT KEY. The key set named by INITIALIZE UPDATE de
 the protocol: an AES key set SCP03, a DES key set SCP02. A PSK TLS key set of SCP81
 (GlobalPlatform Amendment B 3.2.1, 3.3.2) is no secure channel key set (INITIALIZE
 UPDATE: `6A88`); it holds the PSK (KID 1) where K-ENC is, the key type and length of
-its DEK (KID 2) where K-MAC is, the DEK where K-DEK is.
+its DEK (KID 2) where K-MAC is, the DEK where K-DEK is. PUT KEY (key type `85`) and
+STORE DATA (DGI `00B9` with the CRT of key type `85`, KID 1, then DGI `8113`; the DEK with
+KID 2) write it; without INSTALL [for personalization] STORE DATA loads keys of the ISD
+itself. A PSK alone replaces the PSK and keeps the DEK.
 
 | Offset | Length | Field |
 |---|---|---|
@@ -652,8 +655,9 @@ Linear fixed, 1 record of 200 bytes: the TLV `85` of GlobalPlatform Amendment B 
 (`84` connection parameters, `85` security parameters, `86` retry policy parameters,
 `89` HTTP POST parameters), `FF` after it; all `FF` for none. Written by STORE DATA of
 the ISD with the TLV `85` (a sub-TLV replaces the stored one, an empty one removes it,
-an empty `85` removes all), read by GET DATA `0085` (with a tag list `5C` for one of
-them). A trigger takes from it the parameters it does not carry.
+an empty `85` removes all; the TLV may span consecutive STORE DATA commands, block
+numbers in P2 one after the other, stored when whole), read by GET DATA `0085` (with a
+tag list `5C` for one of them). A trigger takes from it the parameters it does not carry.
 
 Default: none (all `FF`).
 

@@ -127,9 +127,12 @@ What the card does
   X-Admin-Next-URI, X-Admin-Targeted-Application), close_notify at the end. Missing
   parameters come from the ISD's own (TLV `85`: STORE DATA, GET DATA `0085`); one session
   at a time, a further trigger waits; the retry policy (retry counter, retry waiting
-  delay on the card's timer) with resume after a communication breakdown. PSK TLS key sets
-  (key type `85`, KVN `40`–`4F`, with a DEK) by PUT KEY in an SCP03 or SCP02 session, or in
-  an SCP81 session under the DEK of its key set; in the key information template.
+  delay on the card's timer) with resume after a communication breakdown; the TLV `85` also
+  across two STORE DATA commands. PSK TLS key sets (key type `85`, KVN `40`–`4F`, with a
+  DEK) by PUT KEY or by STORE DATA (DGI `00B9`, `8113`): in an SCP03 or SCP02 session under
+  its DEK, in an SCP81 session under the DEK of its key set (Triple DES or AES, CBC), by RAM
+  over SMS under the DEK of TS 102 226 §8.2.1.5 (the key set's own, or for a new key set the
+  one of the packet's key version); in the key information template.
 
 **GlobalPlatform**
 - Issuer Security Domain (Card Specification v2.3): GET DATA, GET STATUS, INSTALL
@@ -200,7 +203,7 @@ What the card does
 **Not there (yet)**: of the Java Card platform the other optional packages; of the
 `uicc.usim.*` API of TS 31.130 the SUCI of a calculator in the 5G NSWO context; SCP81 sessions of
 Supplementary Security Domains (an X-Admin-Targeted-Application other than the ISD gets
-`security-error`), PSK TLS keys by STORE DATA, TLS session resumption; more than one card-owned BIP channel at a time, eUICC (SGP.22/32); COMP128-2
+`security-error`), TLS session resumption (optional in RFC 5246); more than one card-owned BIP channel at a time, eUICC (SGP.22/32); COMP128-2
 and COMP128-3 for the SIM's RUN GSM ALGORITHM (described for implementers in
 [docs/comp128-2-3.md](docs/comp128-2-3.md)).
 

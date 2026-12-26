@@ -217,6 +217,12 @@ struct elf_sd_rec {
 	uint8_t sd[SS_APPLET_AID_MAX];
 } __attribute__((packed));
 
+/* The ISD's administration session parameters of SCP81 (GP Amendment B
+ * 3.7.1): a record holding the TLV '85', FF without */
+#define FID_ADMIN_PARAMS 0xA022
+#define ADMIN_PARAMS_LEN 200
+#define TAG_ADMIN_PARAMS 0x85
+
 /*! State of a security domain on one logical channel */
 struct isd_session {
 	/* the security domain whose keys and privileges the session has */
@@ -242,8 +248,9 @@ struct isd_session {
 	 * not in a secure channel session */
 	bool remote;
 	/* PUT KEY by remote application management: the static DEK is a
-	 * Triple DES key (else AES) */
-	bool dek_des;
+	 * Triple DES key (else AES); Triple DES in CBC mode (the DEK of a PSK
+	 * TLS key set in an SCP81 session), else ECB */
+	bool dek_des, dek_cbc;
 	/* STORE DATA goes to this application after INSTALL [for
 	 * personalization], until its last block */
 	bool perso;
@@ -253,6 +260,12 @@ struct isd_session {
 	 * the keys received so far (b1 KID 1 to b3 KID 3) */
 	struct keyset_rec store_ks;
 	uint8_t store_mask;
+	/* the TLV '85' of the administration session parameters across
+	 * STORE DATA commands (GP Amendment B 3.7.1): what came so far, its
+	 * whole length, the block number of the next command */
+	uint8_t admin_buf[ADMIN_PARAMS_LEN + 3];
+	size_t admin_len, admin_total;
+	uint8_t admin_block;
 };
 
 /* ------------------------------------------------------------------------
@@ -338,12 +351,6 @@ static bool ber_length(const uint8_t *in, size_t avail, size_t *pos, size_t *len
 	}
 	return false;
 }
-
-/* The ISD's administration session parameters of SCP81 (GP Amendment B
- * 3.7.1): a record holding the TLV '85', FF without */
-#define FID_ADMIN_PARAMS 0xA022
-#define ADMIN_PARAMS_LEN 200
-#define TAG_ADMIN_PARAMS 0x85
 
 /* The TLV of tag in tlv (one-byte tags, BER lengths): its value and length,
  * NULL if none */
@@ -439,6 +446,47 @@ static uint16_t admin_params_store(const uint8_t *data, size_t lc)
 		return SS_SW_ERR_MEMORY;
 	SS_LOGP(SADMIN, LINFO, "administration session parameters stored\n");
 	return SS_SW_OK;
+}
+
+/* One STORE DATA command with the TLV '85' or a part of it: "the
+ * implementation should support receiving this TLV spanning across (at
+ * least) two consecutive STORE DATA commands" (3.7.1). The first command
+ * holds the tag and the length, the next ones (block numbers in P2 one
+ * after the other) the rest of the value; the TLV is stored once it is
+ * whole, at the latest with the last block (P1 b8). */
+static uint16_t admin_params_block(struct isd_session *isd, const struct ss_applet_cmd *cmd, const uint8_t *data,
+				   size_t lc)
+{
+	size_t pos = 1, len;
+	uint16_t sw;
+
+	if (!isd->admin_total) {
+		if (!ber_length(data, lc, &pos, &len))
+			return SS_SW_ERR_DATA;
+		if (pos + len > sizeof(isd->admin_buf))
+			return SS_SW_ERR_NO_SPACE;
+		if (pos + len == lc)
+			return admin_params_store(data, lc);
+		if (pos + len < lc || (cmd->p1 & 0x80))
+			return SS_SW_ERR_DATA;
+		isd->admin_total = pos + len;
+		isd->admin_len = 0;
+	} else if (cmd->p2 != isd->admin_block || isd->admin_len + lc > isd->admin_total) {
+		isd->admin_total = 0;
+		return cmd->p2 != isd->admin_block ? SS_SW_ERR_P1P2_INCORRECT : SS_SW_ERR_DATA;
+	}
+	memcpy(isd->admin_buf + isd->admin_len, data, lc);
+	isd->admin_len += lc;
+	isd->admin_block = (uint8_t)(cmd->p2 + 1);
+	if (isd->admin_len < isd->admin_total) {
+		if (!(cmd->p1 & 0x80))
+			return SS_SW_OK;
+		isd->admin_total = 0;
+		return SS_SW_ERR_DATA;
+	}
+	sw = admin_params_store(isd->admin_buf, isd->admin_total);
+	isd->admin_total = 0;
+	return sw;
 }
 
 /* GET DATA '0085' (3.7.1): the parameters, or one of them by a tag list */
@@ -1395,8 +1443,11 @@ static size_t dek_decrypt(const struct isd_session *isd, const struct ss_scp03_k
 			  size_t len, bool check_only)
 {
 	if (isd->remote && isd->dek_des) {
+		size_t kl = session_keys->key_len == 24 ? 24 : SCP02_KEY_LEN;
+
 		if (len % SCP02_BLOCK ||
-		    (!check_only && ss_utils_des_crypt(data, len, session_keys->dek, SCP02_KEY_LEN, DES_ECB, true) < 0))
+		    (!check_only &&
+		     ss_utils_des_crypt(data, len, session_keys->dek, kl, isd->dek_cbc ? DES_CBC : DES_ECB, true) < 0))
 			return 0;
 		return SCP02_BLOCK;
 	}
@@ -1812,13 +1863,61 @@ static uint16_t ota_session_counted(struct isd_session *isd, uint8_t sl)
 	return SS_SW_OK;
 }
 
+/* The DEK of PSK TLS keys loaded by remote application management (into
+ * session_keys, isd->dek_des, isd->dek_cbc): in an SCP81 session the DEK of
+ * its PSK TLS key set, Triple DES or AES, CBC with a zero ICV (GP Amendment
+ * B 3.3.3.1, 3.8.3); by the OTA transports (TS 102 226 8.2.1.5) the DEK of
+ * the key set whose keys change (kvn, the PSK TLS key set's), or for a new
+ * key set (kvn 0) the DEK of the OTA key set of the command packet; Triple
+ * DES ECB, AES CBC. 0 or a status word. */
+static uint16_t remote_psk_dek(struct isd_session *isd, uint8_t kvn, struct ss_scp03_keys *keys)
+{
+	memset(keys, 0, sizeof(*keys));
+	isd->dek_des = false;
+	isd->dek_cbc = false;
+#ifdef CONFIG_DISABLE_SMS
+	(void)kvn;
+	return SS_SW_ERR_CONDITIONS;
+#else
+	struct keyset_rec ks;
+	uint8_t packet_kvn = ss_ota_packet_kvn();
+
+	if (packet_kvn >= KVN_PSK_MIN && packet_kvn <= KVN_PSK_MAX) {
+		kvn = packet_kvn;
+		isd->dek_cbc = true;
+	} else if (!kvn) {
+		struct ss_ota_keyset o;
+
+		if (ss_ota_keyset_read(packet_kvn, &o) < 0 || o.k[2].alg == 0xFF || !o.k[2].len ||
+		    o.k[2].len > sizeof(keys->dek)) {
+			ss_memzero(&o, sizeof(o));
+			return SS_SW_ERR_CONDITIONS;
+		}
+		isd->dek_des = o.k[2].alg != 0x02;
+		keys->key_len = o.k[2].len;
+		memcpy(keys->dek, o.k[2].key, o.k[2].len);
+		ss_memzero(&o, sizeof(o));
+		return 0;
+	}
+	if (keyset_find(&isd->sd, kvn, &ks) < 0 || !keyset_psk(&ks)) {
+		ss_memzero(&ks, sizeof(ks));
+		return SS_SW_ERR_CONDITIONS;
+	}
+	isd->dek_des = ks.mac[0] == KEY_TYPE_DES;
+	keys->key_len = ks.mac[1];
+	memcpy(keys->dek, ks.dek, ks.mac[1]);
+	ss_memzero(&ks, sizeof(ks));
+	return 0;
+#endif
+}
+
 /* PUT KEY of a PSK TLS key set (Amendment B 3.8.1): KVN, the PSK key data
  * ('85', the length of the key data, the length of the PSK, the PSK
  * padded and enciphered with the DEK, the key check value: the first 3
  * bytes of its SHA-1 digest), then the DEK (KID 2) in the basic format; P1
- * 0 for a new key set, else the KVN it replaces. The DEK: the session's in
- * an SCP02 or SCP03 session; in an SCP81 session the DEK of its PSK TLS
- * key set (3.8.3), AES here; not by SMS and the other OTA transports. */
+ * 0 for a new key set, else the KVN it replaces (without a DEK in the
+ * command its DEK stays). The DEK that enciphers them: the session's in an
+ * SCP02 or SCP03 session, else remote_psk_dek(). */
 static uint16_t put_key_psk(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
 {
 	struct keyset_rec ks, cur;
@@ -1835,20 +1934,10 @@ static uint16_t put_key_psk(struct isd_session *isd, struct ss_applet_cmd *cmd, 
 	memset(&session_keys, 0, sizeof(session_keys));
 	memset(&ks, 0, sizeof(ks));
 	if (isd->remote) {
-#ifdef CONFIG_DISABLE_SMS
-		return SS_SW_ERR_CONDITIONS;
-#else
-		/* the PSK TLS key set of the SCP81 session */
-		if (keyset_find(&isd->sd, ss_ota_packet_kvn(), &cur) < 0 || !keyset_psk(&cur) ||
-		    cur.mac[0] != KEY_TYPE_AES) {
-			ss_memzero(&cur, sizeof(cur));
-			return SS_SW_ERR_CONDITIONS;
-		}
-		isd->dek_des = false;
-		session_keys.key_len = cur.mac[1];
-		memcpy(session_keys.dek, cur.dek, cur.mac[1]);
-		ss_memzero(&cur, sizeof(cur));
-#endif
+		sw = remote_psk_dek(isd, cmd->p1, &session_keys);
+		if (sw)
+			return sw;
+		sw = SS_SW_ERR_DATA;
 	} else if (isd->scp02.state != SS_SCP02_AUTHENTICATED) {
 		if (ks_read(&isd->sd, isd->key_rec, &cur) < 0)
 			return SS_SW_ERR_MEMORY;
@@ -1892,7 +1981,7 @@ static uint16_t put_key_psk(struct isd_session *isd, struct ss_applet_cmd *cmd, 
 	}
 	ks.mac[0] = dek_type;
 	ks.mac[1] = dek_len;
-	if (pos != lc || !keyset_valid(&ks)) {
+	if (pos != lc) {
 		sw = SS_SW_ERR_DATA;
 		goto out;
 	}
@@ -1917,6 +2006,15 @@ static uint16_t put_key_psk(struct isd_session *isd, struct ss_applet_cmd *cmd, 
 			sw = rec < 0 ? SS_SW_ERR_REF_NOT_FOUND : SS_SW_ERR_DATA;
 			goto out;
 		}
+		/* a PSK alone keeps the DEK of the key set it replaces */
+		if (!dek_len) {
+			memcpy(ks.mac, cur.mac, 2);
+			memcpy(ks.dek, cur.dek, sizeof(ks.dek));
+		}
+	}
+	if (!keyset_valid(&ks)) {
+		sw = SS_SW_ERR_DATA;
+		goto out;
 	}
 	if (ks_write(&isd->sd, (unsigned int)rec, &ks) < 0) {
 		sw = SS_SW_ERR_MEMORY;
@@ -2017,6 +2115,7 @@ static uint16_t put_key(struct isd_session *isd, struct ss_applet_cmd *cmd, cons
 	 * whose keys change */
 	memset(&session_keys, 0, sizeof(session_keys));
 	isd->dek_des = false;
+	isd->dek_cbc = false;
 	if (isd->remote) {
 		if (keyset_find(&isd->sd, cmd->p1, &cur) < 0)
 			return SS_SW_ERR_REF_NOT_FOUND;
@@ -2358,7 +2457,9 @@ struct store_crt {
 
 /* The CRTs ('B9') of a DGI '00B9' with symmetric keys: key usage ('95'),
  * key access ('96', optional), type ('80'), length ('81'), KID ('82'),
- * KVN ('83') and key check value ('84'); the number of keys or -1 */
+ * KVN ('83') and key check value ('84'); the number of keys or -1. A PSK
+ * TLS key set (KVN '40' to '4F', GP Amendment B 3.8.2): the PSK (type '85')
+ * with KID 1, its DEK (AES or DES) with KID 2. */
 static int store_crts(const uint8_t *v, size_t len, struct store_crt *crt, unsigned int max)
 {
 	size_t pos = 0, i;
@@ -2425,7 +2526,15 @@ static int store_crts(const uint8_t *v, size_t len, struct store_crt *crt, unsig
 			}
 			i += 2u + l;
 		}
-		if (i != tl || have != 0x3F || crt[n].kid < KID_ENC || crt[n].kid > 3 ||
+		if (i != tl || have != 0x3F || crt[n].kid < KID_ENC || crt[n].kid > 3)
+			return -1;
+		if (crt[n].kvn >= KVN_PSK_MIN && crt[n].kvn <= KVN_PSK_MAX) {
+			if (crt[n].kid == KID_ENC ?
+				    crt[n].type != KEY_TYPE_PSK || !crt[n].len || crt[n].len > SCP03_KEY_MAX :
+				    crt[n].kid != 2 || crt[n].type == KEY_TYPE_PSK)
+				return -1;
+		}
+		if (crt[n].type != KEY_TYPE_PSK &&
 		    !(crt[n].type == KEY_TYPE_AES ? ss_scp03_key_len_valid(crt[n].len) :
 						    crt[n].type == KEY_TYPE_DES && crt[n].len == SCP02_KEY_LEN))
 			return -1;
@@ -2468,7 +2577,11 @@ static uint16_t store_keyset(struct isd_session *isd, const struct sd_ref *targe
  * with the CRTs of symmetric keys, then for each of them a DGI '8113' with
  * the key encrypted with the DEK of the session and padded to its block
  * size; the key check value must match ('6982'). The three keys of a key
- * set (KID 1 to 3, one KVN) can come in several commands. */
+ * set (KID 1 to 3, one KVN) can come in several commands. A PSK TLS key
+ * set (GP Amendment B 3.8.2): the PSK (KCV the first 3 bytes of its SHA-1
+ * digest) and the DEK, in one command or two; at the last block a part
+ * that did not come is kept from the key set of the KVN. By remote
+ * application management PSK TLS keys only, under remote_psk_dek(). */
 static uint16_t store_keys(struct isd_session *isd, const struct sd_ref *target, struct ss_applet_cmd *cmd,
 			   uint8_t *data, size_t lc)
 {
@@ -2481,12 +2594,15 @@ static uint16_t store_keys(struct isd_session *isd, const struct sd_ref *target,
 	unsigned int next = 0;
 	int ncrt = 0;
 	uint16_t sw = SS_SW_ERR_DATA;
+	bool psk = false, exists;
 
 	/* the DGI format (11.11.2.1) */
 	if ((cmd->p1 & 0x18) != 0x08)
 		return SS_SW_ERR_P1P2_INCORRECT;
 	memset(&session_keys, 0, sizeof(session_keys));
-	if (isd->scp02.state != SS_SCP02_AUTHENTICATED) {
+	if (isd->remote) {
+		/* the DEK by key, below */
+	} else if (isd->scp02.state != SS_SCP02_AUTHENTICATED) {
 		if (isd->key_rec < 0 || ks_read(&isd->sd, (unsigned int)isd->key_rec, &cur) < 0)
 			return SS_SW_ERR_CONDITIONS;
 		keyset_to_keys(&session_keys, &cur);
@@ -2528,25 +2644,59 @@ static uint16_t store_keys(struct isd_session *isd, const struct sd_ref *target,
 		if (dgi != 0x8113 || next >= (unsigned int)ncrt)
 			goto out;
 		c = &crt[next++];
+		psk = c->kvn >= KVN_PSK_MIN && c->kvn <= KVN_PSK_MAX;
 		/* the same KVN and type for the three keys */
 		if (isd->store_mask &&
 		    (isd->store_ks.kvn != c->kvn ||
-		     isd->store_ks.key_len != (c->type == KEY_TYPE_DES ? (KEYSET_DES | c->len) : c->len)))
+		     (!psk && isd->store_ks.key_len != (c->type == KEY_TYPE_DES ? (KEYSET_DES | c->len) : c->len))))
 			goto out;
+		if (isd->remote) {
+			if (!psk) {
+				sw = SS_SW_ERR_CONDITIONS;
+				goto out;
+			}
+			exists = keyset_find(target, c->kvn, &cur) >= 0 && keyset_psk(&cur);
+			ss_memzero(&cur, sizeof(cur));
+			sw = remote_psk_dek(isd, exists ? c->kvn : 0, &session_keys);
+			if (sw)
+				goto out;
+			sw = SS_SW_ERR_DATA;
+		}
 		bs = dek_decrypt(isd, &session_keys, v, len, true);
 		if (!bs || len < c->len || len >= (size_t)c->len + bs ||
 		    !dek_decrypt(isd, &session_keys, v, len, false))
 			goto out;
-		if (c->type == KEY_TYPE_DES)
+		if (c->type == KEY_TYPE_PSK) {
+			uint8_t digest[SS_SHA1_LEN];
+
+			ss_sha1(digest, v, c->len);
+			memcpy(kcv, digest, 3);
+			ss_memzero(digest, sizeof(digest));
+		} else if (c->type == KEY_TYPE_DES) {
 			ss_scp02_kcv(kcv, v, c->len);
-		else
+		} else {
 			ss_scp03_kcv(kcv, v, c->len);
+		}
 		if (memcmp(kcv, c->kcv, 3)) {
 			sw = SS_SW_ERR_SECURITY_STATUS;
 			goto out;
 		}
 		if (!isd->store_mask)
 			memset(&isd->store_ks, 0, sizeof(isd->store_ks));
+		if (psk) {
+			isd->store_ks.kvn = c->kvn;
+			if (c->type == KEY_TYPE_PSK) {
+				isd->store_ks.key_len = (uint8_t)(KEYSET_PSK | c->len);
+				memcpy(isd->store_ks.enc, v, c->len);
+			} else {
+				isd->store_ks.mac[0] = c->type;
+				isd->store_ks.mac[1] = c->len;
+				memcpy(isd->store_ks.dek, v, c->len);
+			}
+			isd->store_mask |= (uint8_t)(1u << (c->kid - 1));
+			ss_memzero(v, len);
+			continue;
+		}
 		isd->store_ks.kvn = c->kvn;
 		isd->store_ks.key_len = c->type == KEY_TYPE_DES ? (uint8_t)(KEYSET_DES | c->len) : c->len;
 		memcpy(keys[c->kid - 1], v, c->len);
@@ -2555,7 +2705,29 @@ static uint16_t store_keys(struct isd_session *isd, const struct sd_ref *target,
 	if (next < (unsigned int)ncrt)
 		goto out;
 	sw = SS_SW_OK;
-	if (isd->store_mask == 0x07) {
+	psk = isd->store_mask && isd->store_ks.kvn >= KVN_PSK_MIN && isd->store_ks.kvn <= KVN_PSK_MAX;
+	if (psk && isd->store_mask != 0x03 && (cmd->p1 & 0x80)) {
+		/* the last block: the part that did not come from the key set
+		 * of the KVN */
+		if (keyset_find(target, isd->store_ks.kvn, &cur) >= 0 && keyset_psk(&cur)) {
+			if (!(isd->store_mask & 0x01)) {
+				isd->store_ks.key_len = cur.key_len;
+				memcpy(isd->store_ks.enc, cur.enc, sizeof(cur.enc));
+			} else {
+				memcpy(isd->store_ks.mac, cur.mac, 2);
+				memcpy(isd->store_ks.dek, cur.dek, sizeof(cur.dek));
+			}
+			isd->store_mask = 0x03;
+		} else {
+			sw = SS_SW_ERR_DATA;
+		}
+		ss_memzero(&cur, sizeof(cur));
+	}
+	if (psk && isd->store_mask == 0x03) {
+		sw = store_keyset(isd, target);
+		isd->store_mask = 0;
+		ss_memzero(&isd->store_ks, sizeof(isd->store_ks));
+	} else if (!psk && isd->store_mask == 0x07) {
 		sw = store_keyset(isd, target);
 		isd->store_mask = 0;
 		ss_memzero(&isd->store_ks, sizeof(isd->store_ks));
@@ -2584,11 +2756,12 @@ static uint16_t store_data(struct isd_session *isd, struct ss_applet_cmd *cmd, u
 
 	if (!isd->perso) {
 		/* the ISD's administration session parameters in a BER-TLV
-		 * (GP Amendment B 3.7.1) */
-		if (isd->sd.rec < 0 && (cmd->p1 & 0x18) != 0x08 && lc && data[0] == TAG_ADMIN_PARAMS)
-			return admin_params_store(data, lc);
-		if (isd->sd.rec < 0)
-			return SS_SW_ERR_CONDITIONS;
+		 * (GP Amendment B 3.7.1), also across STORE DATA commands */
+		if (isd->sd.rec < 0 && (cmd->p1 & 0x18) != 0x08 &&
+		    (isd->admin_total || (lc && data[0] == TAG_ADMIN_PARAMS)))
+			return admin_params_block(isd, cmd, data, lc);
+		isd->admin_total = 0;
+		/* keys of the security domain itself (11.11.4.1) */
 		return store_keys(isd, &isd->sd, cmd, data, lc);
 	}
 	if (ss_applet_registry_find(isd->perso_aid, isd->perso_aid_len, &inst) < 0 ||

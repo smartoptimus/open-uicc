@@ -27,7 +27,12 @@ remote administration server see it.
   with the new PSK;
 - the retry policy (3.5, 3.7.4): OPEN CHANNEL failing and opened again at
   once; the link dropped after a script, the card's timer with the retry
-  waiting delay, a new handshake and the last request with X-Admin-Resume.
+  waiting delay, a new handshake and the last request with X-Admin-Resume;
+- PSK TLS keys over SMS (TS 102 226 8.2.1.5): PUT KEY of a new key set
+  under the DEK of the packet's key version, of its PSK alone under its own
+  Triple DES DEK; the ISD's parameters in two STORE DATA commands; in SCP81
+  sessions PUT KEY under the Triple DES DEK of the session's key set (CBC,
+  3.3.3.1, 3.8.3) and STORE DATA of a PSK (3.8.2), each new PSK used.
 
 The server side of TLS and HTTP is worked out here from the RFCs with the
 HMAC, SHA-256 and AES of the Python package 'cryptography' and the TS 102
@@ -506,6 +511,104 @@ end(name, 5, t)
 print("/* SPDX-License-Identifier: CC-BY-SA-4.0 */")
 print("/* made by gen_vectors.py: name, command ('fetch': FETCH with Le from the SW before), response ('..'")
 print(" * first: any bytes before, '??' any byte) */")
+# ------------------------------------------------- PSK TLS keys by SMS (3.8)
+def des_kcv(key):
+    return tdes(key, b"\0" * 8)[:3]
+
+
+def aes_ecb(key, data):
+    c = Cipher(algorithms.AES(key), modes.ECB()).encryptor()
+    return c.update(data) + c.finalize()
+
+
+def ecb3(key, data):
+    c = Cipher(TripleDES(key), modes.ECB()).encryptor()
+    return c.update(data) + c.finalize()
+
+
+def psk_key_data(psk, enc):
+    """the key data of a PSK TLS key (3.8.1) with enc the ciphering"""
+    return (b"\x85" + bytes([1 + len(enc(psk))]) + bytes([len(psk)]) + enc(psk) + b"\x03"
+            + hashlib.sha1(psk).digest()[:3])
+
+
+def sms_script(name, cntr, script, rstr):
+    step(name, envelope_sms(sms_packet(cntr, script)), response(cntr, 0x00, rstr).hex() + "9000")
+
+
+OTA_DEK = bytes.fromhex("9a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9")  # the DEK of key version 6
+PSK41, DEK41 = bytes(range(0xA0, 0xB0)), bytes(range(0xB0, 0xC0))
+# a new PSK TLS key set 41 with a Triple DES DEK by RAM over SMS: under the
+# DEK of the key version of the command packet, Triple DES ECB (TS 102 226
+# 8.2.1.5)
+data = (b"\x41" + psk_key_data(PSK41, lambda v: ecb3(OTA_DEK, v))
+        + b"\x80\x10" + ecb3(OTA_DEK, DEK41) + b"\x03" + des_kcv(DEK41))
+script = tlv(0xAA, tlv(0x22, bytes.fromhex("80d80001") + bytes([len(data)]) + data + b"\x00"))
+sms_script("SMS: PUT KEY of a new PSK TLS key set", 11, script, tlv(0xAB, bytes.fromhex("800101") + tlv(
+    0x23, b"\x41" + hashlib.sha1(PSK41).digest()[:3] + des_kcv(DEK41) + b"\x90\x00")))
+# its PSK replaced alone: under the DEK of the same key version (the key
+# set's own), the DEK stays
+PSK41 = bytes(range(0xC0, 0xD0))
+data = b"\x41" + psk_key_data(PSK41, lambda v: ecb3(DEK41, v))
+script = tlv(0xAA, tlv(0x22, bytes.fromhex("80d84101") + bytes([len(data)]) + data + b"\x00"))
+sms_script("SMS: PUT KEY of the PSK of key set 41", 12, script, tlv(0xAB, bytes.fromhex("800101") + tlv(
+    0x23, b"\x41" + hashlib.sha1(PSK41).digest()[:3] + b"\x90\x00")))
+
+# the administration session parameters in two STORE DATA commands (3.7.1)
+params = tlv(0x85, SEC) + tlv(0x86, bytes.fromhex("0001") + tlv(0xA5, b"\0\0\x01")) + tlv(0x89, HTTP)
+whole = tlv(0x85, params)
+part1, part2 = whole[:20], whole[20:]
+script = tlv(0xAA, tlv(0x22, bytes.fromhex("80e21000") + bytes([len(part1)]) + part1)
+             + tlv(0x22, bytes.fromhex("80e29001") + bytes([len(part2)]) + part2)
+             + tlv(0x22, bytes.fromhex("80ca008500")))
+sms_script("SMS: the ISD's parameters in two STORE DATA", 13, script,
+           tlv(0xAB, bytes.fromhex("800103") + tlv(0x23, whole + b"\x90\x00")))
+
+
+# ------------------------------------- PSK TLS keys in an SCP81 session (3.8)
+def cbc3(key, v):
+    c = Cipher(TripleDES(key), modes.CBC(b"\0" * 8)).encryptor()
+    return c.update(v) + c.finalize()
+
+
+SEC41 = bytes([len(IDENTITY)]) + IDENTITY + bytes([2, 0x41, 0x01])
+TRIG41 = tlv(0x81, tlv(0x84, CONN) + tlv(0x85, SEC41) + tlv(0x89, HTTP))
+PSK41B, DEK41B = bytes(range(0xD0, 0xE0)), bytes(range(0xE0, 0xF0))
+
+
+def put_key_des(t, ch, name):
+    """PUT KEY of the session's key set under its Triple DES DEK, CBC with a
+    zero ICV (3.3.3.1, 3.8.3)"""
+    data = (b"\x41" + psk_key_data(PSK41B, lambda v: cbc3(DEK41, v))
+            + b"\x80\x10" + cbc3(DEK41, DEK41B) + b"\x03" + des_kcv(DEK41B))
+    script = tlv(0xAA, tlv(0x22, bytes.fromhex("80d84101") + bytes([len(data)]) + data + b"\x00"))
+    rstr = tlv(0xAB, bytes.fromhex("800101") + tlv(
+        0x23, b"\x41" + hashlib.sha1(PSK41B).digest()[:3] + des_kcv(DEK41B) + b"\x90\x00"))
+    script_post(t, ch, name, script, rstr)
+
+
+PSK41C = bytes(range(0xF0, 0x100))
+
+
+def store_data_psk(t, ch, name):
+    """STORE DATA of the PSK (DGI '00B9', '8113', 3.8.2) under the DEK of the
+    session's key set; the DEK stays"""
+    crt = tlv(0xB9, tlv(0x95, b"\x3c") + tlv(0x80, b"\x85") + tlv(0x81, b"\x10") + tlv(0x82, b"\x01")
+              + tlv(0x83, b"\x41") + tlv(0x84, hashlib.sha1(PSK41C).digest()[:3]))
+    dgis = b"\x00\xb9" + bytes([len(crt)]) + crt + b"\x81\x13\x10" + cbc3(DEK41B, PSK41C)
+    script = tlv(0xAA, tlv(0x22, bytes.fromhex("80e28800") + bytes([len(dgis)]) + dgis)
+                 + tlv(0x22, bytes.fromhex("80ca00e000")))
+    info = ("c00401308810c00402308810c00403308810" "c00401208010c00402208010c00403208010"
+            "c00401408510c00402408810" "c00401418510c00402418010")
+    rstr = tlv(0xAB, bytes.fromhex("800102") + tlv(0x23, tlv(0xE0, bytes.fromhex(info)) + b"\x90\x00"))
+    script_post(t, ch, name, script, rstr)
+
+
+session("PUT KEY, Triple DES DEK", 14, 1, 0x00AE, put_key_des, trig=TRIG41, psk=PSK41)
+session("STORE DATA of a PSK", 15, 2, 0x00AE, store_data_psk, trig=TRIG41, psk=PSK41B)
+session("PSK of STORE DATA", 16, 3, 0x00B0, get_data, trig=TRIG41, psk=PSK41C)
+
+
 print("static const struct step {\n\tconst char *name;\n\tconst char *apdu;\n\tconst char *rsp;\n} steps[] = {")
 for name, apdu, rsp in steps:
     r = f'"{rsp}"' if rsp else "NULL"
