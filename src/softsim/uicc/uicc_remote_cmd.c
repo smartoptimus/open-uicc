@@ -76,6 +76,7 @@
 #include "uicc_lchan.h"
 #include "uicc_pin.h"
 #include "bip.h"
+#include "scp81.h"
 #include "uicc_remote_cmd.h"
 #include "uicc_sms_rx.h"
 #include "utils.h"
@@ -713,6 +714,9 @@ static uint8_t check_cntr(const struct packet *p, uint64_t *cntr)
 /* Tags of TS 102 226 annex A (TS 101 220 7.2) */
 #define TAG_CMD_SCRIPT_DEF 0xAA
 #define TAG_CMD_SCRIPT_INDEF 0xAE
+/* administration session triggering parameters of SCP81 (GP Amendment B
+ * 3.7) */
+#define TAG_ADMIN_TRIGGER 0x81
 #define TAG_RSP_SCRIPT_DEF 0xAB
 #define TAG_RSP_SCRIPT_INDEF 0xAF
 #define TAG_C_APDU 0x22
@@ -1171,6 +1175,8 @@ struct script_result {
 	bool error;
 	/* the script waits for a PUSH command (main_ctx->ota_push) */
 	bool push;
+	/* the response has no data (an administration session trigger) */
+	bool empty;
 };
 
 /* PUSH (TS 102 226 9.2): to the card's BIP agent, which answers later
@@ -2007,15 +2013,74 @@ static struct script_result run_expanded(struct ss_context *main_ctx, const uint
 	return res;
 }
 
+/* The administration session triggering parameters (tag '81') of the
+ * ISD (GP Amendment B 3.7): an SCP81 session on the BIP channel; the
+ * response packet has no data, with an error for a trigger that was not
+ * taken */
+static struct script_result run_trigger(struct ss_context *main_ctx, const uint8_t *s, size_t s_len)
+{
+	struct script_result res = { .empty = true };
+	size_t pos = 1, len;
+	uint16_t sw = SS_SW_ERR_DATA;
+
+#ifndef CONFIG_DISABLE_GP
+	if (!main_ctx)
+		sw = SS_SW_ERR_CONDITIONS;
+	else if (ber_len(s, s_len, &pos, &len) && len == s_len - pos)
+		sw = ss_scp81_trigger(main_ctx, s + pos, len);
+#else
+	(void)main_ctx;
+	(void)s;
+	(void)s_len;
+	(void)pos;
+	(void)len;
+#endif
+	if (sw)
+		SS_LOGP(SREMOTECMD, LERROR, "administration session trigger not taken: %04x\n", sw);
+	res.error = sw != 0;
+	return res;
+}
+
 /* Automatic application data format detection (TS 102 226 5.3): b2b1 of
- * the first byte 00 is the CLA of the compact format; the tags of the
- * Command Scripting template are the expanded format */
+ * the first byte 00 is the CLA of the compact format, else the first byte
+ * is the tag of the format: the Command Scripting template of the
+ * expanded format, or for the ISD the administration session triggering
+ * parameters of SCP81 (GP Amendment B 3.7) */
 static struct script_result run_script(struct ss_context *main_ctx, const uint8_t *tar, uint8_t *script,
 				       size_t script_len, uint8_t *out, size_t out_size)
 {
 	if (script_len && (script[0] == TAG_CMD_SCRIPT_DEF || script[0] == TAG_CMD_SCRIPT_INDEF))
 		return run_expanded(main_ctx, tar, script, script_len, out, out_size);
+	if (script_len && script[0] == TAG_ADMIN_TRIGGER && tar_is_ram(tar))
+		return run_trigger(main_ctx, script, script_len);
 	return run_compact(main_ctx, tar, script, script_len, out, out_size);
+}
+
+/* The ISD's TAR of the expanded format */
+static const uint8_t isd_tar_expanded[TAR_LEN] = { 0xB2, 0x01, 0x00 };
+
+size_t ss_uicc_remote_cmd_run_http(struct ss_context *main_ctx, uint8_t kvn, const uint8_t *script, size_t script_len,
+				   uint8_t *out, size_t out_size)
+{
+	struct script_result res;
+	uint8_t *buf;
+
+	if (!script_len || (script[0] != TAG_CMD_SCRIPT_DEF && script[0] != TAG_CMD_SCRIPT_INDEF))
+		return 0;
+	buf = SS_ALLOC_N(SCRIPT_RSP_MAX + 16);
+	if (!buf)
+		return 0;
+	packet_kvn = kvn;
+	res = run_expanded(main_ctx, isd_tar_expanded, script, script_len, buf, SCRIPT_RSP_MAX + 16);
+	packet_kvn = 0;
+	ss_cat_re_remote_done(main_ctx);
+	if (res.len > out_size)
+		res.len = 0;
+	if (res.len)
+		memcpy(out, buf, res.len);
+	ss_memzero(buf, SCRIPT_RSP_MAX + 16);
+	SS_FREE(buf);
+	return res.len;
 }
 
 /* The command packet identifier of a USSD string, the response packet
@@ -2501,7 +2566,7 @@ static int receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_
 		}
 		goto out;
 	}
-	if (!res.len && !app) {
+	if (!res.len && !app && !res.empty) {
 		ss_buf_free(msg);
 		rc = SS_SW_ERR_MEMORY;
 		goto out;

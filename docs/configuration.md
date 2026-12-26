@@ -530,7 +530,10 @@ a DES-ECB KIc (5); TAR `B00012` with MSL `01` (a redundancy check is enough), no
 TAR `000000` (remote application management on the ISD) with MSL `16` and Triple DES
 keys of two keys, version 6 (KIc `d1d2…d8 e1e2…e8`, KID `c1c2…c8 d8d7…d1`); TAR
 `B20200`, the Multiplexing application of TS 102 225 (PUSH for a TCP connection or a
-CAT_TP link whose packets go by TAR), MSL `16` with the AES-128 keys of version 3. Remote
+CAT_TP link whose packets go by TAR), MSL `16` with the AES-128 keys of version 3; TAR
+`B20100` (remote application management on the ISD in the expanded format or by
+automatic detection, also the triggers of SCP81 sessions), MSL `16` with the Triple DES
+keys of version 6. Remote
 application management requires a cryptographic checksum whatever the MSL says.
 The test keys are in [`profile/perso.apdu`](../profile/perso.apdu). All records of one
 TAR must have the same MSL; the first record of the TAR gives it.
@@ -582,7 +585,7 @@ Linear fixed, 11-byte records, `struct cntr_record` in `uicc_remote_cmd.c`.
 When the counter reaches `FFFFFFFFFF`, the TAR is blocked (PoR status `04`). A record is
 needed only for the counter modes that check the counter (SPI1 b5b4 `10`, `11`); with
 `00` and `01` the counter is ignored and not stored (TS 102 225 §5.1.4).
-Default: `B00011`, `B00012`, `000000` and `B20200`, each with the exact TAR, and `C00000` with
+Default: `B00011`, `B00012`, `000000`, `B20200` and `B20100`, each with the exact TAR, and `C00000` with
 mask `F00000`: one counter for the TARs of toolkit applications (TS 31.130 formatted
 events). A toolkit application's TAR needs no record in `a004`: its MSL comes from the
 toolkit parameters of INSTALL, its keys from the key sets of `a00f`.
@@ -620,16 +623,19 @@ profile has the ARA-M in record 1 (see `a015`).
 
 Default: empty.
 
-#### `3f00/a008`: key sets of the ISD (SCP03 and SCP02)
+#### `3f00/a008`: key sets of the ISD (SCP03, SCP02, SCP81)
 
-Linear fixed, 4 records of 101 bytes, `struct keyset_rec` in `gp_isd.c`. Read by
+Linear fixed, 6 records of 101 bytes, `struct keyset_rec` in `gp_isd.c`. Read by
 INITIALIZE UPDATE, written by PUT KEY. The key set named by INITIALIZE UPDATE decides
-the protocol: an AES key set SCP03, a DES key set SCP02.
+the protocol: an AES key set SCP03, a DES key set SCP02. A PSK TLS key set of SCP81
+(GlobalPlatform Amendment B 3.2.1, 3.3.2) is no secure channel key set (INITIALIZE
+UPDATE: `6A88`); it holds the PSK (KID 1) where K-ENC is, the key type and length of
+its DEK (KID 2) where K-MAC is, the DEK where K-DEK is.
 
 | Offset | Length | Field |
 |---|---|---|
-| 0 | 1 | KVN: `30`–`3F` for an AES key set, `20`–`2F` for a DES key set; `FF` = free record |
-| 1 | 1 | Keys: 16, 24 or 32 for AES (SCP03); `90` for DES keys of 16 bytes (SCP02: bit `80` and the length) |
+| 0 | 1 | KVN: `30`–`3F` for an AES key set, `20`–`2F` for a DES key set, `40`–`4F` for a PSK TLS key set; `FF` = free record |
+| 1 | 1 | Keys: 16, 24 or 32 for AES (SCP03); `90` for DES keys of 16 bytes (SCP02: bit `80` and the length); `40` + the PSK length (1 to 32) for a PSK TLS key set |
 | 2 | 3 | Sequence counter of the key set: 3 bytes for SCP03; SCP02 uses the last 2, counted when EXTERNAL AUTHENTICATE succeeds |
 | 5 | 32 | K-ENC (only the first 16, 24 or 32 bytes are used) |
 | 37 | 32 | K-MAC |
@@ -637,7 +643,19 @@ the protocol: an AES key set SCP03, a DES key set SCP02.
 
 Default: KVN `30`, AES-128, the public pySim test keys K-ENC `000102…0f`,
 K-MAC `101112…1f`, K-DEK `202122…2f`; KVN `20`, DES, the GlobalPlatform test keys
-`404142…4f` for all three.
+`404142…4f` for all three; KVN `40`, a PSK TLS key set: the PSK `505152…5f` (16 bytes),
+an AES-128 DEK `606162…6f`.
+
+#### `3f00/a022`: administration session parameters of the ISD (SCP81)
+
+Linear fixed, 1 record of 200 bytes: the TLV `85` of GlobalPlatform Amendment B 3.7.1
+(`84` connection parameters, `85` security parameters, `86` retry policy parameters,
+`89` HTTP POST parameters), `FF` after it; all `FF` for none. Written by STORE DATA of
+the ISD with the TLV `85` (a sub-TLV replaces the stored one, an empty one removes it,
+an empty `85` removes all), read by GET DATA `0085` (with a tag list `5C` for one of
+them). A trigger takes from it the parameters it does not carry.
+
+Default: none (all `FF`).
 
 #### `3f00/a020`: key sets of the Supplementary Security Domains
 
@@ -726,7 +744,7 @@ unreachable by SELECT. The access rules come from EF.ARR (`3f00/2f06`):
 | EF.ARR record | Files | Test profile | Production profile |
 |---|---|---|---|
 | 7 | Secret files: `a001` (K, OPc), `a003` (PIN, PUK, ADM values), `a004` (OTA keys), `a008` (SCP03 keys), `a00b` (Tuak keys), `a00f` (OTA key sets), `a012` (ISIM K, OPc), `a014` (MILENAGE constants), `a01f` (SIM K, OPc), `a017` (EAP keys), `a018` (A-key, SSD and the other CDMA keys), `a01a` (packet data secrets), `a01b` (BAKs), `a01c` (application credentials), `a020` (key sets of the Supplementary Security Domains) | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | READ: NEVER, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM |
-| 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a00d`, `a00e`, `a010`, `a011`, `a013`, `a015`, `a016`, `a01d`, `a01e`, `a021`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
+| 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a00d`, `a00e`, `a010`, `a011`, `a013`, `a015`, `a016`, `a01d`, `a01e`, `a021`, `a022`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
 
 The card reads its own keys without an access check: AUTHENTICATE, VERIFY and the
 other PIN commands, OTA and SCP03 work with READ: NEVER. Remote commands (RFM) run

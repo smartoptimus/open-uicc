@@ -39,8 +39,8 @@ Free of charge from the [ETSI deliverables](https://www.etsi.org/standards).
 | [ETSI TS 102 221](https://www.etsi.org/deliver/etsi_ts/102200_102299/102221/17.04.00_60/ts_102221v170400p.pdf) | V17.4.0 | Smart Cards; UICC-Terminal interface; Physical and logical characteristics | ATR, APDU coding and dispatch, file system, FCP, security attributes, PINs, logical channels, SUSPEND UICC (`src/softsim/uicc`) |
 | [ETSI TS 102 222](https://www.etsi.org/deliver/etsi_ts/102200_102299/102222/17.00.00_60/ts_102222v170000p.pdf) | V17.0.0 | Integrated Circuit Cards (ICC); Administrative commands for telecommunications applications | CREATE/DELETE/RESIZE FILE, TERMINATE, life cycle (`uicc_admin.c`) |
 | [ETSI TS 102 223](https://www.etsi.org/deliver/etsi_ts/102200_102299/102223/17.02.00_60/ts_102223v170200p.pdf) | V17.2.0 | Smart Cards; Card Application Toolkit (CAT) | TERMINAL PROFILE, proactive commands, ENVELOPE, event download, BIP (`uicc_cat.c`, `cat_re.c`, `proactive.c`, `bip.c`) |
-| [ETSI TS 102 225](https://www.etsi.org/deliver/etsi_ts/102200_102299/102225/17.00.00_60/ts_102225v170000p.pdf) | V17.0.0 | Smart Cards; Secured packet structure for UICC based applications | Command and response packets, SPI, KIc/KID, counters, packets on CAT_TP and TCP (`uicc_remote_cmd.c`, `utils_ota.c`) |
-| [ETSI TS 102 226](https://www.etsi.org/deliver/etsi_ts/102200_102299/102226/17.02.00_60/ts_102226v170200p.pdf) | V17.2.0 | Smart Cards; Remote APDU structure for UICC based applications | RFM, RAM, INSTALL parameters, expanded format, PUSH (`uicc_remote_cmd.c`, `gp_isd.c`, `bip.c`) |
+| [ETSI TS 102 225](https://www.etsi.org/deliver/etsi_ts/102200_102299/102225/17.00.00_60/ts_102225v170000p.pdf) | V17.0.0 | Smart Cards; Secured packet structure for UICC based applications | Command and response packets, SPI, KIc/KID, counters, packets on CAT_TP and TCP, HTTP content types of SCP81 (§8) (`uicc_remote_cmd.c`, `utils_ota.c`, `scp81.c`) |
+| [ETSI TS 102 226](https://www.etsi.org/deliver/etsi_ts/102200_102299/102226/17.02.00_60/ts_102226v170200p.pdf) | V17.2.0 | Smart Cards; Remote APDU structure for UICC based applications | RFM, RAM, INSTALL parameters, expanded format, PUSH, automatic format detection with the SCP81 trigger (§5.3), RAM over HTTP (§8.3) (`uicc_remote_cmd.c`, `gp_isd.c`, `bip.c`) |
 | [ETSI TS 102 127](https://www.etsi.org/deliver/etsi_ts/102100_102199/102127/15.00.00_60/ts_102127v150000p.pdf) | V15.0.0 | Smart Cards; Transport protocol for CAT applications; Stage 2 | CAT_TP of the card's BIP channel (`cattp.c`, `bip.c`) |
 | [ETSI TS 102 241](https://www.etsi.org/deliver/etsi_ts/102200_102299/102241/17.05.01_60/ts_102241v170501p.pdf) | V17.5.1 | Smart Cards; UICC Application Programming Interface (UICC API) for Java Card | `uicc.*` API, CAT Runtime Environment, SUSPEND, High Update Array (`src/softsim/jcvm`, `cat_re.c`) |
 | [ETSI TS 102 310](https://www.etsi.org/deliver/etsi_ts/102300_102399/102310/09.01.00_60/ts_102310v090100p.pdf) | V9.1.0 | Smart Cards; Extensible Authentication Protocol support in the UICC | DF_EAPs, EAP-SIM/AKA/AKA' on the card (`uicc_eap.c`) |
@@ -133,6 +133,7 @@ after accepting its license.
 |---|---|---|
 | [GlobalPlatform Card Specification](https://globalplatform.org/specs-library/card-specification-v2-3-1/) | 2.3.1 | ISD and Supplementary Security Domains (7.2), INSTALL (also [for extradition]), LOAD, DELETE, STORE DATA (key loading 11.11.4), privileges, life cycles, SCP02 (`gp_isd.c`) |
 | [Secure Channel Protocol '03', Amendment D](https://globalplatform.org/specs-library/secure-channel-protocol-03-amendment-d-v1-2/) | 1.2 | SCP03 (`scp03.c`) |
+| [Remote Application Management over HTTP, Amendment B](https://globalplatform.org/specs-library/remote-application-management-over-http-amendment-b/) | 1.1.2 | SCP81: administration sessions, PSK TLS key sets, the ISD's administration session parameters (`scp81.c`, `tls.c`, `gp_isd.c`) |
 | [GlobalPlatform Card API (`org.globalplatform`)](https://globalplatform.org/specs-library/globalplatform-card-api-org-globalplatform/) | 1.8 | `jc_gp.c`; its export files build the test applets |
 | [Secure Element Access Control](https://globalplatform.org/specs-library/secure-element-access-control-v1-1/) | 1.1 | ARA-M and its reading of the Access Rule Files (`ara.c`) |
 | [PKCS #15 v1.1](https://ftp.gwdg.de/pub/cert.dfn/pca/docs/PKCS/ftp.rsa.com/pkcs-15/pkcs-15v1_1.pdf) (RSA Laboratories; also ISO/IEC 7816-15) | 1.1 | ODF, DODF, `oidDO` and Path of the Access Rule Files (`ara.c`, `tests/card/t_ara.c`) |
@@ -183,6 +184,7 @@ All in [`rfc/`](rfc); the links lead to the RFC Editor.
 | [RFC 2195](https://www.rfc-editor.org/info/rfc2195) | IMAP/POP AUTHorize Extension (CRAM-MD5) | CSIM application authentication |
 | [RFC 2202](https://www.rfc-editor.org/info/rfc2202) | Test Cases for HMAC-MD5 and HMAC-SHA-1 | Test vectors |
 | [RFC 2246](https://www.rfc-editor.org/info/rfc2246) | The TLS Protocol Version 1.0 | TLS PRF of CSIM services |
+| [RFC 2616](https://www.rfc-editor.org/info/rfc2616) | Hypertext Transfer Protocol -- HTTP/1.1 | HTTP of SCP81 (`scp81.c`), as GP Amendment B refers to it |
 | [RFC 2617](https://www.rfc-editor.org/info/rfc2617) | HTTP Authentication: Basic and Digest Access Authentication | CSIM application authentication |
 | [RFC 2831](https://www.rfc-editor.org/info/rfc2831) | Using Digest Authentication as a SASL Mechanism | CSIM application authentication |
 | [RFC 3012](https://www.rfc-editor.org/info/rfc3012) | Mobile IPv4 Challenge/Response Extensions | CSIM Mobile IP |
@@ -193,10 +195,14 @@ All in [`rfc/`](rfc); the links lead to the RFC Editor.
 | [RFC 4187](https://www.rfc-editor.org/info/rfc4187) | EAP-AKA | `uicc_eap.c` |
 | [RFC 4231](https://www.rfc-editor.org/info/rfc4231) | Identifiers and Test Vectors for HMAC-SHA-224, -256, -384 and -512 | Test vectors |
 | [RFC 4269](https://www.rfc-editor.org/info/rfc4269) | The SEED Encryption Algorithm | `src/softsim/crypto` |
+| [RFC 4279](https://www.rfc-editor.org/info/rfc4279) | Pre-Shared Key Ciphersuites for Transport Layer Security (TLS) | PSK TLS of SCP81 (`tls.c`) |
 | [RFC 4282](https://www.rfc-editor.org/info/rfc4282) | The Network Access Identifier | EAP identities |
 | [RFC 4493](https://www.rfc-editor.org/info/rfc4493) | The AES-CMAC Algorithm | Test vectors |
 | [RFC 5114](https://www.rfc-editor.org/info/rfc5114) | Additional Diffie-Hellman Groups | `src/softsim/crypto` |
+| [RFC 5246](https://www.rfc-editor.org/info/rfc5246) | The Transport Layer Security (TLS) Protocol Version 1.2 | TLS 1.2 client of SCP81 (`tls.c`) |
+| [RFC 5487](https://www.rfc-editor.org/info/rfc5487) | Pre-Shared Key Cipher Suites for TLS with SHA-256/384 and AES Galois Counter Mode | `TLS_PSK_WITH_AES_128_CBC_SHA256`, `TLS_PSK_WITH_NULL_SHA256` (`tls.c`) |
 | [RFC 5639](https://www.rfc-editor.org/info/rfc5639) | ECC Brainpool Standard Curves | `src/softsim/crypto` |
+| [RFC 6066](https://www.rfc-editor.org/info/rfc6066) | TLS Extensions: Extension Definitions | max_fragment_length of SCP81 (`tls.c`) |
 | [RFC 7748](https://www.rfc-editor.org/info/rfc7748) | Elliptic Curves for Security (X25519) | SUCI profile A (`uicc_suci.c`) |
 | [RFC 8017](https://www.rfc-editor.org/info/rfc8017) | PKCS #1: RSA Cryptography Specifications Version 2.2 | RSA of Java Card |
 | [RFC 8032](https://www.rfc-editor.org/info/rfc8032) | Edwards-Curve Digital Signature Algorithm (EdDSA) | `src/softsim/crypto` |

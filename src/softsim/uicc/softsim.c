@@ -31,6 +31,7 @@
 #include "apdu.h"
 #include "applet.h"
 #include "bip.h"
+#include "scp81.h"
 #include "uicc_csim.h"
 #include "cat_re.h"
 #include "command.h"
@@ -112,6 +113,9 @@ void ss_free_ctx(struct ss_context *ctx)
 {
 #ifndef CONFIG_DISABLE_SMS
 	ss_uicc_remote_cmd_push_free(ctx);
+#ifndef CONFIG_DISABLE_GP
+	ss_scp81_free(ctx);
+#endif
 	ss_bip_free(ctx);
 #endif
 	drop_remote_chain(ctx);
@@ -140,6 +144,9 @@ void ss_reset(struct ss_context *ctx)
 	/* the card's BIP session and a script waiting for it end; the
 	 * terminal closes the channels itself (TS 102 223 7.5.10) */
 	ss_uicc_remote_cmd_push_free(ctx);
+#ifndef CONFIG_DISABLE_GP
+	ss_scp81_free(ctx);
+#endif
 	ss_bip_free(ctx);
 #endif
 #ifndef CONFIG_DISABLE_GP

@@ -39,6 +39,8 @@ set(uicc_collection
 	uicc_remote_cmd.c
 	bip.c
 	cattp.c
+	scp81.c
+	tls.c
 	ota_keyset.c
 	uicc_file_ops.c
 	uicc_pin.c
@@ -59,14 +61,14 @@ set(uicc_collection
 # Drop the SMS subsystem entirely so its code and data leave the library. OTA
 # only ever arrives over SMS and REFRESH is only fed by OTA, so they go with it.
 if(CONFIG_DISABLE_SMS)
-	list(REMOVE_ITEM uicc_collection sms.c uicc_sms_rx.c uicc_sms_tx.c uicc_remote_cmd.c bip.c cattp.c utils_ota.c
+	list(REMOVE_ITEM uicc_collection sms.c uicc_sms_rx.c uicc_sms_tx.c uicc_remote_cmd.c bip.c cattp.c scp81.c tls.c utils_ota.c
 					 fs_chg.c uicc_refresh.c)
 endif()
 
 # Drop card applications, the GlobalPlatform ISD and SCP03; SELECT by DF name
 # then only finds ADFs, and applet.h of the public API has no implementation.
 if(CONFIG_DISABLE_GP)
-	list(REMOVE_ITEM uicc_collection applet.c ara.c gp_isd.c scp03.c scp02.c fileview.c)
+	list(REMOVE_ITEM uicc_collection applet.c ara.c gp_isd.c scp03.c scp02.c fileview.c scp81.c tls.c)
 endif()
 
 # Add log.c to get fcp_test working with CTest. It has otherwise been removed from the

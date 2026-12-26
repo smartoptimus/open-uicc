@@ -176,6 +176,12 @@ bool ss_applet_instance_selectable(const struct ss_applet_instance *inst);
 uint8_t ss_gp_card_lifecycle(void);
 /* a transition of the card life cycle (GP 5.1.1); false if not allowed */
 bool ss_gp_card_lifecycle_change(uint8_t state);
+/* the PSK of the ISD's PSK TLS key set kvn, key identifier kid (SCP81):
+ * 0 with *len set, -1 if there is none */
+int ss_gp_psk(uint8_t kvn, uint8_t kid, uint8_t *psk, size_t *len);
+/* the value of the ISD's administration session parameters (TLV '85', GP
+ * Amendment B 3.7.1) to v of *len bytes: 0 with *len set, -1 for none */
+int ss_gp_admin_params(uint8_t *v, size_t *len);
 /* the privileges of the ISD (GP table 6-1) */
 extern const uint8_t ss_gp_isd_privileges[3];
 /* the value of a data object of the ISD that GET DATA gives, its length or

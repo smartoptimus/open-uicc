@@ -618,3 +618,31 @@ CC BY-SA 4.0.
   packets are run, by TAR when the PUSH went to the Multiplexing application (TAR `B20200`,
   TS 101 220 annex D), on TCP always by TAR (§7). The test profile has TAR `B20200` (AES,
   key version 3) in `a004` and its counter in `a005`.
+- SCP81 (GlobalPlatform Card Specification Amendment B; ETSI TS 102 225 §8, TS 102 226
+  §8.3): the administration session triggering parameters (tag `81`) in a command packet to
+  the ISD's TAR `B20100` (automatic format detection, TS 102 226 §5.3) start a session; the
+  card opens a TCP connection on its BIP channel (OPEN CHANNEL with the connection
+  parameters), runs TLS 1.2 with a pre-shared key (`TLS_PSK_WITH_AES_128_CBC_SHA256`,
+  `TLS_PSK_WITH_NULL_SHA256`, RFC 5246, 4279, 5487; max_fragment_length of RFC 6066) as
+  client (`tls.c`), sends HTTP POST requests with X-Admin-Protocol, X-Admin-From,
+  X-Admin-Script-Status and X-Admin-Resume, runs the remote APDU strings of the responses in
+  the expanded format (Content-Length or chunked, X-Admin-Next-URI or SCWS-Next-URI,
+  X-Admin-Targeted-Application) and posts their response strings, close_notify and CLOSE
+  CHANNEL at the end (`scp81.c`). A failure of TLS sends a fatal alert and ends the session;
+  a second trigger waits for the end of the first; the retry policy (retry counter, retry
+  waiting delay on the card's timer) opens the channel again after a communication
+  breakdown and resumes with the last request. Parameters missing from the trigger come
+  from the ISD's administration session parameters: STORE DATA of the TLV `85`, GET DATA
+  `0085` (EF `a022`). PSK TLS key sets (key type `85`, KVN `40`–`4F`, a DEK with them,
+  KCV the first bytes of SHA-1) by PUT KEY in an SCP03 or SCP02 session, or in an SCP81
+  session under the DEK of its key set (3.8.3); in GET DATA `E0`; INITIALIZE UPDATE does
+  not take them. The test profile has the PSK TLS key set `40` in `a008` (now 6 records),
+  TAR `B20100` in `a004` (Triple DES, key version 6) with its counter in `a005`, and the
+  empty EF `a022`. Tests: `tests/scp81` (sessions against a TLS and HTTP server worked out
+  in Python from the RFCs, byte by byte: both cipher suites, a PSK identity hint, a chunked
+  script for an unknown application, a wrong server Finished, the ISD's parameters, PUT KEY
+  of the PSK and a session with the new one, a retry after a failed OPEN CHANNEL, a resume
+  after the link dropped), `scp81_live` (the card's channel on a socket to OpenSSL through
+  Python's `ssl` module, both cipher suites; skipped without PSK support), card test
+  `gp/scp81` (feature `scp81`); the applet test with PUT KEY of a PSK TLS key set and the
+  administration session parameters.

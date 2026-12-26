@@ -28,6 +28,7 @@
 #include <open-uicc/softsim/utils.h>
 #include <open-uicc/softsim/applet.h>
 #include "crypto/ss_aes.h"
+#include "crypto/ss_sha1.h"
 #include "src/softsim/uicc/scp03.h"
 #include "tests/secret_lock.h"
 
@@ -495,6 +496,43 @@ static void put_key_data(char *hex, const struct host *session, uint8_t kvn, uin
 	}
 }
 
+/* PUT KEY data field for a PSK TLS key set of SCP81 (GP Amendment B 3.8.1):
+ * a PSK of 16 bytes from base, KCV the first 3 bytes of its SHA-1 digest,
+ * and an AES-128 DEK from base + 0x10 */
+static void put_key_psk_data(char *hex, const struct host *session, uint8_t kvn, uint8_t base, bool bad_kcv)
+{
+	static const uint8_t zero[16];
+	uint8_t key[16], block[16], kcv[SS_SHA1_LEN], ones[16];
+	struct ss_aes_ctx c;
+	unsigned int i;
+	char *p = hex;
+
+	p += sprintf(p, "%02x", kvn);
+	for (i = 0; i < 16; i++)
+		key[i] = base + i;
+	memcpy(block, key, 16);
+	aes_cbc(session->dek, session->key_len, zero, block, 16, true);
+	ss_sha1(kcv, key, 16);
+	if (bad_kcv)
+		kcv[0] ^= 0xff;
+	p += sprintf(p, "851110");
+	for (i = 0; i < 16; i++)
+		p += sprintf(p, "%02x", block[i]);
+	p += sprintf(p, "03%02x%02x%02x", kcv[0], kcv[1], kcv[2]);
+	for (i = 0; i < 16; i++)
+		key[i] = base + 0x10 + i;
+	memcpy(block, key, 16);
+	aes_cbc(session->dek, session->key_len, zero, block, 16, true);
+	memset(ones, 0x01, 16);
+	ss_aes_setkey(&c, key, 16);
+	ss_aes_encrypt_block(&c, ones, kcv);
+	ss_aes_clear(&c);
+	p += sprintf(p, "8810");
+	for (i = 0; i < 16; i++)
+		p += sprintf(p, "%02x", block[i]);
+	sprintf(p, "03%02x%02x%02x", kcv[0], kcv[1], kcv[2]);
+}
+
 /* ------------------------------------------------------------------------ */
 
 int main(void)
@@ -528,12 +566,14 @@ int main(void)
 	       "640b06092a864886fc6b040235",
 	       0x9000);
 	expect("GET DATA key information", "80ca00e000",
-	       "e024c004013088"
+	       "e030c004013088"
 	       "10c004023088"
 	       "10c004033088"
 	       "10c004012080"
 	       "10c004022080"
 	       "10c004032080"
+	       "10c004014085"
+	       "10c004024088"
 	       "10",
 	       0x9000);
 	expect("GET DATA sequence counter", "00ca00c100", "c103000000", 0x9000);
@@ -677,6 +717,17 @@ int main(void)
 	put_key_data(hex, &h, 0x32, 24, 0x80, false);
 	host_expect(&h, "PUT KEY AES-192 key set", 0xd8, 0x00, 0x81, hex, "32", 0x9000);
 	host_expect(&h, "PUT KEY one key", 0xd8, 0x00, 0x01, hex, NULL, 0x6a86);
+	put_key_psk_data(hex, &h, 0x41, 0x90, true);
+	host_expect(&h, "PUT KEY PSK TLS key set, wrong KCV", 0xd8, 0x00, 0x01, hex, NULL, 0x9485);
+	put_key_psk_data(hex, &h, 0x41, 0x90, false);
+	host_expect(&h, "PUT KEY PSK TLS key set", 0xd8, 0x00, 0x01, hex, "41", 0x9000);
+	host_expect(&h, "STORE DATA administration session parameters", 0xe2, 0x90, 0x00, "850b8509056361726473024101",
+		    NULL, 0x9000);
+	host_expect(&h, "GET DATA administration session parameters", 0xca, 0x00, 0x85, "",
+		    "850b8509056361726473024101", 0x9000);
+	host_expect(&h, "GET DATA administration session parameters, '89'", 0xca, 0x00, 0x85, "5c0189", NULL, 0x6a88);
+	host_expect(&h, "STORE DATA administration session parameters removed", 0xe2, 0x90, 0x00, "8500", NULL, 0x9000);
+	host_expect(&h, "GET DATA administration session parameters, none", 0xca, 0x00, 0x85, "", NULL, 0x6a88);
 	host_expect(&h, "GET STATUS ISD after PUT KEY", 0xf2, 0x80, 0x02, "4f00", "e313", 0x9000);
 
 	printf("== a new context\n");
@@ -686,13 +737,16 @@ int main(void)
 	ss_log_mask = 0;
 	expect("SELECT ISD", "00a4040008" ISD_AID "00", NULL, 0x9000);
 	expect("GET DATA key information", "80ca00e000",
-	       "e048c004013088"
+	       "e060c004013088"
 	       "10c004023088"
 	       "10c004033088"
 	       "10"
 	       "c004012080"
 	       "10c004022080"
 	       "10c004032080"
+	       "10"
+	       "c004014085"
+	       "10c004024088"
 	       "10"
 	       "c004013188"
 	       "20c004023188"

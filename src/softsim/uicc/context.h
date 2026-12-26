@@ -86,6 +86,9 @@ struct ss_context {
 	 * (uicc_remote_cmd.c) */
 	struct ss_bip *bip;
 	struct ss_ota_push *ota_push;
+	/* an SCP81 administration session of the ISD (scp81.c), NULL for
+	 * none */
+	struct ss_scp81 *scp81;
 };
 
 struct ss_context *ss_new_reporting_ctx(uint8_t *fs_chg_filelist);

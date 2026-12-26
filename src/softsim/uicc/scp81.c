@@ -1,0 +1,656 @@
+/*
+ * SPDX-License-Identifier: CC-BY-SA-4.0
+ *
+ * SCP81 administration sessions of the ISD (GlobalPlatform Card
+ * Specification Amendment B 3.3 to 3.7; ETSI TS 102 225 8, TS 102 226 8.3).
+ *
+ * The parameters come from the triggering message (tag '81', within it
+ * '83' or directly: '84' connection, '85' security, '86' retry policy,
+ * '89' with '8A' host, '8B' agent ID, '8C' URI); those missing from the
+ * ISD's own ones, the value of tag '85' in EF A022 (3.7.1). The connection
+ * parameters are the data objects of OPEN CHANNEL for TCP (3.7.2); the
+ * security parameters the PSK identity and the KVN and KID of a PSK TLS key
+ * of the ISD (3.7.3). One session at a time; one more trigger waits for
+ * its end (3.3.1).
+ *
+ * Retries (3.5, 3.7.4): after a communication breakdown (OPEN CHANNEL
+ * failed, the channel closed or its link dropped by the terminal) the
+ * session opens the channel again, as often as the retry counter of the
+ * retry policy parameters says, after their retry waiting delay (the
+ * card's timer); once the server has answered, it resumes: the last
+ * request again, with "X-Admin-Resume: true" (after a whole script it is
+ * the request with its response string). Without retry policy parameters
+ * no retry. A failure of TLS or an HTTP error ends the session at once.
+ *
+ * HTTP (3.4): the first POST without a body, then each response string
+ * with X-Admin-Script-Status; the server's response: 200 with a remote
+ * APDU string in the expanded format or 204, X-Admin-Next-URI (or
+ * SCWS-Next-URI) for the next request, X-Admin-Targeted-Application for a
+ * security domain other than the ISD (not supported: its status is
+ * "security-error", "not-a-security-domain" or "unknown-application"),
+ * Content-Length or chunked transfer coding.
+ */
+
+#include <stdio.h>
+#include <string.h>
+#include <open-uicc/softsim/log.h>
+#include <open-uicc/softsim/mem.h>
+#include <open-uicc/softsim/storage.h>
+#include "applet.h"
+#include "bip.h"
+#include "context.h"
+#include "fs.h"
+#include "scp81.h"
+#include "sw.h"
+#include "tls.h"
+#include "uicc_remote_cmd.h"
+#include "utils.h"
+
+/* the ISD's administration session parameters (3.7.1) */
+
+#define TAG_TRIGGER 0x81
+#define TAG_SD_PARAMS 0x83
+#define TAG_CONNECTION 0x84
+#define TAG_SECURITY 0x85
+#define TAG_RETRY 0x86
+#define TAG_HTTP 0x89
+#define TAG_HOST 0x8A
+#define TAG_AGENT 0x8B
+#define TAG_URI 0x8C
+
+#define PROTOCOL "globalplatform-remote-admin/1.0"
+#define CT_GP "application/vnd.globalplatform.card-content-mgt;version=1.0"
+#define CT_GP_RSP "application/vnd.globalplatform.card-content-mgt-response;version=1.0"
+#define CT_ETSI "application/vnd.etsi.scp.command-data;version=1.0"
+#define CT_ETSI_RSP "application/vnd.etsi.scp.response-data;version=1.0"
+
+#define HTTP_MAX 4096
+#define TEXT_MAX 128
+#define TRIGGER_MAX 255
+
+enum state {
+	S_OPENING,
+	S_HANDSHAKE,
+	/* a POST sent, its response being received */
+	S_WAIT,
+	S_CLOSING,
+};
+
+struct params {
+	uint8_t conn[TRIGGER_MAX];
+	size_t conn_len;
+	uint8_t identity[SS_TLS_IDENTITY_MAX];
+	size_t identity_len;
+	uint8_t kvn, kid;
+	bool security;
+	char host[TEXT_MAX], agent[TEXT_MAX], uri[TEXT_MAX];
+	/* retry policy: counter, waiting delay (TS 102 223 8.38) */
+	bool retry;
+	uint16_t retry_counter;
+	uint8_t retry_delay[3];
+};
+
+struct ss_scp81 {
+	enum state state;
+	struct params p;
+	struct ss_tls tls;
+	/* the HTTP response so far */
+	uint8_t rx[HTTP_MAX];
+	size_t rx_len;
+	/* a trigger waiting for the end of this session */
+	uint8_t next[TRIGGER_MAX];
+	size_t next_len;
+	bool has_next;
+	uint8_t out[2 * SS_TLS_RECORD_MAX];
+	uint8_t body[HTTP_MAX];
+	uint8_t rsp[1024];
+	/* the last request: its status, content type and response string
+	 * length (in rsp); the server has answered; the retries so far; a
+	 * resumed session */
+	const char *last_status, *last_ct;
+	size_t last_len;
+	bool answered, resume;
+	uint16_t retries;
+};
+
+/* -------- parameters */
+
+static const uint8_t *find(const uint8_t *tlv, size_t len, uint8_t tag, size_t *l)
+{
+	size_t pos = 0, n, h;
+
+	while (pos + 2 <= len) {
+		n = tlv[pos + 1];
+		h = 2;
+		if (n == 0x81) {
+			if (pos + 3 > len)
+				return NULL;
+			n = tlv[pos + 2];
+			h = 3;
+		} else if (n == 0x82) {
+			if (pos + 4 > len)
+				return NULL;
+			n = (size_t)tlv[pos + 2] << 8 | tlv[pos + 3];
+			h = 4;
+		} else if (n > 0x7F) {
+			return NULL;
+		}
+		if (pos + h + n > len)
+			return NULL;
+		if (tlv[pos] == tag) {
+			*l = n;
+			return tlv + pos + h;
+		}
+		pos += h + n;
+	}
+	return NULL;
+}
+
+static void text(char *out, const uint8_t *v, size_t l)
+{
+	if (l >= TEXT_MAX)
+		l = TEXT_MAX - 1;
+	memcpy(out, v, l);
+	out[l] = '\0';
+}
+
+/* The parameters of a '85' or '83' value into p, only those not set yet */
+static void params_take(struct params *p, const uint8_t *v, size_t len)
+{
+	const uint8_t *x, *h;
+	size_t l, hl;
+
+	if (!p->conn_len && (x = find(v, len, TAG_CONNECTION, &l)) && l && l <= sizeof(p->conn)) {
+		memcpy(p->conn, x, l);
+		p->conn_len = l;
+	}
+	/* PSK identity (LV), KVN and KID (LV of 2) (3.7.3) */
+	if (!p->security && (x = find(v, len, TAG_SECURITY, &l)) && l >= 1 && x[0] <= sizeof(p->identity) &&
+	    1u + x[0] + 3 == l && x[1 + x[0]] == 2) {
+		memcpy(p->identity, x + 1, x[0]);
+		p->identity_len = x[0];
+		p->kvn = x[2 + x[0]];
+		p->kid = x[3 + x[0]];
+		p->security = true;
+	}
+	/* retry counter (2), retry waiting delay (a Timer value TLV of TS
+	 * 102 223), retry report failure (3.7.4) */
+	if (!p->retry && (x = find(v, len, TAG_RETRY, &l)) && l >= 7 && (x[2] & 0x7F) == 0x25 && x[3] == 3) {
+		p->retry_counter = (uint16_t)(x[0] << 8 | x[1]);
+		memcpy(p->retry_delay, x + 4, 3);
+		p->retry = true;
+	}
+	if ((h = find(v, len, TAG_HTTP, &hl))) {
+		if (!p->host[0] && (x = find(h, hl, TAG_HOST, &l)))
+			text(p->host, x, l);
+		if (!p->agent[0] && (x = find(h, hl, TAG_AGENT, &l)))
+			text(p->agent, x, l);
+		if (!p->uri[0] && (x = find(h, hl, TAG_URI, &l)))
+			text(p->uri, x, l);
+	}
+}
+
+/* the ISD's parameters: the value of tag '85' in EF A022 */
+static void params_isd(struct params *p)
+{
+	uint8_t v[256];
+	size_t len = sizeof(v);
+
+	if (ss_gp_admin_params(v, &len) == 0)
+		params_take(p, v, len);
+	ss_memzero(v, sizeof(v));
+}
+
+/* -------- the connection */
+
+static void session_end(struct ss_context *ctx)
+{
+	struct ss_scp81 *s = ctx->scp81;
+	uint8_t next[TRIGGER_MAX];
+	size_t next_len = 0;
+
+	if (!s)
+		return;
+	if (s->has_next) {
+		next_len = s->next_len;
+		memcpy(next, s->next, next_len);
+	}
+	ctx->scp81 = NULL;
+	ss_memzero(s, sizeof(*s));
+	SS_FREE(s);
+	SS_LOGP(SREMOTECMD, LINFO, "SCP81: administration session ended\n");
+	/* the trigger that waited (3.3.1) */
+	if (next_len)
+		ss_scp81_trigger(ctx, next, next_len);
+}
+
+static void send_out(struct ss_context *ctx, const uint8_t *data, size_t len)
+{
+	if (len && !ss_bip_agent_send(ctx, data, len))
+		SS_LOGP(SREMOTECMD, LERROR, "SCP81: %zu bytes not sent\n", len);
+}
+
+/* close_notify, then the channel (3.3.4) */
+static void session_close(struct ss_context *ctx)
+{
+	struct ss_scp81 *s = ctx->scp81;
+	size_t n;
+
+	if (!s || s->state == S_CLOSING)
+		return;
+	n = ss_tls_close(&s->tls, s->out, sizeof(s->out));
+	send_out(ctx, s->out, n);
+	s->state = S_CLOSING;
+	ss_bip_agent_close(ctx);
+}
+
+/* An HTTP POST request (3.4.1), the response string in its body */
+static void post(struct ss_context *ctx, const char *status, const char *ct, const uint8_t *body, size_t len)
+{
+	struct ss_scp81 *s = ctx->scp81;
+	char hdr[3 * TEXT_MAX + 400];
+	size_t n, h;
+
+	s->last_status = status;
+	s->last_ct = ct;
+	s->last_len = len;
+	h = (size_t)snprintf(hdr, sizeof(hdr),
+			     "POST %s HTTP/1.1\r\nHost: %s\r\nX-Admin-Protocol: " PROTOCOL "\r\nX-Admin-From: %s\r\n",
+			     s->p.uri, s->p.host, s->p.agent);
+	if (s->resume)
+		h += (size_t)snprintf(hdr + h, sizeof(hdr) - h, "X-Admin-Resume: true\r\n");
+	if (status && len)
+		h += (size_t)snprintf(hdr + h, sizeof(hdr) - h, "Content-Type: %s\r\nContent-Length: %zu\r\n", ct, len);
+	if (status)
+		h += (size_t)snprintf(hdr + h, sizeof(hdr) - h, "X-Admin-Script-Status: %s\r\n", status);
+	h += (size_t)snprintf(hdr + h, sizeof(hdr) - h, "\r\n");
+	if (h >= sizeof(hdr) || h + len > sizeof(s->body)) {
+		session_close(ctx);
+		return;
+	}
+	memcpy(s->body, hdr, h);
+	if (len)
+		memcpy(s->body + h, body, len);
+	n = ss_tls_write(&s->tls, s->body, h + len, s->out, sizeof(s->out));
+	if (!n) {
+		session_close(ctx);
+		return;
+	}
+	send_out(ctx, s->out, n);
+	s->rx_len = 0;
+	s->state = S_WAIT;
+}
+
+/* -------- the HTTP response (3.4.2) */
+
+static bool name_is(const char *line, size_t len, const char *name)
+{
+	size_t n = strlen(name), i;
+
+	if (len <= n || line[n] != ':')
+		return false;
+	for (i = 0; i < n; i++) {
+		char a = line[i], b = name[i];
+
+		if (a >= 'A' && a <= 'Z')
+			a = (char)(a - 'A' + 'a');
+		if (b >= 'A' && b <= 'Z')
+			b = (char)(b - 'A' + 'a');
+		if (a != b)
+			return false;
+	}
+	return true;
+}
+
+/* the value of a header line, without spaces around it */
+static size_t value(const char *line, size_t len, size_t name_len, char *out, size_t max)
+{
+	size_t a = name_len + 1, b = len;
+
+	while (a < b && (line[a] == ' ' || line[a] == '\t'))
+		a++;
+	while (b > a && (line[b - 1] == ' ' || line[b - 1] == '\t'))
+		b--;
+	if (b - a >= max)
+		return 0;
+	memcpy(out, line + a, b - a);
+	out[b - a] = '\0';
+	return b - a;
+}
+
+static int hexval(char c)
+{
+	if (c >= '0' && c <= '9')
+		return c - '0';
+	if (c >= 'a' && c <= 'f')
+		return c - 'a' + 10;
+	if (c >= 'A' && c <= 'F')
+		return c - 'A' + 10;
+	return -1;
+}
+
+/* the AID of //aid/<RID>/<PIX> (3.4.2); its length, 0 if wrong */
+static size_t aid_of(const char *v, uint8_t *aid)
+{
+	size_t n = 0;
+	int h, l;
+
+	if (strncmp(v, "//aid/", 6))
+		return 0;
+	v += 6;
+	while (*v && n < 16) {
+		if (*v == '/') {
+			if (n != 5)
+				return 0;
+			v++;
+			continue;
+		}
+		h = hexval(v[0]);
+		l = v[1] ? hexval(v[1]) : -1;
+		if (h < 0 || l < 0)
+			return 0;
+		aid[n++] = (uint8_t)(h << 4 | l);
+		v += 2;
+	}
+	return *v || n < 5 ? 0 : n;
+}
+
+struct http_rsp {
+	int status;
+	bool protocol, next, target, etsi;
+	char next_uri[TEXT_MAX], target_aid[64];
+	size_t body_at, body_len;
+};
+
+/* A whole response in s->rx: 1, not yet: 0, wrong: -1. A chunked body is
+ * decoded in place. */
+static int http_parse(struct ss_scp81 *s, struct http_rsp *r)
+{
+	char *p = (char *)s->rx, *end, *line, *eol, buf[TEXT_MAX];
+	size_t hdr_len, cl = 0, pos, out, chunk;
+	bool has_cl = false, chunked = false;
+	int c;
+
+	memset(r, 0, sizeof(*r));
+	end = NULL;
+	for (pos = 0; pos + 4 <= s->rx_len; pos++) {
+		if (!memcmp(s->rx + pos, "\r\n\r\n", 4)) {
+			end = p + pos;
+			break;
+		}
+	}
+	if (!end)
+		return s->rx_len >= sizeof(s->rx) ? -1 : 0;
+	hdr_len = (size_t)(end - p) + 4;
+	/* the status line */
+	eol = memchr(p, '\r', (size_t)(end - p) + 1);
+	if (!eol || (size_t)(eol - p) < 12 || strncmp(p, "HTTP/1.1 ", 9))
+		return -1;
+	r->status = (p[9] - '0') * 100 + (p[10] - '0') * 10 + (p[11] - '0');
+	for (line = eol + 2; line < end; line = eol + 2) {
+		size_t l;
+
+		eol = memchr(line, '\r', (size_t)(end - line) + 1);
+		if (!eol)
+			return -1;
+		l = (size_t)(eol - line);
+		if (name_is(line, l, "X-Admin-Protocol")) {
+			value(line, l, 16, buf, sizeof(buf));
+			r->protocol = !strcmp(buf, PROTOCOL);
+		} else if (name_is(line, l, "X-Admin-Next-URI")) {
+			r->next = value(line, l, 16, r->next_uri, sizeof(r->next_uri)) > 0;
+		} else if (name_is(line, l, "SCWS-Next-URI")) {
+			r->next = value(line, l, 13, r->next_uri, sizeof(r->next_uri)) > 0;
+		} else if (name_is(line, l, "X-Admin-Targeted-Application")) {
+			r->target = value(line, l, 28, r->target_aid, sizeof(r->target_aid)) > 0;
+		} else if (name_is(line, l, "Content-Type")) {
+			value(line, l, 12, buf, sizeof(buf));
+			r->etsi = !strcmp(buf, CT_ETSI);
+		} else if (name_is(line, l, "Content-Length")) {
+			value(line, l, 14, buf, sizeof(buf));
+			has_cl = true;
+			cl = 0;
+			for (c = 0; buf[c]; c++) {
+				if (buf[c] < '0' || buf[c] > '9' || cl > HTTP_MAX)
+					return -1;
+				cl = cl * 10 + (size_t)(buf[c] - '0');
+			}
+		} else if (name_is(line, l, "Transfer-Encoding")) {
+			value(line, l, 17, buf, sizeof(buf));
+			chunked = !strcmp(buf, "chunked");
+		}
+	}
+	r->body_at = hdr_len;
+	if (chunked) {
+		/* chunk size in hex, CRLF, data, CRLF; the last chunk 0 */
+		pos = hdr_len;
+		out = hdr_len;
+		for (;;) {
+			chunk = 0;
+			while (pos < s->rx_len && (c = hexval((char)s->rx[pos])) >= 0) {
+				chunk = chunk * 16 + (size_t)c;
+				if (chunk > HTTP_MAX)
+					return -1;
+				pos++;
+			}
+			/* chunk extensions up to CRLF */
+			while (pos + 1 < s->rx_len && !(s->rx[pos] == '\r' && s->rx[pos + 1] == '\n'))
+				pos++;
+			if (pos + 2 > s->rx_len)
+				return s->rx_len >= sizeof(s->rx) ? -1 : 0;
+			pos += 2;
+			if (!chunk)
+				break;
+			if (pos + chunk + 2 > s->rx_len)
+				return s->rx_len >= sizeof(s->rx) ? -1 : 0;
+			memmove(s->rx + out, s->rx + pos, chunk);
+			out += chunk;
+			pos += chunk + 2;
+			/* decoded in place: parse again from out on */
+			memmove(s->rx + out, s->rx + pos, s->rx_len - pos);
+			s->rx_len -= pos - out;
+			pos = out;
+		}
+		r->body_len = out - hdr_len;
+		return 1;
+	}
+	if (!has_cl) {
+		r->body_len = 0;
+		return 1;
+	}
+	if (hdr_len + cl > sizeof(s->rx))
+		return -1;
+	if (s->rx_len < hdr_len + cl)
+		return 0;
+	r->body_len = cl;
+	return 1;
+}
+
+/* The response: its remote APDU string run, the next POST or the end */
+static void http_response(struct ss_context *ctx, struct http_rsp *r)
+{
+	struct ss_scp81 *s = ctx->scp81;
+	struct ss_applet_instance inst;
+	const char *status = "ok", *ct = r->etsi ? CT_ETSI_RSP : CT_GP_RSP;
+	uint8_t aid[16];
+	size_t aid_len, n = 0;
+
+	if (!r->protocol || (r->status != 200 && r->status != 204)) {
+		SS_LOGP(SREMOTECMD, LERROR, "SCP81: HTTP status %d, session closed\n", r->status);
+		session_close(ctx);
+		return;
+	}
+	s->answered = true;
+	s->resume = false;
+	if (r->body_len) {
+		/* the targeted security domain: the ISD, which has the PSK
+		 * TLS session (3.3.3) */
+		if (r->target) {
+			aid_len = aid_of(r->target_aid, aid);
+			if (aid_len == sizeof(ss_gp_isd_aid) && !memcmp(aid, ss_gp_isd_aid, aid_len))
+				;
+			else if (!aid_len || ss_applet_registry_find(aid, aid_len, &inst) < 0)
+				status = "unknown-application";
+			else if (!(inst.privileges[0] & SS_GP_PRIV_SD))
+				status = "not-a-security-domain";
+			else
+				status = "security-error";
+		}
+		if (!strcmp(status, "ok"))
+			n = ss_uicc_remote_cmd_run_http(ctx, s->p.kvn, s->rx + r->body_at, r->body_len, s->rsp,
+							sizeof(s->rsp));
+		if (!strcmp(status, "ok") && !n)
+			status = "security-error";
+	}
+	if (!r->next) {
+		/* the final response, or a script without a response */
+		session_close(ctx);
+		return;
+	}
+	text(s->p.uri, (const uint8_t *)r->next_uri, strlen(r->next_uri));
+	post(ctx, r->body_len ? status : NULL, ct, s->rsp, strcmp(status, "ok") ? 0 : n);
+}
+
+/* -------- events */
+
+void ss_scp81_opened(struct ss_context *ctx, bool ok)
+{
+	struct ss_scp81 *s = ctx->scp81;
+	uint8_t psk[SS_TLS_PSK_MAX];
+	size_t psk_len = sizeof(psk), n;
+
+	if (!s)
+		return;
+	if (!ok) {
+		SS_LOGP(SREMOTECMD, LERROR, "SCP81: no connection\n");
+		session_end(ctx);
+		return;
+	}
+	if (ss_gp_psk(s->p.kvn, s->p.kid, psk, &psk_len) < 0) {
+		SS_LOGP(SREMOTECMD, LERROR, "SCP81: no PSK TLS key %02x/%02x\n", s->p.kvn, s->p.kid);
+		s->state = S_CLOSING;
+		ss_bip_agent_close(ctx);
+		return;
+	}
+	n = ss_tls_start(&s->tls, psk, psk_len, s->p.identity, s->p.identity_len, s->out, sizeof(s->out));
+	ss_memzero(psk, sizeof(psk));
+	s->state = S_HANDSHAKE;
+	send_out(ctx, s->out, n);
+}
+
+void ss_scp81_data(struct ss_context *ctx, const uint8_t *data, size_t len)
+{
+	struct ss_scp81 *s = ctx->scp81;
+	struct http_rsp r;
+	size_t out_len = 0;
+	int rc;
+
+	if (!s || s->state == S_CLOSING)
+		return;
+	rc = ss_tls_input(&s->tls, data, len, s->out, sizeof(s->out), &out_len, s->rx, sizeof(s->rx), &s->rx_len);
+	send_out(ctx, s->out, out_len);
+	if (rc < 0) {
+		/* a failure of TLS ends the session (3.3.1) */
+		SS_LOGP(SREMOTECMD, LERROR, "SCP81: TLS failed, alert %u\n", s->tls.alert);
+		s->state = S_CLOSING;
+		ss_bip_agent_close(ctx);
+		return;
+	}
+	if (s->tls.state == SS_TLS_CLOSED) {
+		session_close(ctx);
+		return;
+	}
+	if (s->state == S_HANDSHAKE && s->tls.state == SS_TLS_OPEN) {
+		SS_LOGP(SREMOTECMD, LINFO, "SCP81: PSK TLS session open\n");
+		if (s->resume) {
+			/* the last request again (3.5) */
+			post(ctx, s->last_status, s->last_ct, s->rsp, s->last_len);
+			return;
+		}
+		/* the first request: no optional header, no body */
+		post(ctx, NULL, NULL, NULL, 0);
+		return;
+	}
+	if (s->state != S_WAIT)
+		return;
+	rc = http_parse(s, &r);
+	if (rc < 0) {
+		SS_LOGP(SREMOTECMD, LERROR, "SCP81: HTTP response not understood\n");
+		session_close(ctx);
+	} else if (rc > 0) {
+		http_response(ctx, &r);
+	}
+}
+
+void ss_scp81_closed(struct ss_context *ctx)
+{
+	struct ss_scp81 *s = ctx->scp81;
+
+	/* a communication breakdown: a retry by the retry policy (3.5) */
+	if (s && s->state != S_CLOSING && s->p.retry && s->retries < s->p.retry_counter) {
+		s->retries++;
+		SS_LOGP(SREMOTECMD, LINFO, "SCP81: communication breakdown, retry %u of %u\n", s->retries,
+			s->p.retry_counter);
+		ss_memzero(&s->tls, sizeof(s->tls));
+		s->rx_len = 0;
+		s->resume = s->answered;
+		s->state = S_OPENING;
+		if (ss_bip_agent_open(ctx, s->p.conn, s->p.conn_len, s->p.retry_delay) == 0)
+			return;
+	}
+	session_end(ctx);
+}
+
+uint16_t ss_scp81_trigger(struct ss_context *ctx, const uint8_t *v, size_t len)
+{
+	struct ss_scp81 *s = ctx->scp81;
+	const uint8_t *x;
+	size_t l;
+	uint16_t sw;
+
+	if (s) {
+		/* one more waits for the end of this one */
+		if (s->has_next || len > sizeof(s->next))
+			return SS_SW_ERR_CONDITIONS;
+		memcpy(s->next, v, len);
+		s->next_len = len;
+		s->has_next = true;
+		return 0;
+	}
+	s = SS_ALLOC(*s);
+	if (!s)
+		return SS_SW_ERR_MEMORY;
+	memset(s, 0, sizeof(*s));
+	/* the trigger's parameters ('83' or directly), then the ISD's */
+	x = find(v, len, TAG_SD_PARAMS, &l);
+	params_take(&s->p, x ? x : v, x ? l : len);
+	params_isd(&s->p);
+	if (!s->p.conn_len || !s->p.security || !s->p.uri[0] || !s->p.host[0]) {
+		SS_LOGP(SREMOTECMD, LERROR, "SCP81: administration session parameters missing\n");
+		ss_memzero(s, sizeof(*s));
+		SS_FREE(s);
+		return SS_SW_ERR_DATA;
+	}
+	ctx->scp81 = s;
+	s->state = S_OPENING;
+	sw = ss_bip_agent_open(ctx, s->p.conn, s->p.conn_len, NULL);
+	if (sw) {
+		ctx->scp81 = NULL;
+		ss_memzero(s, sizeof(*s));
+		SS_FREE(s);
+		return sw;
+	}
+	SS_LOGP(SREMOTECMD, LINFO, "SCP81: administration session triggered\n");
+	return 0;
+}
+
+void ss_scp81_free(struct ss_context *ctx)
+{
+	struct ss_scp81 *s = ctx->scp81;
+
+	if (!s)
+		return;
+	ctx->scp81 = NULL;
+	ss_memzero(s, sizeof(*s));
+	SS_FREE(s);
+}

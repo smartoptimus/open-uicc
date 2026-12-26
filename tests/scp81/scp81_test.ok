@@ -1,0 +1,272 @@
+TERMINAL PROFILE: 9000
+AES: SMS-PP with the triggering parameters: 911e
+AES: OPEN CHANNEL: 9000
+AES: OPEN CHANNEL: TERMINAL RESPONSE: 914d
+AES: ClientHello: SEND DATA: 9000
+AES: ClientHello: TERMINAL RESPONSE: 9000
+AES: ServerHello, ServerHelloDone: Data available: 910e
+AES: ServerHello, ServerHelloDone: RECEIVE DATA: 9000
+AES: ServerHello, ServerHelloDone: TERMINAL RESPONSE: 917f
+AES: ClientKeyExchange, ChangeCipherSpec, Finished: SEND DATA: 9000
+AES: ClientKeyExchange, ChangeCipherSpec, Finished: TERMINAL RESPONSE: 9000
+AES: server ChangeCipherSpec, Finished: Data available: 910e
+AES: server ChangeCipherSpec, Finished: RECEIVE DATA: 9000
+AES: server ChangeCipherSpec, Finished: TERMINAL RESPONSE: 91d4
+AES: first POST: SEND DATA: 9000
+AES: first POST: TERMINAL RESPONSE: 9000
+AES (GET DATA): a script: Data available: 910e
+AES (GET DATA): a script: RECEIVE DATA: 9000
+AES (GET DATA): a script: TERMINAL RESPONSE: 910e
+AES (GET DATA): a script: RECEIVE DATA: 9000
+AES (GET DATA): a script: TERMINAL RESPONSE: 91d7
+AES (GET DATA): POST with the response string: SEND DATA: 9000
+AES (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
+AES (GET DATA): POST with the response string: SEND DATA: 9000
+AES (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+AES (GET DATA): POST with the response string: SEND DATA: 9000
+AES (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
+AES: 204, the end: Data available: 910e
+AES: 204, the end: RECEIVE DATA: 9000
+AES: 204, the end: TERMINAL RESPONSE: 9152
+AES: close_notify: SEND DATA: 9000
+AES: close_notify: TERMINAL RESPONSE: 910b
+AES: CLOSE CHANNEL: 9000
+AES: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+NULL: SMS-PP with the triggering parameters: 911e
+NULL: OPEN CHANNEL: 9000
+NULL: OPEN CHANNEL: TERMINAL RESPONSE: 914d
+NULL: ClientHello: SEND DATA: 9000
+NULL: ClientHello: TERMINAL RESPONSE: 9000
+NULL: ServerHello, ServerHelloDone: Data available: 910e
+NULL: ServerHello, ServerHelloDone: RECEIVE DATA: 9000
+NULL: ServerHello, ServerHelloDone: TERMINAL RESPONSE: 915f
+NULL: ClientKeyExchange, ChangeCipherSpec, Finished: SEND DATA: 9000
+NULL: ClientKeyExchange, ChangeCipherSpec, Finished: TERMINAL RESPONSE: 9000
+NULL: server ChangeCipherSpec, Finished: Data available: 910e
+NULL: server ChangeCipherSpec, Finished: RECEIVE DATA: 9000
+NULL: server ChangeCipherSpec, Finished: TERMINAL RESPONSE: 91c0
+NULL: first POST: SEND DATA: 9000
+NULL: first POST: TERMINAL RESPONSE: 9000
+NULL: a chunked script for an unknown application: Data available: 910e
+NULL: a chunked script for an unknown application: RECEIVE DATA: 9000
+NULL: a chunked script for an unknown application: TERMINAL RESPONSE: 910e
+NULL: a chunked script for an unknown application: RECEIVE DATA: 9000
+NULL: a chunked script for an unknown application: TERMINAL RESPONSE: 91d7
+NULL: POST with the status: SEND DATA: 9000
+NULL: POST with the status: TERMINAL RESPONSE: 9115
+NULL: POST with the status: SEND DATA: 9000
+NULL: POST with the status: TERMINAL RESPONSE: 9000
+NULL: 204, the end: Data available: 910e
+NULL: 204, the end: RECEIVE DATA: 9000
+NULL: 204, the end: TERMINAL RESPONSE: 9134
+NULL: close_notify: SEND DATA: 9000
+NULL: close_notify: TERMINAL RESPONSE: 910b
+NULL: CLOSE CHANNEL: 9000
+NULL: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+wrong Finished: SMS-PP with the triggering parameters: 911e
+wrong Finished: OPEN CHANNEL: 9000
+wrong Finished: OPEN CHANNEL: TERMINAL RESPONSE: 914d
+wrong Finished: ClientHello: SEND DATA: 9000
+wrong Finished: ClientHello: TERMINAL RESPONSE: 9000
+wrong Finished: ServerHello, ServerHelloDone: Data available: 910e
+wrong Finished: ServerHello, ServerHelloDone: RECEIVE DATA: 9000
+wrong Finished: ServerHello, ServerHelloDone: TERMINAL RESPONSE: 917f
+wrong Finished: ClientKeyExchange, ChangeCipherSpec, Finished: SEND DATA: 9000
+wrong Finished: ClientKeyExchange, ChangeCipherSpec, Finished: TERMINAL RESPONSE: 9000
+wrong Finished: wrong server Finished: Data available: 910e
+wrong Finished: wrong server Finished: RECEIVE DATA: 9000
+wrong Finished: wrong server Finished: TERMINAL RESPONSE: 9152
+wrong Finished: the alert: SEND DATA: 9000
+wrong Finished: the alert: TERMINAL RESPONSE: 910b
+wrong Finished: CLOSE CHANNEL: 9000
+wrong Finished: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+trigger without security parameters: 9000
+STORE DATA, GET DATA of the ISD's parameters: 9000
+ISD's parameters: SMS-PP with the triggering parameters: 911e
+ISD's parameters: OPEN CHANNEL: 9000
+ISD's parameters: OPEN CHANNEL: TERMINAL RESPONSE: 914d
+ISD's parameters: ClientHello: SEND DATA: 9000
+ISD's parameters: ClientHello: TERMINAL RESPONSE: 9000
+ISD's parameters: ServerHello, ServerHelloDone: Data available: 910e
+ISD's parameters: ServerHello, ServerHelloDone: RECEIVE DATA: 9000
+ISD's parameters: ServerHello, ServerHelloDone: TERMINAL RESPONSE: 917f
+ISD's parameters: ClientKeyExchange, ChangeCipherSpec, Finished: SEND DATA: 9000
+ISD's parameters: ClientKeyExchange, ChangeCipherSpec, Finished: TERMINAL RESPONSE: 9000
+ISD's parameters: server ChangeCipherSpec, Finished: Data available: 910e
+ISD's parameters: server ChangeCipherSpec, Finished: RECEIVE DATA: 9000
+ISD's parameters: server ChangeCipherSpec, Finished: TERMINAL RESPONSE: 91d4
+ISD's parameters: first POST: SEND DATA: 9000
+ISD's parameters: first POST: TERMINAL RESPONSE: 9000
+ISD's parameters (GET DATA): a script: Data available: 910e
+ISD's parameters (GET DATA): a script: RECEIVE DATA: 9000
+ISD's parameters (GET DATA): a script: TERMINAL RESPONSE: 910e
+ISD's parameters (GET DATA): a script: RECEIVE DATA: 9000
+ISD's parameters (GET DATA): a script: TERMINAL RESPONSE: 91d7
+ISD's parameters (GET DATA): POST with the response string: SEND DATA: 9000
+ISD's parameters (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
+ISD's parameters (GET DATA): POST with the response string: SEND DATA: 9000
+ISD's parameters (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+ISD's parameters (GET DATA): POST with the response string: SEND DATA: 9000
+ISD's parameters (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
+ISD's parameters: 204, the end: Data available: 910e
+ISD's parameters: 204, the end: RECEIVE DATA: 9000
+ISD's parameters: 204, the end: TERMINAL RESPONSE: 9152
+ISD's parameters: close_notify: SEND DATA: 9000
+ISD's parameters: close_notify: TERMINAL RESPONSE: 910b
+ISD's parameters: CLOSE CHANNEL: 9000
+ISD's parameters: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+PUT KEY: SMS-PP with the triggering parameters: 911e
+PUT KEY: OPEN CHANNEL: 9000
+PUT KEY: OPEN CHANNEL: TERMINAL RESPONSE: 914d
+PUT KEY: ClientHello: SEND DATA: 9000
+PUT KEY: ClientHello: TERMINAL RESPONSE: 9000
+PUT KEY: ServerHello, ServerHelloDone: Data available: 910e
+PUT KEY: ServerHello, ServerHelloDone: RECEIVE DATA: 9000
+PUT KEY: ServerHello, ServerHelloDone: TERMINAL RESPONSE: 917f
+PUT KEY: ClientKeyExchange, ChangeCipherSpec, Finished: SEND DATA: 9000
+PUT KEY: ClientKeyExchange, ChangeCipherSpec, Finished: TERMINAL RESPONSE: 9000
+PUT KEY: server ChangeCipherSpec, Finished: Data available: 910e
+PUT KEY: server ChangeCipherSpec, Finished: RECEIVE DATA: 9000
+PUT KEY: server ChangeCipherSpec, Finished: TERMINAL RESPONSE: 91d4
+PUT KEY: first POST: SEND DATA: 9000
+PUT KEY: first POST: TERMINAL RESPONSE: 9000
+PUT KEY: a script: Data available: 910e
+PUT KEY: a script: RECEIVE DATA: 9000
+PUT KEY: a script: TERMINAL RESPONSE: 910e
+PUT KEY: a script: RECEIVE DATA: 9000
+PUT KEY: a script: TERMINAL RESPONSE: 91d7
+PUT KEY: POST with the response string: SEND DATA: 9000
+PUT KEY: POST with the response string: TERMINAL RESPONSE: 91ac
+PUT KEY: POST with the response string: SEND DATA: 9000
+PUT KEY: POST with the response string: TERMINAL RESPONSE: 9000
+PUT KEY: 204, the end: Data available: 910e
+PUT KEY: 204, the end: RECEIVE DATA: 9000
+PUT KEY: 204, the end: TERMINAL RESPONSE: 9152
+PUT KEY: close_notify: SEND DATA: 9000
+PUT KEY: close_notify: TERMINAL RESPONSE: 910b
+PUT KEY: CLOSE CHANNEL: 9000
+PUT KEY: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+new PSK: SMS-PP with the triggering parameters: 911e
+new PSK: OPEN CHANNEL: 9000
+new PSK: OPEN CHANNEL: TERMINAL RESPONSE: 914d
+new PSK: ClientHello: SEND DATA: 9000
+new PSK: ClientHello: TERMINAL RESPONSE: 9000
+new PSK: ServerHello, ServerHelloDone: Data available: 910e
+new PSK: ServerHello, ServerHelloDone: RECEIVE DATA: 9000
+new PSK: ServerHello, ServerHelloDone: TERMINAL RESPONSE: 915f
+new PSK: ClientKeyExchange, ChangeCipherSpec, Finished: SEND DATA: 9000
+new PSK: ClientKeyExchange, ChangeCipherSpec, Finished: TERMINAL RESPONSE: 9000
+new PSK: server ChangeCipherSpec, Finished: Data available: 910e
+new PSK: server ChangeCipherSpec, Finished: RECEIVE DATA: 9000
+new PSK: server ChangeCipherSpec, Finished: TERMINAL RESPONSE: 91c0
+new PSK: first POST: SEND DATA: 9000
+new PSK: first POST: TERMINAL RESPONSE: 9000
+new PSK (GET DATA): a script: Data available: 910e
+new PSK (GET DATA): a script: RECEIVE DATA: 9000
+new PSK (GET DATA): a script: TERMINAL RESPONSE: 910e
+new PSK (GET DATA): a script: RECEIVE DATA: 9000
+new PSK (GET DATA): a script: TERMINAL RESPONSE: 91d7
+new PSK (GET DATA): POST with the response string: SEND DATA: 9000
+new PSK (GET DATA): POST with the response string: TERMINAL RESPONSE: 91ca
+new PSK (GET DATA): POST with the response string: SEND DATA: 9000
+new PSK (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
+new PSK: 204, the end: Data available: 910e
+new PSK: 204, the end: RECEIVE DATA: 9000
+new PSK: 204, the end: TERMINAL RESPONSE: 9134
+new PSK: close_notify: SEND DATA: 9000
+new PSK: close_notify: TERMINAL RESPONSE: 910b
+new PSK: CLOSE CHANNEL: 9000
+new PSK: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+retry after OPEN CHANNEL failed: SMS-PP with the triggering parameters: 911e
+retry after OPEN CHANNEL failed: OPEN CHANNEL: 9000
+retry after OPEN CHANNEL failed: OPEN CHANNEL failed: 911e
+retry after OPEN CHANNEL failed: OPEN CHANNEL again: 9000
+retry after OPEN CHANNEL failed: OPEN CHANNEL: TERMINAL RESPONSE: 914d
+retry after OPEN CHANNEL failed: ClientHello: SEND DATA: 9000
+retry after OPEN CHANNEL failed: ClientHello: TERMINAL RESPONSE: 9000
+retry after OPEN CHANNEL failed: ServerHello, ServerHelloDone: Data available: 910e
+retry after OPEN CHANNEL failed: ServerHello, ServerHelloDone: RECEIVE DATA: 9000
+retry after OPEN CHANNEL failed: ServerHello, ServerHelloDone: TERMINAL RESPONSE: 917f
+retry after OPEN CHANNEL failed: ClientKeyExchange, ChangeCipherSpec, Finished: SEND DATA: 9000
+retry after OPEN CHANNEL failed: ClientKeyExchange, ChangeCipherSpec, Finished: TERMINAL RESPONSE: 9000
+retry after OPEN CHANNEL failed: server ChangeCipherSpec, Finished: Data available: 910e
+retry after OPEN CHANNEL failed: server ChangeCipherSpec, Finished: RECEIVE DATA: 9000
+retry after OPEN CHANNEL failed: server ChangeCipherSpec, Finished: TERMINAL RESPONSE: 91d4
+retry after OPEN CHANNEL failed: request: SEND DATA: 9000
+retry after OPEN CHANNEL failed: request: TERMINAL RESPONSE: 9000
+retry after OPEN CHANNEL failed (GET DATA): a script: Data available: 910e
+retry after OPEN CHANNEL failed (GET DATA): a script: RECEIVE DATA: 9000
+retry after OPEN CHANNEL failed (GET DATA): a script: TERMINAL RESPONSE: 910e
+retry after OPEN CHANNEL failed (GET DATA): a script: RECEIVE DATA: 9000
+retry after OPEN CHANNEL failed (GET DATA): a script: TERMINAL RESPONSE: 91d7
+retry after OPEN CHANNEL failed (GET DATA): POST with the response string: SEND DATA: 9000
+retry after OPEN CHANNEL failed (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
+retry after OPEN CHANNEL failed (GET DATA): POST with the response string: SEND DATA: 9000
+retry after OPEN CHANNEL failed (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+retry after OPEN CHANNEL failed (GET DATA): POST with the response string: SEND DATA: 9000
+retry after OPEN CHANNEL failed (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
+retry after OPEN CHANNEL failed: 204, the end: Data available: 910e
+retry after OPEN CHANNEL failed: 204, the end: RECEIVE DATA: 9000
+retry after OPEN CHANNEL failed: 204, the end: TERMINAL RESPONSE: 9152
+retry after OPEN CHANNEL failed: close_notify: SEND DATA: 9000
+retry after OPEN CHANNEL failed: close_notify: TERMINAL RESPONSE: 910b
+retry after OPEN CHANNEL failed: CLOSE CHANNEL: 9000
+retry after OPEN CHANNEL failed: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+resume after the link dropped: SMS-PP with the triggering parameters: 911e
+resume after the link dropped: OPEN CHANNEL: 9000
+resume after the link dropped: OPEN CHANNEL: TERMINAL RESPONSE: 914d
+resume after the link dropped: ClientHello: SEND DATA: 9000
+resume after the link dropped: ClientHello: TERMINAL RESPONSE: 9000
+resume after the link dropped: ServerHello, ServerHelloDone: Data available: 910e
+resume after the link dropped: ServerHello, ServerHelloDone: RECEIVE DATA: 9000
+resume after the link dropped: ServerHello, ServerHelloDone: TERMINAL RESPONSE: 917f
+resume after the link dropped: ClientKeyExchange, ChangeCipherSpec, Finished: SEND DATA: 9000
+resume after the link dropped: ClientKeyExchange, ChangeCipherSpec, Finished: TERMINAL RESPONSE: 9000
+resume after the link dropped: server ChangeCipherSpec, Finished: Data available: 910e
+resume after the link dropped: server ChangeCipherSpec, Finished: RECEIVE DATA: 9000
+resume after the link dropped: server ChangeCipherSpec, Finished: TERMINAL RESPONSE: 91d4
+resume after the link dropped: request: SEND DATA: 9000
+resume after the link dropped: request: TERMINAL RESPONSE: 9000
+resume after the link dropped (GET DATA): a script: Data available: 910e
+resume after the link dropped (GET DATA): a script: RECEIVE DATA: 9000
+resume after the link dropped (GET DATA): a script: TERMINAL RESPONSE: 910e
+resume after the link dropped (GET DATA): a script: RECEIVE DATA: 9000
+resume after the link dropped (GET DATA): a script: TERMINAL RESPONSE: 91d7
+resume after the link dropped (GET DATA): POST with the response string: SEND DATA: 9000
+resume after the link dropped (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
+resume after the link dropped (GET DATA): POST with the response string: SEND DATA: 9000
+resume after the link dropped (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+resume after the link dropped (GET DATA): POST with the response string: SEND DATA: 9000
+resume after the link dropped (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
+resume after the link dropped: Channel status, link dropped: 910b
+resume after the link dropped: CLOSE CHANNEL: 9000
+resume after the link dropped: CLOSE CHANNEL: TERMINAL RESPONSE: 9113
+resume after the link dropped: TIMER MANAGEMENT: 9000
+resume after the link dropped: TIMER MANAGEMENT: TERMINAL RESPONSE: 9000
+resume after the link dropped: TIMER EXPIRATION: 911e
+resume after the link dropped: OPEN CHANNEL again: 9000
+resume after the link dropped: OPEN CHANNEL: TERMINAL RESPONSE: 914d
+resume after the link dropped: ClientHello: SEND DATA: 9000
+resume after the link dropped: ClientHello: TERMINAL RESPONSE: 9000
+resume after the link dropped: ServerHello, ServerHelloDone: Data available: 910e
+resume after the link dropped: ServerHello, ServerHelloDone: RECEIVE DATA: 9000
+resume after the link dropped: ServerHello, ServerHelloDone: TERMINAL RESPONSE: 917f
+resume after the link dropped: ClientKeyExchange, ChangeCipherSpec, Finished: SEND DATA: 9000
+resume after the link dropped: ClientKeyExchange, ChangeCipherSpec, Finished: TERMINAL RESPONSE: 9000
+resume after the link dropped: server ChangeCipherSpec, Finished: Data available: 910e
+resume after the link dropped: server ChangeCipherSpec, Finished: RECEIVE DATA: 9000
+resume after the link dropped: server ChangeCipherSpec, Finished: TERMINAL RESPONSE: 91d7
+resume after the link dropped: request: SEND DATA: 9000
+resume after the link dropped: request: TERMINAL RESPONSE: 91d7
+resume after the link dropped: request: SEND DATA: 9000
+resume after the link dropped: request: TERMINAL RESPONSE: 9132
+resume after the link dropped: request: SEND DATA: 9000
+resume after the link dropped: request: TERMINAL RESPONSE: 9000
+resume after the link dropped: 204, the end: Data available: 910e
+resume after the link dropped: 204, the end: RECEIVE DATA: 9000
+resume after the link dropped: 204, the end: TERMINAL RESPONSE: 9152
+resume after the link dropped: close_notify: SEND DATA: 9000
+resume after the link dropped: close_notify: TERMINAL RESPONSE: 910b
+resume after the link dropped: CLOSE CHANNEL: 9000
+resume after the link dropped: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+done

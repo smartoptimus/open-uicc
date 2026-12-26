@@ -48,6 +48,7 @@
 #include "fs.h"
 #include "scp02.h"
 #include "scp03.h"
+#include "crypto/ss_sha1.h"
 #include "sw.h"
 #include "utils.h"
 #include "ota_keyset.h"
@@ -88,6 +89,11 @@
 
 /* key_len of a DES key set for SCP02: this bit and the key length */
 #define KEYSET_DES 0x80
+#define KEYSET_PSK 0x40
+/* KVNs of PSK TLS key sets */
+#define KVN_PSK_MIN 0x40
+#define KVN_PSK_MAX 0x4F
+#define KEY_TYPE_PSK 0x85
 
 /* Plain response data is kept short enough to fit the response buffer after
  * R-ENCRYPTION padding (up to 16 bytes) and the R-MAC (8 bytes). */
@@ -311,6 +317,161 @@ static int ef_records(uint32_t fid, size_t len)
 	return n;
 }
 
+/* BER length (1 to 3 bytes) at in[*pos]; false if none */
+static bool ber_length(const uint8_t *in, size_t avail, size_t *pos, size_t *len)
+{
+	if (*pos >= avail)
+		return false;
+	if (in[*pos] < 0x80) {
+		*len = in[(*pos)++];
+		return true;
+	}
+	if (in[*pos] == 0x81 && *pos + 2 <= avail) {
+		*len = in[*pos + 1];
+		*pos += 2;
+		return true;
+	}
+	if (in[*pos] == 0x82 && *pos + 3 <= avail) {
+		*len = (size_t)in[*pos + 1] << 8 | in[*pos + 2];
+		*pos += 3;
+		return true;
+	}
+	return false;
+}
+
+/* The ISD's administration session parameters of SCP81 (GP Amendment B
+ * 3.7.1): a record holding the TLV '85', FF without */
+#define FID_ADMIN_PARAMS 0xA022
+#define ADMIN_PARAMS_LEN 200
+#define TAG_ADMIN_PARAMS 0x85
+
+/* The TLV of tag in tlv (one-byte tags, BER lengths): its value and length,
+ * NULL if none */
+static const uint8_t *tlv_find(const uint8_t *tlv, size_t len, uint8_t tag, size_t *l)
+{
+	size_t pos = 0, at, n;
+
+	while (pos < len) {
+		at = pos + 1;
+		if (!ber_length(tlv, len, &at, &n) || at + n > len)
+			return NULL;
+		if (tlv[pos] == tag) {
+			*l = n;
+			return tlv + at;
+		}
+		pos = at + n;
+	}
+	return NULL;
+}
+
+/* The value of the parameters' TLV to v (ADMIN_PARAMS_LEN bytes): its
+ * length, 0 for none */
+static size_t admin_params_read(uint8_t *v)
+{
+	uint8_t rec[ADMIN_PARAMS_LEN];
+	size_t pos = 1, len = 0;
+
+	if (ef_read(FID_ADMIN_PARAMS, 0, rec, sizeof(rec)) == 0 && rec[0] == TAG_ADMIN_PARAMS &&
+	    ber_length(rec, sizeof(rec), &pos, &len) && pos + len <= sizeof(rec))
+		memcpy(v, rec + pos, len);
+	else
+		len = 0;
+	return len;
+}
+
+int ss_gp_admin_params(uint8_t *v, size_t *len)
+{
+	uint8_t buf[ADMIN_PARAMS_LEN];
+	size_t n = admin_params_read(buf);
+
+	if (!n || n > *len)
+		return -1;
+	memcpy(v, buf, n);
+	*len = n;
+	return 0;
+}
+
+/* STORE DATA of the TLV '85' (3.7.1): the whole parameters, removed with
+ * no value; else each of '84', '85', '86', '89' replaced, or removed with
+ * no value, the others kept */
+static uint16_t admin_params_store(const uint8_t *data, size_t lc)
+{
+	static const uint8_t tags[] = { 0x84, 0x85, 0x86, 0x89 };
+	uint8_t old[ADMIN_PARAMS_LEN], rec[ADMIN_PARAMS_LEN], val[ADMIN_PARAMS_LEN];
+	const uint8_t *v, *x;
+	size_t pos = 1, len, old_len, n = 0, l, h;
+	unsigned int i;
+
+	if (!ber_length(data, lc, &pos, &len) || pos + len != lc)
+		return SS_SW_ERR_DATA;
+	v = data + pos;
+	old_len = admin_params_read(old);
+	for (i = 0; len && i < sizeof(tags); i++) {
+		x = tlv_find(v, len, tags[i], &l);
+		if (!x)
+			x = tlv_find(old, old_len, tags[i], &l);
+		if (!x || !l)
+			continue;
+		h = l < 0x80 ? 2 : l < 0x100 ? 3 : 4;
+		if (n + h + l > sizeof(val))
+			return SS_SW_ERR_NO_SPACE;
+		val[n++] = tags[i];
+		if (h == 3)
+			val[n++] = 0x81;
+		else if (h == 4)
+			return SS_SW_ERR_NO_SPACE;
+		val[n++] = (uint8_t)l;
+		memmove(val + n, x, l);
+		n += l;
+	}
+	memset(rec, 0xFF, sizeof(rec));
+	if (n) {
+		h = n < 0x80 ? 2 : 3;
+		if (h + n > sizeof(rec))
+			return SS_SW_ERR_NO_SPACE;
+		rec[0] = TAG_ADMIN_PARAMS;
+		if (h == 3)
+			rec[1] = 0x81;
+		rec[h - 1] = (uint8_t)n;
+		memcpy(rec + h, val, n);
+	}
+	if (ef_write(FID_ADMIN_PARAMS, 0, rec, sizeof(rec)) < 0)
+		return SS_SW_ERR_MEMORY;
+	SS_LOGP(SADMIN, LINFO, "administration session parameters stored\n");
+	return SS_SW_OK;
+}
+
+/* GET DATA '0085' (3.7.1): the parameters, or one of them by a tag list */
+static uint16_t admin_params_get(struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+{
+	uint8_t v[ADMIN_PARAMS_LEN];
+	size_t len = admin_params_read(v), l;
+	const uint8_t *x = v;
+	uint8_t tag = TAG_ADMIN_PARAMS;
+
+	if (lc) {
+		if (lc != 3 || data[0] != 0x5C || data[1] != 1)
+			return SS_SW_ERR_DATA;
+		tag = data[2];
+		if (tag != 0x84 && tag != 0x85 && tag != 0x86 && tag != 0x89)
+			return SS_SW_ERR_DATA;
+		x = tlv_find(v, len, tag, &l);
+		len = x ? l : 0;
+	}
+	if (!len)
+		return SS_SW_ERR_REF_NOT_FOUND;
+	if (len + 3 > cmd->rsp_max)
+		return SS_SW_ERR_UNKNOWN;
+	cmd->rsp[0] = tag;
+	cmd->rsp_len = 1;
+	if (len >= 0x80)
+		cmd->rsp[cmd->rsp_len++] = 0x81;
+	cmd->rsp[cmd->rsp_len++] = (uint8_t)len;
+	memcpy(cmd->rsp + cmd->rsp_len, x, len);
+	cmd->rsp_len += len;
+	return SS_SW_OK;
+}
+
 /* Record of the card data EF: the card life cycle state, 3 bytes RFU */
 #define CARD_REC_LEN 4
 
@@ -360,8 +521,21 @@ static bool keyset_des(const struct keyset_rec *ks)
 	return ks->key_len == (KEYSET_DES | SCP02_KEY_LEN);
 }
 
+/* A PSK TLS key set of SCP81 (Amendment B 3.2.1, 3.3.2): the PSK (KID 1)
+ * in enc, its length in key_len with KEYSET_PSK; the DEK (KID 2) in dek,
+ * its key type and length in mac[0], mac[1] */
+static bool keyset_psk(const struct keyset_rec *ks)
+{
+	return (ks->key_len & ~(uint8_t)0x3F) == KEYSET_PSK && (ks->key_len & 0x3F) &&
+	       (ks->key_len & 0x3F) <= SCP03_KEY_MAX;
+}
+
 static bool keyset_valid(const struct keyset_rec *ks)
 {
+	if (keyset_psk(ks))
+		return ks->kvn >= KVN_PSK_MIN && ks->kvn <= KVN_PSK_MAX &&
+		       ((ks->mac[0] == KEY_TYPE_AES && ss_scp03_key_len_valid(ks->mac[1])) ||
+			(ks->mac[0] == KEY_TYPE_DES && ks->mac[1] == SCP02_KEY_LEN));
 	if (keyset_des(ks))
 		return ks->kvn >= KVN_SCP02_MIN && ks->kvn <= KVN_SCP02_MAX;
 	return ss_scp03_key_len_valid(ks->key_len) && ks->kvn >= KVN_MIN && ks->kvn <= KVN_MAX;
@@ -430,7 +604,7 @@ static int keyset_find(const struct sd_ref *sd, uint8_t kvn, struct keyset_rec *
 	int i;
 
 	for (i = 0; i < n; i++) {
-		if (ks_read(sd, i, ks) == 0 && keyset_valid(ks) && (kvn == 0 || ks->kvn == kvn))
+		if (ks_read(sd, i, ks) == 0 && keyset_valid(ks) && ((kvn == 0 && !keyset_psk(ks)) || ks->kvn == kvn))
 			return i;
 	}
 	ss_memzero(ks, sizeof(*ks));
@@ -782,6 +956,10 @@ static uint16_t initialize_update(struct isd_session *isd, struct ss_applet_cmd 
 	/* the OTA key sets of the ISD: SCP02 with KIc, KID and KIK */
 	if (rec < 0 && cmd->p1 && isd->sd.rec < 0)
 		return initialize_update_ota(isd, cmd, data);
+	if (rec >= 0 && keyset_psk(&ks)) {
+		ss_memzero(&ks, sizeof(ks));
+		rec = -1;
+	}
 	if (rec < 0)
 		return SS_SW_ERR_REF_NOT_FOUND;
 	if (keyset_des(&ks))
@@ -856,13 +1034,15 @@ static uint16_t external_authenticate(struct isd_session *isd, struct ss_applet_
  * GET DATA
  * ---------------------------------------------------------------------- */
 
-static uint16_t get_data(const struct sd_ref *sd, struct ss_applet_cmd *cmd, size_t lc)
+static uint16_t get_data(const struct sd_ref *sd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
 {
 	uint8_t *rsp = cmd->rsp;
 	struct keyset_rec ks;
 	size_t len = 0;
 	int n, i;
 
+	if (cmd->p1 == 0x00 && cmd->p2 == TAG_ADMIN_PARAMS && sd->rec < 0)
+		return admin_params_get(cmd, data, lc);
 	if (lc != 0)
 		return SS_SW_ERR_LENGTH;
 
@@ -882,6 +1062,22 @@ static uint16_t get_data(const struct sd_ref *sd, struct ss_applet_cmd *cmd, siz
 
 			if (ks_read(sd, i, &ks) < 0 || !keyset_valid(&ks))
 				continue;
+			if (keyset_psk(&ks)) {
+				/* the PSK TLS key and its DEK */
+				rsp[len++] = 0xC0;
+				rsp[len++] = 0x04;
+				rsp[len++] = 0x01;
+				rsp[len++] = ks.kvn;
+				rsp[len++] = KEY_TYPE_PSK;
+				rsp[len++] = ks.key_len & 0x3F;
+				rsp[len++] = 0xC0;
+				rsp[len++] = 0x04;
+				rsp[len++] = 0x02;
+				rsp[len++] = ks.kvn;
+				rsp[len++] = ks.mac[0];
+				rsp[len++] = ks.mac[1];
+				continue;
+			}
 			for (kid = 1; kid <= 3; kid++) {
 				rsp[len++] = 0xC0;
 				rsp[len++] = 0x04;
@@ -1616,6 +1812,138 @@ static uint16_t ota_session_counted(struct isd_session *isd, uint8_t sl)
 	return SS_SW_OK;
 }
 
+/* PUT KEY of a PSK TLS key set (Amendment B 3.8.1): KVN, the PSK key data
+ * ('85', the length of the key data, the length of the PSK, the PSK
+ * padded and enciphered with the DEK, the key check value: the first 3
+ * bytes of its SHA-1 digest), then the DEK (KID 2) in the basic format; P1
+ * 0 for a new key set, else the KVN it replaces. The DEK: the session's in
+ * an SCP02 or SCP03 session; in an SCP81 session the DEK of its PSK TLS
+ * key set (3.8.3), AES here; not by SMS and the other OTA transports. */
+static uint16_t put_key_psk(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+{
+	struct keyset_rec ks, cur;
+	struct ss_scp03_keys session_keys;
+	uint8_t block[SCP03_KEY_MAX + SCP03_BLOCK], digest[SS_SHA1_LEN], kcv[3], dek_type = 0, dek_len = 0;
+	size_t pos = 2, kd_len, psk_len, enc_len, end, bs, n;
+	uint16_t sw = SS_SW_ERR_DATA;
+	int rec, other, nrec;
+
+	if ((cmd->p2 & 0x7F) != KID_ENC || (cmd->p1 & 0x80))
+		return SS_SW_ERR_P1P2_INCORRECT;
+	if (data[0] < KVN_PSK_MIN || data[0] > KVN_PSK_MAX)
+		return SS_SW_ERR_DATA;
+	memset(&session_keys, 0, sizeof(session_keys));
+	memset(&ks, 0, sizeof(ks));
+	if (isd->remote) {
+#ifdef CONFIG_DISABLE_SMS
+		return SS_SW_ERR_CONDITIONS;
+#else
+		/* the PSK TLS key set of the SCP81 session */
+		if (keyset_find(&isd->sd, ss_ota_packet_kvn(), &cur) < 0 || !keyset_psk(&cur) ||
+		    cur.mac[0] != KEY_TYPE_AES) {
+			ss_memzero(&cur, sizeof(cur));
+			return SS_SW_ERR_CONDITIONS;
+		}
+		isd->dek_des = false;
+		session_keys.key_len = cur.mac[1];
+		memcpy(session_keys.dek, cur.dek, cur.mac[1]);
+		ss_memzero(&cur, sizeof(cur));
+#endif
+	} else if (isd->scp02.state != SS_SCP02_AUTHENTICATED) {
+		if (ks_read(&isd->sd, isd->key_rec, &cur) < 0)
+			return SS_SW_ERR_MEMORY;
+		keyset_to_keys(&session_keys, &cur);
+		ss_memzero(&cur, sizeof(cur));
+	}
+	/* the key data: its length, the length of the PSK, the enciphered
+	 * PSK, then the key check value */
+	if (!ber_length(data, lc, &pos, &kd_len) || pos + kd_len > lc)
+		goto out;
+	end = pos + kd_len;
+	n = pos;
+	if (!ber_length(data, end, &n, &psk_len) || !psk_len || psk_len > SCP03_KEY_MAX)
+		goto out;
+	enc_len = end - n;
+	bs = dek_decrypt(isd, &session_keys, block, enc_len, true);
+	if (!bs || enc_len > sizeof(block) || enc_len < psk_len || enc_len - psk_len >= bs)
+		goto out;
+	memcpy(block, data + n, enc_len);
+	if (!dek_decrypt(isd, &session_keys, block, enc_len, false))
+		goto out;
+	pos = end;
+	if (pos + 4 > lc || data[pos] != 3)
+		goto out;
+	ss_sha1(digest, block, psk_len);
+	memcpy(kcv, digest, 3);
+	if (memcmp(kcv, data + pos + 1, 3)) {
+		sw = SW_INVALID_KCV;
+		goto out;
+	}
+	pos += 4;
+	ks.kvn = data[0];
+	ks.key_len = (uint8_t)(KEYSET_PSK | psk_len);
+	memcpy(ks.enc, block, psk_len);
+	/* the DEK of the key set, KID 2 */
+	if (pos < lc) {
+		n = key_data_parse(isd, &session_keys, data + pos, lc - pos, ks.dek, &dek_len, &dek_type, &sw);
+		if (!n)
+			goto out;
+		pos += n;
+	}
+	ks.mac[0] = dek_type;
+	ks.mac[1] = dek_len;
+	if (pos != lc || !keyset_valid(&ks)) {
+		sw = SS_SW_ERR_DATA;
+		goto out;
+	}
+	other = keyset_find(&isd->sd, ks.kvn, &cur);
+	if (cmd->p1 == 0x00) {
+		if (other >= 0) {
+			sw = SS_SW_ERR_DATA;
+			goto out;
+		}
+		nrec = ks_count(&isd->sd);
+		for (rec = 0; rec < nrec; rec++) {
+			if (ks_read(&isd->sd, (unsigned int)rec, &cur) == 0 && !keyset_valid(&cur))
+				break;
+		}
+		if (rec >= nrec) {
+			sw = SS_SW_ERR_NO_SPACE;
+			goto out;
+		}
+	} else {
+		rec = keyset_find(&isd->sd, cmd->p1, &cur);
+		if (rec < 0 || !keyset_psk(&cur) || (other >= 0 && other != rec)) {
+			sw = rec < 0 ? SS_SW_ERR_REF_NOT_FOUND : SS_SW_ERR_DATA;
+			goto out;
+		}
+	}
+	if (ks_write(&isd->sd, (unsigned int)rec, &ks) < 0) {
+		sw = SS_SW_ERR_MEMORY;
+		goto out;
+	}
+	/* the KVN and the key check values */
+	cmd->rsp[0] = ks.kvn;
+	memcpy(cmd->rsp + 1, kcv, 3);
+	cmd->rsp_len = 4;
+	if (dek_len) {
+		if (dek_type == KEY_TYPE_DES)
+			ss_scp02_kcv(cmd->rsp + 4, ks.dek, dek_len);
+		else
+			ss_scp03_kcv(cmd->rsp + 4, ks.dek, dek_len);
+		cmd->rsp_len = 7;
+	}
+	SS_LOGP(SADMIN, LINFO, "PSK TLS key set %02x stored\n", ks.kvn);
+	sw = SS_SW_OK;
+out:
+	ss_memzero(block, sizeof(block));
+	ss_memzero(digest, sizeof(digest));
+	ss_memzero(&ks, sizeof(ks));
+	ss_memzero(&cur, sizeof(cur));
+	ss_memzero(&session_keys, sizeof(session_keys));
+	return sw;
+}
+
 static uint16_t put_key(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
 {
 	struct keyset_rec ks, cur, other;
@@ -1642,6 +1970,9 @@ static uint16_t put_key(struct isd_session *isd, struct ss_applet_cmd *cmd, cons
 #endif
 		return ota_put_key_session(isd, cmd, data, lc);
 	}
+	/* a PSK TLS key and its DEK (Amendment B 3.8.1) */
+	if (lc >= 2 && data[1] == KEY_TYPE_PSK)
+		return put_key_psk(isd, cmd, data, lc);
 	/* one command with the three keys of a key set, starting at KID 1 */
 	if ((cmd->p1 & 0x80) || cmd->p2 != (0x80 | KID_ENC))
 		return SS_SW_ERR_P1P2_INCORRECT;
@@ -2252,6 +2583,10 @@ static uint16_t store_data(struct isd_session *isd, struct ss_applet_cmd *cmd, u
 	uint16_t sw;
 
 	if (!isd->perso) {
+		/* the ISD's administration session parameters in a BER-TLV
+		 * (GP Amendment B 3.7.1) */
+		if (isd->sd.rec < 0 && (cmd->p1 & 0x18) != 0x08 && lc && data[0] == TAG_ADMIN_PARAMS)
+			return admin_params_store(data, lc);
 		if (isd->sd.rec < 0)
 			return SS_SW_ERR_CONDITIONS;
 		return store_keys(isd, &isd->sd, cmd, data, lc);
@@ -3119,7 +3454,7 @@ uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cm
 		sw = initialize_update(isd, cmd, data, lc);
 		break;
 	case INS_GET_DATA:
-		sw = get_data(&isd->sd, cmd, lc);
+		sw = get_data(&isd->sd, cmd, data, lc);
 		break;
 	case INS_BEGIN_RMAC:
 		sw = begin_rmac(isd, cmd, data, lc);
@@ -3290,3 +3625,22 @@ const struct ss_applet_module ss_gp_sd_module = {
 	.module_aid_len = 8,
 	.ops = &sd_module_ops,
 };
+
+#ifndef CONFIG_DISABLE_SMS
+/* The PSK of the ISD's PSK TLS key set kvn, KID 1 (SCP81) */
+int ss_gp_psk(uint8_t kvn, uint8_t kid, uint8_t *psk, size_t *len)
+{
+	struct keyset_rec ks;
+	struct sd_ref sd;
+	int rc = -1;
+
+	sd_isd(&sd);
+	if (kid == 0x01 && keyset_find(&sd, kvn, &ks) >= 0 && keyset_psk(&ks) && (size_t)(ks.key_len & 0x3F) <= *len) {
+		*len = ks.key_len & 0x3F;
+		memcpy(psk, ks.enc, *len);
+		rc = 0;
+	}
+	ss_memzero(&ks, sizeof(ks));
+	return rc;
+}
+#endif

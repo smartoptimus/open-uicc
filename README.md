@@ -116,6 +116,20 @@ What the card does
   connection (TS 102 225 §6, §7) are run and answered the same way: on the link opened by
   PUSH to the Multiplexing application (TAR `B20200`) and on TCP by TAR, otherwise for the
   application the link's CAT_TP port belongs to; PUSH in the compact and the expanded format.
+- SCP81, remote application management over HTTP (GlobalPlatform Amendment B; ETSI TS
+  102 225 §8, TS 102 226 §8.3): the administration session triggering parameters (tag
+  `81`) in a command packet to the ISD (TAR `B20100`, automatic format detection of TS
+  102 226 §5.3) open a TCP connection on the card's BIP channel, TLS 1.2 with a pre-shared
+  key (`TLS_PSK_WITH_AES_128_CBC_SHA256`, `TLS_PSK_WITH_NULL_SHA256`; RFC 5246, 4279,
+  5487, max_fragment_length of RFC 6066) runs on it, the card sends HTTP POST requests
+  (X-Admin-Protocol, X-Admin-From, X-Admin-Script-Status, X-Admin-Resume) and runs the
+  remote APDU strings of the responses (expanded format; Content-Length or chunked,
+  X-Admin-Next-URI, X-Admin-Targeted-Application), close_notify at the end. Missing
+  parameters come from the ISD's own (TLV `85`: STORE DATA, GET DATA `0085`); one session
+  at a time, a further trigger waits; the retry policy (retry counter, retry waiting
+  delay on the card's timer) with resume after a communication breakdown. PSK TLS key sets
+  (key type `85`, KVN `40`–`4F`, with a DEK) by PUT KEY in an SCP03 or SCP02 session, or in
+  an SCP81 session under the DEK of its key set; in the key information template.
 
 **GlobalPlatform**
 - Issuer Security Domain (Card Specification v2.3): GET DATA, GET STATUS, INSTALL
@@ -184,7 +198,9 @@ What the card does
   RETRIEVE DATA and SET DATA of BER-TLV files.
 
 **Not there (yet)**: of the Java Card platform the other optional packages; of the
-`uicc.usim.*` API of TS 31.130 the SUCI of a calculator in the 5G NSWO context; SCP81, more than one card-owned BIP channel at a time, eUICC (SGP.22/32); COMP128-2
+`uicc.usim.*` API of TS 31.130 the SUCI of a calculator in the 5G NSWO context; SCP81 sessions of
+Supplementary Security Domains (an X-Admin-Targeted-Application other than the ISD gets
+`security-error`), PSK TLS keys by STORE DATA, TLS session resumption; more than one card-owned BIP channel at a time, eUICC (SGP.22/32); COMP128-2
 and COMP128-3 for the SIM's RUN GSM ALGORITHM (described for implementers in
 [docs/comp128-2-3.md](docs/comp128-2-3.md)).
 

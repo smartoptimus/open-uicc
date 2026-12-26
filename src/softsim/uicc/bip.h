@@ -39,6 +39,15 @@ void ss_bip_cancel(struct ss_context *ctx);
 bool ss_bip_channel_event(struct ss_context *ctx, int event, const uint8_t *env, size_t len);
 /* TIMER EXPIRATION (TS 102 223 7.4) of the card's timer; true when it was */
 bool ss_bip_timer(struct ss_context *ctx, uint8_t timer);
+/* The TCP connection of an SCP81 administration session (scp81.c): OPEN
+ * CHANNEL of the connection parameters (0 or a status word), after the
+ * card's timer with the value delay (3 bytes of TS 102 223 8.38) unless
+ * it is NULL or zero; data to send (false when the queue has no room),
+ * the end; the session hears of the channel by ss_scp81_opened(),
+ * ss_scp81_data(), ss_scp81_closed() */
+uint16_t ss_bip_agent_open(struct ss_context *ctx, const uint8_t *tlvs, size_t len, const uint8_t *delay);
+bool ss_bip_agent_send(struct ss_context *ctx, const uint8_t *data, size_t len);
+void ss_bip_agent_close(struct ss_context *ctx);
 /* The card's timer, 0 for none */
 uint8_t ss_bip_timer_id(const struct ss_context *ctx);
 /* The next proactive command of the card's BIP session, if there is room */

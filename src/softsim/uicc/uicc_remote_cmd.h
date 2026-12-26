@@ -58,6 +58,11 @@ size_t ss_uicc_remote_cmd_receive_bip(struct ss_context *main_ctx, const uint8_t
 /* The result of the PUSH a script waits for (TS 102 226 9.2): its status
  * word and additional response data. The script goes on; at its end the
  * response packet goes by SMS-SUBMIT to the originator of the SM. */
+/* The remote APDU string of an SCP81 administration session (expanded
+ * format, GP Amendment B 4.2) on the ISD under the PSK TLS key set kvn:
+ * the response string to out, its length or 0 */
+size_t ss_uicc_remote_cmd_run_http(struct ss_context *main_ctx, uint8_t kvn, const uint8_t *script, size_t script_len,
+				   uint8_t *out, size_t out_size);
 void ss_uicc_remote_cmd_push_done(struct ss_context *main_ctx, uint16_t sw, const uint8_t *data, size_t len);
 /* Drop a script that waits for a PUSH (card reset) */
 void ss_uicc_remote_cmd_push_free(struct ss_context *main_ctx);

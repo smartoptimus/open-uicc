@@ -28,6 +28,7 @@
 #include "context.h"
 #include "fs.h"
 #include "proactive.h"
+#include "scp81.h"
 #include "sw.h"
 #include "uicc_remote_cmd.h"
 #include "utils.h"
@@ -90,7 +91,7 @@
 #define CATTP_NO_SYN_ACK 0x02
 #define CATTP_ACK_FAILED 0x03
 
-#define QUEUE 12
+#define QUEUE 16
 
 /* the Multiplexing application (TS 101 220 annex D) */
 static const uint8_t multiplexing_tar[3] = { 0xB2, 0x02, 0x00 };
@@ -123,6 +124,12 @@ struct ss_bip {
 	 * link and TCP connections forward packets by TAR (TS 102 225 6, 7) */
 	uint8_t tar[3];
 	bool by_tar;
+	/* the TCP connection of an SCP81 administration session: its data
+	 * goes to scp81.c; waiting for the card's timer before its OPEN
+	 * CHANNEL (a retry), which is in open_cmd */
+	bool agent, waiting;
+	uint8_t open_cmd[CHUNK + 32];
+	size_t open_len;
 	/* proactive commands still to issue, and the one issued */
 	struct proactive_cmd q[QUEUE];
 	unsigned int q_len;
@@ -293,6 +300,10 @@ static void session_end(struct ss_context *ctx)
 	ctx->bip = NULL;
 	if (b->push)
 		ss_uicc_remote_cmd_push_done(ctx, SS_SW_ERR_UNKNOWN, NULL, 0);
+#ifndef CONFIG_DISABLE_GP
+	if (b->agent)
+		ss_scp81_closed(ctx);
+#endif
 	ss_memzero(b, sizeof(*b));
 	SS_FREE(b);
 }
@@ -348,6 +359,12 @@ static void data_in(struct ss_context *ctx, struct ss_bip *b, const uint8_t *dat
 {
 	size_t need, pos, l;
 
+#ifndef CONFIG_DISABLE_GP
+	if (b->agent) {
+		ss_scp81_data(ctx, data, len);
+		return;
+	}
+#endif
 	/* UDP without a CAT_TP link: nothing to take it */
 	if (!b->link && !b->tcp)
 		return;
@@ -452,6 +469,12 @@ static void term_resp(struct ss_context *ctx, uint8_t *tr, uint8_t len)
 			b->buffer_size = get16(v);
 		SS_LOGP(SPROACT, LINFO, "BIP: channel %u open\n", b->channel);
 		push_result(ctx, b, SS_SW_OK, NULL, 0);
+#ifndef CONFIG_DISABLE_GP
+		if (b->agent)
+			ss_scp81_opened(ctx, true);
+		if (ctx->bip != b)
+			return;
+#endif
 		break;
 	case TOC_SEND:
 		if (!ok) {
@@ -492,6 +515,12 @@ static void term_resp(struct ss_context *ctx, uint8_t *tr, uint8_t len)
 	case TOC_TIMER:
 		if (!ok)
 			b->timer_running = false;
+		/* no timer for the retry: at once */
+		if (!ok && b->waiting) {
+			b->waiting = false;
+			b->state = BIP_OPENING;
+			queue(b, b->open_cmd, b->open_len, TOC_OPEN, true);
+		}
 		break;
 	default:
 		break;
@@ -773,6 +802,11 @@ bool ss_bip_timer(struct ss_context *ctx, uint8_t timer)
 	if (!b || !b->timer || timer != b->timer)
 		return false;
 	b->timer_running = false;
+	if (b->waiting) {
+		b->waiting = false;
+		b->state = BIP_OPENING;
+		queue(b, b->open_cmd, b->open_len, TOC_OPEN, true);
+	}
 	if (b->link && b->cattp.rtx_len) {
 		n = ss_cattp_timeout(&b->cattp, b->pdu, sizeof(b->pdu), &closed);
 		if (n)
@@ -784,6 +818,70 @@ bool ss_bip_timer(struct ss_context *ctx, uint8_t timer)
 	}
 	issue(ctx);
 	return true;
+}
+
+/* An SCP81 administration session: OPEN CHANNEL of TCP in client mode
+ * (Amendment B 3.7.2), after the card's timer for a retry (3.5) */
+uint16_t ss_bip_agent_open(struct ss_context *ctx, const uint8_t *tlvs, size_t len, const uint8_t *delay)
+{
+	uint8_t cmd[24];
+	const uint8_t *v;
+	size_t n, l;
+	struct ss_bip *b;
+
+	if (ctx->bip)
+		return SS_SW_ERR_CONDITIONS;
+	if (!ss_tk_find_tlv(tlvs, len, TAG_TRANSPORT, &v, &l) || l != 3 || v[0] != PROTO_TCP)
+		return SS_SW_ERR_DATA;
+	b = session_new(ctx);
+	if (!b)
+		return SS_SW_ERR_MEMORY;
+	n = cmd_head(b->open_cmd, TOC_OPEN, OPEN_IMMEDIATE, DEV_TERMINAL);
+	if (n + len > sizeof(b->open_cmd)) {
+		session_end(ctx);
+		return SS_SW_ERR_DATA;
+	}
+	memcpy(b->open_cmd + n, tlvs, len);
+	b->open_len = n + len;
+	b->tcp = true;
+	b->agent = true;
+	if (delay && (delay[0] || delay[1] || delay[2]) && (b->timer = ss_cat_re_free_timer(ctx))) {
+		/* TIMER MANAGEMENT: start the timer with the delay */
+		b->waiting = true;
+		n = cmd_head(cmd, TOC_TIMER, 0x00, DEV_TERMINAL);
+		n = put_tlv(cmd, n, TAG_TIMER_ID | CR, &b->timer, 1);
+		n = put_tlv(cmd, n, TAG_TIMER_VALUE | CR, delay, 3);
+		queue(b, cmd, n, TOC_TIMER, true);
+	} else {
+		b->state = BIP_OPENING;
+		queue(b, b->open_cmd, b->open_len, TOC_OPEN, true);
+	}
+	issue(ctx);
+	return 0;
+}
+
+bool ss_bip_agent_send(struct ss_context *ctx, const uint8_t *data, size_t len)
+{
+	struct ss_bip *b = ctx->bip;
+
+	if (!b || !b->agent || !send_data(b, data, len))
+		return false;
+	issue(ctx);
+	return true;
+}
+
+void ss_bip_agent_close(struct ss_context *ctx)
+{
+	struct ss_bip *b = ctx->bip;
+
+	if (!b || !b->agent)
+		return;
+	if (!b->channel) {
+		session_end(ctx);
+		return;
+	}
+	close_channel(b);
+	issue(ctx);
 }
 
 uint8_t ss_bip_timer_id(const struct ss_context *ctx)

@@ -175,8 +175,10 @@ if not OTA:
 
     h = initialize_update(0x20, k20, b"\0\x01", bytes.fromhex("1112131415161718"))
     step("EXTERNAL AUTHENTICATE (SL 01)", h.external_authenticate(0x01), "9000")
-    info = "".join(f"c004{kid:02x}{kvn:02x}{t}10" for kvn, t in ((0x30, "88"), (0x20, "80"), (0x21, "80"))
-                   for kid in (1, 2, 3))
+    def keys(kvn, t):
+        return "".join(f"c004{kid:02x}{kvn:02x}{t}10" for kid in (1, 2, 3))
+    # the PSK TLS key set 40 of SCP81: the PSK (type 85) and an AES DEK
+    info = keys(0x30, "88") + keys(0x20, "80") + "c004014085" "10" "c004024088" "10" + keys(0x21, "80")
     step("GET DATA key information (C-MAC)", h.wrap(0xCA, 0x00, 0xE0, b""), "e0%02x" % (len(info) // 2) + info + "9000")
     step("plain command in the session", bytes.fromhex("80f28002024f00"), "6982")
 
