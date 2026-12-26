@@ -51,17 +51,22 @@ response packet with AES keys: TERMINAL RESPONSE: 9000
 ACK of it: Data available: 910e
 ACK of it: RECEIVE DATA: 9000
 ACK of it: TERMINAL RESPONSE: 9000
+packet for TAR B20200 on the port of TAR B00011: not run: Data available: 910e
+packet for TAR B20200 on the port of TAR B00011: not run: RECEIVE DATA: 9000
+packet for TAR B20200 on the port of TAR B00011: not run: TERMINAL RESPONSE: 911f
+only acknowledged: SEND DATA: 9000
+only acknowledged: TERMINAL RESPONSE: 9000
 RST: Data available: 910e
 RST: RECEIVE DATA: 9000
 RST: TERMINAL RESPONSE: 910b
 CLOSE CHANNEL: 9000
 CLOSE CHANNEL: TERMINAL RESPONSE: 9000
 Data available on the closed channel: no owner: 9000
-SMS-PP: PUSH TCP connection, PUSH identification packet (PoR announced): 911a
+SMS-PP to TAR B20200: PUSH TCP connection, PUSH identification packet (PoR announced): 911a
 OPEN CHANNEL (TCP): 9000
 OPEN CHANNEL: TERMINAL RESPONSE, channel 2: 911b
 identification packet: SEND DATA: 9000
-identification packet: TERMINAL RESPONSE: 9137
+identification packet: TERMINAL RESPONSE: 913f
 SEND SHORT MESSAGE: the response packet: 9000
 SEND SHORT MESSAGE: TERMINAL RESPONSE: 9000
 command packet on TCP in two RECEIVE DATA: Data available: 910e
@@ -78,6 +83,11 @@ first response packet: SEND DATA: 9000
 first response packet: TERMINAL RESPONSE: 912b
 second response packet: SEND DATA: 9000
 second response packet: TERMINAL RESPONSE: 9000
+command packet for TAR B20200 on TCP: Data available: 910e
+command packet for TAR B20200 on TCP: RECEIVE DATA: 9000
+command packet for TAR B20200 on TCP: TERMINAL RESPONSE: 9133
+its response packet: SEND DATA: 9000
+its response packet: TERMINAL RESPONSE: 9000
 Channel status: link dropped: 910b
 CLOSE CHANNEL: 9000
 CLOSE CHANNEL: TERMINAL RESPONSE: 9000
@@ -118,6 +128,14 @@ OPEN CHANNEL: 9000
 OPEN CHANNEL fails: the Result TLV in the response packet: 9137
 SEND SHORT MESSAGE: the response packet: 9000
 SEND SHORT MESSAGE: TERMINAL RESPONSE: 9000
+SMS-PP: expanded script with PUSH open channel and SELECT: 9124
+OPEN CHANNEL: 9000
+OPEN CHANNEL: TERMINAL RESPONSE, channel 4: 9137
+SEND SHORT MESSAGE: the Response Scripting template: 9000
+SEND SHORT MESSAGE: TERMINAL RESPONSE: 9000
+Channel status: link dropped: 910b
+CLOSE CHANNEL: 9000
+CLOSE CHANNEL: TERMINAL RESPONSE: 9000
 SMS-PP: PUSH open channel again: 9124
 OPEN CHANNEL: 9000
 card reset while the script waits

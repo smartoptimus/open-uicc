@@ -285,6 +285,10 @@ struct ss_ota_push {
 	uint8_t cntr[CNTR_LEN];
 	struct ss_sms_addr originator;
 	uint8_t kvn;
+	/* an expanded script: its state, a copy of it and where it goes on */
+	struct exp_run *exp;
+	uint8_t *script;
+	size_t script_len, pos, end;
 };
 
 /* Length of an RC or CC field */
@@ -1183,7 +1187,7 @@ static uint16_t push_start(struct ss_context *main_ctx, const uint8_t *cmd, size
 		return SS_SW_ERR_CONDITIONS;
 	if (cmd[2] != 0x01 || cmd[3] < 0x01 || cmd[3] > 0x04)
 		return SS_SW_ERR_P1P2_INCORRECT;
-	return ss_bip_push(main_ctx, cmd[3], cmd + 5, cmd[4], rsp, rsp_len);
+	return ss_bip_push(main_ctx, cur_env->p->tar, cmd[3], cmd + 5, cmd[4], rsp, rsp_len);
 }
 
 /* The commands of a compact script from cmds on: T=0 TPDUs one after the
@@ -1296,8 +1300,16 @@ static bool push_wait(struct ss_context *main_ctx, struct ss_context *ctx, const
 	return true;
 }
 
+static void exp_free(struct exp_run *r);
+
 static void push_free(struct ss_ota_push *w)
 {
+	if (w->exp)
+		exp_free(w->exp);
+	if (w->script) {
+		ss_memzero(w->script, w->script_len);
+		SS_FREE(w->script);
+	}
 	if (w->ctx)
 		ss_free_ctx(w->ctx);
 	if (w->cmds) {
@@ -1389,6 +1401,8 @@ struct exp_run {
 	/* the last Error Action TLV: v NULL for none or no action */
 	const uint8_t *error_action;
 	size_t error_action_len;
+	/* a PUSH the script waits for (TS 102 226 9) */
+	bool push;
 	/* response sent early: the response as it was then */
 	bool early;
 	unsigned int early_count;
@@ -1583,11 +1597,13 @@ static bool exp_chaining(struct exp_run *r, uint8_t value)
 
 /* Run a C-APDU (TS 102 223 8.35: CLA INS P1 P2 [Lc data] [Le]); false when
  * the script ends here */
+static bool exp_rapdu(struct exp_run *r, uint8_t *rsp, size_t n, bool has_le, size_t le);
+
 static bool exp_capdu(struct exp_run *r, const uint8_t *v, size_t len, uint8_t *bad)
 {
 	uint8_t cmd[TPDU_MAX], rsp[RAPDU_MAX], gr[5], more[RAPDU_MAX];
-	size_t lc = 0, le = 0, n, m, data_len, room, at;
-	bool has_le = false, ok = true;
+	size_t lc = 0, le = 0, n, m, data_len;
+	bool has_le = false;
 	uint16_t sw;
 
 	/* the R-APDU of the previous command without Le was not the last */
@@ -1627,6 +1643,19 @@ static bool exp_capdu(struct exp_run *r, const uint8_t *v, size_t len, uint8_t *
 	memcpy(cmd, v, 4);
 	cmd[4] = lc ? (uint8_t)lc : (has_le && lc == 0 ? v[4] : 0);
 	memcpy(cmd + 5, v + 5, lc);
+	if (v[0] == CLA_PUSH && v[1] == INS_PUSH) {
+		/* PUSH: its result now, or the script waits for it */
+		size_t k;
+
+		sw = push_start(r->main_ctx, cmd, 5 + lc, rsp, &k);
+		if (!sw) {
+			r->push = true;
+			return false;
+		}
+		rsp[k] = (uint8_t)(sw >> 8);
+		rsp[k + 1] = (uint8_t)sw;
+		return exp_rapdu(r, rsp, k + 2, false, 0);
+	}
 	if (tar_is_ram(r->tar) && v[1] == 0xA4) {
 		/* SELECT would leave the ISD (TS 102 226 8.1) */
 		rsp[0] = SS_SW_ERR_INS >> 8;
@@ -1666,7 +1695,17 @@ static bool exp_capdu(struct exp_run *r, const uint8_t *v, size_t len, uint8_t *
 		memcpy(rsp + data_len, more, m);
 		n = data_len + m;
 	}
-	data_len = n - 2;
+	return exp_rapdu(r, rsp, n, has_le, le);
+}
+
+/* The R-APDU TLV of a command (data and SW, n bytes in rsp, RAPDU_MAX
+ * room); false when the script stops */
+static bool exp_rapdu(struct exp_run *r, uint8_t *rsp, size_t n, bool has_le, size_t le)
+{
+	size_t data_len = n - 2, room, at;
+	bool ok = true;
+	uint16_t sw;
+
 	if (has_le && le < data_len) {
 		memmove(rsp + le, rsp + data_len, 2);
 		data_len = le;
@@ -1705,44 +1744,13 @@ static bool exp_capdu(struct exp_run *r, const uint8_t *v, size_t len, uint8_t *
 	return ok;
 }
 
-/* Expanded format (TS 102 226 5.2): a Command Scripting template of
- * command TLVs; the response is a Response Scripting template with the
- * same length coding */
-static struct script_result run_expanded(struct ss_context *main_ctx, const uint8_t *tar, const uint8_t *s,
-					 size_t s_len, uint8_t *out, size_t out_size)
+/* The command TLVs of an expanded script from *pos to end; stops at the
+ * end, an error (*bad, *go false) or a PUSH it waits for (r->push) */
+static void exp_loop(struct exp_run *r, const uint8_t *s, size_t *posp, size_t end, uint8_t *badp, bool *gop)
 {
-	struct script_result res = { 0 };
-	struct exp_run *r = SS_ALLOC(struct exp_run);
-	size_t pos = 1, end = s_len, len, at, body_len, n;
-	const uint8_t *body;
-	unsigned int count;
+	size_t pos = *posp, len, at;
 	uint8_t tag, bad = 0;
 	bool go = true;
-
-	if (!r)
-		return res;
-	memset(r, 0, sizeof(*r));
-	r->main_ctx = main_ctx;
-	r->tar = tar;
-	r->tentative = SIZE_MAX;
-	r->indefinite = s[0] == TAG_CMD_SCRIPT_INDEF;
-	r->busy = main_ctx && !ss_proactive_rts(main_ctx);
-
-	if (r->indefinite) {
-		if (s_len < 2 || s[1] != 0x80) {
-			bad = BAD_NO_LENGTH;
-			go = false;
-		}
-		pos = 2;
-	} else if (!ber_len(s, s_len, &pos, &len)) {
-		bad = BAD_NO_LENGTH;
-		go = false;
-	} else if (len > s_len - pos) {
-		bad = BAD_WRONG_LENGTH;
-		go = false;
-	} else {
-		end = pos + len;
-	}
 
 	while (go && pos < end) {
 		tag = s[pos];
@@ -1817,6 +1825,21 @@ static struct script_result run_expanded(struct ss_context *main_ctx, const uint
 		if (bad)
 			break;
 	}
+	*posp = pos;
+	*badp = bad;
+	*gop = go;
+}
+
+/* The end of an expanded script: the chain, the Response Scripting
+ * template in out; its length */
+static size_t exp_finish(struct exp_run *r, uint8_t bad, bool go, uint8_t *out, size_t out_size, bool *error)
+{
+	struct ss_context *main_ctx = r->main_ctx;
+	const uint8_t *tar = r->tar;
+	const uint8_t *body;
+	size_t body_len, n;
+	unsigned int count;
+
 	if (bad) {
 		if (!r->count)
 			r->count = 1;
@@ -1824,7 +1847,7 @@ static struct script_result run_expanded(struct ss_context *main_ctx, const uint
 		body_put_byte_tlv(r, TAG_BAD_FORMAT, bad);
 		SS_LOGP(SREMOTECMD, LERROR, "bad format %02x in command TLV %u\n", bad, r->count);
 	}
-	res.error = bad || go == false;
+	*error = bad || go == false;
 
 	/* the context waits for the next script of a chain */
 	if (r->ctx && r->chained && r->keep && !bad) {
@@ -1880,7 +1903,105 @@ static struct script_result run_expanded(struct ss_context *main_ctx, const uint
 		memcpy(out + n, body, body_len);
 		n += body_len;
 	}
-	res.len = n;
+	return n;
+}
+
+static void exp_free(struct exp_run *r)
+{
+	if (r->ctx)
+		ss_free_ctx(r->ctx);
+	ss_memzero(r, sizeof(*r));
+	SS_FREE(r);
+}
+
+/* Keep an expanded script that waits for a PUSH in main_ctx: a copy of the
+ * script, the place where it goes on; false without memory */
+static bool exp_wait(struct exp_run *r, const uint8_t *s, size_t s_len, size_t pos, size_t end)
+{
+	struct ss_ota_push *w;
+
+	if (!cur_env || !r->main_ctx)
+		return false;
+	w = SS_ALLOC(*w);
+	if (!w)
+		return false;
+	memset(w, 0, sizeof(*w));
+	w->script = SS_ALLOC_N(s_len);
+	if (!w->script) {
+		SS_FREE(w);
+		return false;
+	}
+	memcpy(w->script, s, s_len);
+	w->script_len = s_len;
+	w->pos = pos;
+	w->end = end;
+	memcpy(w->tar, r->tar, TAR_LEN);
+	r->tar = w->tar;
+	if (r->error_action)
+		r->error_action = w->script + (r->error_action - s);
+	w->exp = r;
+	w->p = *cur_env->p;
+	memcpy(w->cntr, cur_env->p->cntr_raw, CNTR_LEN);
+	w->p.cntr_raw = w->cntr;
+	w->keys = *cur_env->keys;
+	w->originator = *cur_env->originator;
+	w->kvn = packet_kvn;
+	r->main_ctx->ota_push = w;
+	return true;
+}
+
+/* Expanded format (TS 102 226 5.2): a Command Scripting template of
+ * command TLVs; the response is a Response Scripting template with the
+ * same length coding */
+static struct script_result run_expanded(struct ss_context *main_ctx, const uint8_t *tar, const uint8_t *s,
+					 size_t s_len, uint8_t *out, size_t out_size)
+{
+	struct script_result res = { 0 };
+	struct exp_run *r = SS_ALLOC(struct exp_run);
+	size_t pos = 1, end = s_len, len;
+	uint8_t bad = 0;
+	bool go = true;
+
+	if (!r)
+		return res;
+	memset(r, 0, sizeof(*r));
+	r->main_ctx = main_ctx;
+	r->tar = tar;
+	r->tentative = SIZE_MAX;
+	r->indefinite = s[0] == TAG_CMD_SCRIPT_INDEF;
+	r->busy = main_ctx && !ss_proactive_rts(main_ctx);
+
+	if (r->indefinite) {
+		if (s_len < 2 || s[1] != 0x80) {
+			bad = BAD_NO_LENGTH;
+			go = false;
+		}
+		pos = 2;
+	} else if (!ber_len(s, s_len, &pos, &len)) {
+		bad = BAD_NO_LENGTH;
+		go = false;
+	} else if (len > s_len - pos) {
+		bad = BAD_WRONG_LENGTH;
+		go = false;
+	} else {
+		end = pos + len;
+	}
+	if (go)
+		exp_loop(r, s, &pos, end, &bad, &go);
+	if (r->push) {
+		if (exp_wait(r, s, s_len, pos, end)) {
+			res.push = true;
+			res.len = 1;
+			return res;
+		}
+		/* without memory the PUSH has no answer to wait for */
+		uint8_t rsp[2] = { SS_SW_ERR_MEMORY >> 8, SS_SW_ERR_MEMORY & 0xFF };
+
+		ss_bip_cancel(main_ctx);
+		r->push = false;
+		go = exp_rapdu(r, rsp, sizeof(rsp), false, 0);
+	}
+	res.len = exp_finish(r, bad, go, out, out_size, &res.error);
 	ss_memzero(r, sizeof(*r));
 	SS_FREE(r);
 	return res;
@@ -2454,6 +2575,54 @@ void ss_uicc_remote_cmd_receive_upd(size_t cmd_packet_len, uint8_t *cmd_packet, 
 	receive(cmd_packet_len, cmd_packet, &response_len, response, NULL, main_ctx, T_SMS_UPD, NULL, 0, NULL);
 }
 
+/* An expanded script goes on after its PUSH: the PUSH's R-APDU TLV, the
+ * commands after it, the response packet by SMS-SUBMIT */
+static void exp_push_done(struct ss_context *main_ctx, struct ss_ota_push *w, struct ss_buf *msg, uint16_t sw,
+			  const uint8_t *data, size_t len)
+{
+	struct exp_run *r = w->exp;
+	uint8_t rsp[RAPDU_MAX];
+	uint8_t bad = 0;
+	size_t n;
+	bool go, error = false;
+
+	r->push = false;
+	if (len > sizeof(rsp) - 2)
+		len = sizeof(rsp) - 2;
+	if (len)
+		memcpy(rsp, data, len);
+	rsp[len] = (uint8_t)(sw >> 8);
+	rsp[len + 1] = (uint8_t)sw;
+	go = exp_rapdu(r, rsp, len + 2, false, 0);
+	if (go) {
+		struct push_env env = { .t = T_SMS_PP, .p = &w->p, .keys = &w->keys, .originator = &w->originator };
+
+		packet_kvn = w->kvn;
+		cur_env = &env;
+		exp_loop(r, w->script, &w->pos, w->end, &bad, &go);
+		cur_env = NULL;
+		packet_kvn = 0;
+		ss_cat_re_remote_done(main_ctx);
+		if (r->push) {
+			/* the next PUSH */
+			main_ctx->ota_push = w;
+			ss_buf_free(msg);
+			return;
+		}
+	}
+	n = exp_finish(r, bad, go, msg->data + RSP_HDR_LEN + out_cc_len(&w->p), SCRIPT_RSP_MAX + 16, &error);
+	w->exp = NULL;
+	ss_memzero(r, sizeof(*r));
+	SS_FREE(r);
+	if (w->p.por == POR_ALWAYS || (w->p.por == POR_ON_ERROR && error)) {
+		msg->len = build_response(msg->data, msg->len, n, RSC_POR_OK, &w->p, &w->keys);
+		if (msg->len)
+			ss_uicc_sms_rx_send_response(main_ctx, &w->originator, msg);
+	}
+	ss_buf_free(msg);
+	push_free(w);
+}
+
 void ss_uicc_remote_cmd_push_done(struct ss_context *main_ctx, uint16_t sw, const uint8_t *data, size_t len)
 {
 	struct ss_ota_push *w = main_ctx->ota_push;
@@ -2468,6 +2637,10 @@ void ss_uicc_remote_cmd_push_done(struct ss_context *main_ctx, uint16_t sw, cons
 	msg = ss_buf_alloc(RSP_PACKET_MAX);
 	if (!msg) {
 		push_free(w);
+		return;
+	}
+	if (w->exp) {
+		exp_push_done(main_ctx, w, msg, sw, data, len);
 		return;
 	}
 	/* the PUSH's status word and additional response data (9.2) */
@@ -2522,14 +2695,22 @@ void ss_uicc_remote_cmd_push_done(struct ss_context *main_ctx, uint16_t sw, cons
 }
 
 size_t ss_uicc_remote_cmd_receive_bip(struct ss_context *main_ctx, const uint8_t *pkt, size_t len, uint8_t *rsp,
-				      size_t rsp_max)
+				      size_t rsp_max, const uint8_t *tar)
 {
 	size_t pos = 1, cpl = 0, rsp_len = rsp_max;
 	uint8_t *buf;
 
 	/* CPI '01', CPL as a BER length, then CHL to the end (TS 102 225 6) */
-	if (len < 2 || pkt[0] != BIP_CPI || !ber_len(pkt, len, &pos, &cpl) || pos + cpl != len || cpl > 0xFFFF) {
+	if (len < 2 || pkt[0] != BIP_CPI || !ber_len(pkt, len, &pos, &cpl) || pos + cpl != len || cpl > 0xFFFF ||
+	    cpl < CMD_CLEAR_LEN - 2) {
 		SS_LOGP(SREMOTECMD, LERROR, "no command packet on the BIP channel\n");
+		return 0;
+	}
+	/* the application of the CAT_TP port: its TAR only (CHL, SPI,
+	 * KIc and KID before it) */
+	if (tar && memcmp(pkt + pos + CMD_TAR - 2, tar, TAR_LEN)) {
+		SS_LOGP(SREMOTECMD, LERROR, "TAR %s on the CAT_TP port of TAR %s, discarded\n",
+			ss_hexdump(pkt + pos + CMD_TAR - 2, TAR_LEN), ss_hexdump(tar, TAR_LEN));
 		return 0;
 	}
 	/* as an SM has it: CPL on two bytes */

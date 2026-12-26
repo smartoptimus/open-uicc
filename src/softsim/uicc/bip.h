@@ -26,11 +26,12 @@ struct ss_context;
 #define SS_BIP_PUSH_TCP 0x03
 #define SS_BIP_PUSH_ID 0x04
 
-/* A PUSH command with its data: 0 when it goes on, its result then by
+/* A PUSH command with its data, sent to the application of TAR tar: 0 when
+ * it goes on, its result then by
  * ss_uicc_remote_cmd_push_done(); else the status word to answer now with
  * the additional response data in rsp (*rsp_len bytes, at most 2) */
-uint16_t ss_bip_push(struct ss_context *ctx, uint8_t p2, const uint8_t *data, size_t len, uint8_t *rsp,
-		     size_t *rsp_len);
+uint16_t ss_bip_push(struct ss_context *ctx, const uint8_t *tar, uint8_t p2, const uint8_t *data, size_t len,
+		     uint8_t *rsp, size_t *rsp_len);
 /* The PUSH waited for is not wanted any more */
 void ss_bip_cancel(struct ss_context *ctx);
 /* EVENT DOWNLOAD Data available or Channel status (TS 102 223 7.5.10,

@@ -528,7 +528,9 @@ stored one) with AES-128 keys of version 3 (KIc `00112233…ff`, KID `01234567 8
 01234567 01234567`), Triple DES with three keys (version 1), two keys (2), DES (4) and
 a DES-ECB KIc (5); TAR `B00012` with MSL `01` (a redundancy check is enough), no keys;
 TAR `000000` (remote application management on the ISD) with MSL `16` and Triple DES
-keys of two keys, version 6 (KIc `d1d2…d8 e1e2…e8`, KID `c1c2…c8 d8d7…d1`). Remote
+keys of two keys, version 6 (KIc `d1d2…d8 e1e2…e8`, KID `c1c2…c8 d8d7…d1`); TAR
+`B20200`, the Multiplexing application of TS 102 225 (PUSH for a TCP connection or a
+CAT_TP link whose packets go by TAR), MSL `16` with the AES-128 keys of version 3. Remote
 application management requires a cryptographic checksum whatever the MSL says.
 The test keys are in [`profile/perso.apdu`](../profile/perso.apdu). All records of one
 TAR must have the same MSL; the first record of the TAR gives it.
@@ -580,7 +582,7 @@ Linear fixed, 11-byte records, `struct cntr_record` in `uicc_remote_cmd.c`.
 When the counter reaches `FFFFFFFFFF`, the TAR is blocked (PoR status `04`). A record is
 needed only for the counter modes that check the counter (SPI1 b5b4 `10`, `11`); with
 `00` and `01` the counter is ignored and not stored (TS 102 225 §5.1.4).
-Default: `B00011`, `B00012` and `000000`, each with the exact TAR, and `C00000` with
+Default: `B00011`, `B00012`, `000000` and `B20200`, each with the exact TAR, and `C00000` with
 mask `F00000`: one counter for the TARs of toolkit applications (TS 31.130 formatted
 events). A toolkit application's TAR needs no record in `a004`: its MSL comes from the
 toolkit parameters of INSTALL, its keys from the key sets of `a00f`.

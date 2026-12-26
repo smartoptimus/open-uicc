@@ -50,9 +50,11 @@ void ss_uicc_remote_cmd_receive_upd(size_t cmd_packet_len, uint8_t *cmd_packet, 
 
 /* A command packet on the card's own CAT_TP link or TCP connection (TS 102
  * 225 6, 7: CPI '01' and CPL as a BER length): the response packet (RPI
- * '02') in rsp, its length, 0 for none */
+ * '02') in rsp, its length, 0 for none. tar: the application the link's
+ * CAT_TP port addresses (only packets for its TAR), NULL for addressing
+ * by TAR */
 size_t ss_uicc_remote_cmd_receive_bip(struct ss_context *main_ctx, const uint8_t *pkt, size_t len, uint8_t *rsp,
-				      size_t rsp_max);
+				      size_t rsp_max, const uint8_t *tar);
 /* The result of the PUSH a script waits for (TS 102 226 9.2): its status
  * word and additional response data. The script goes on; at its end the
  * response packet goes by SMS-SUBMIT to the originator of the SM. */

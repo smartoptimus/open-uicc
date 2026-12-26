@@ -612,3 +612,9 @@ CC BY-SA 4.0.
   of no whole blocks. Tests: `bip_test` (vectors of `gen_vectors.py`: the terminal and the
   server side worked out with Python's cryptography), the card test `ota/bip` (feature
   `bip`).
+- BIP for remote management, completed: PUSH in the expanded format too (TS 102 226 §9.2 with
+  §5.2: the script waits for it, its R-APDU TLV in the Response Scripting template); CAT_TP
+  port addressing (TS 102 225 §6): on a link opened by PUSH to an application only its
+  packets are run, by TAR when the PUSH went to the Multiplexing application (TAR `B20200`,
+  TS 101 220 annex D), on TCP always by TAR (§7). The test profile has TAR `B20200` (AES,
+  key version 3) in `a004` and its counter in `a005`.

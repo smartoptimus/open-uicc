@@ -113,8 +113,9 @@ What the card does
   102 127: SYN with the identification, window of one PDU, segmentation, retransmission
   with TIMER MANAGEMENT, RST), a TCP connection, or sends the identification packet; the
   script waits for the result and its PoR goes by SMS; command packets on the link or the
-  connection (TS 102 225 §6, §7) are run and answered the same way (compact format for
-  the PUSH script).
+  connection (TS 102 225 §6, §7) are run and answered the same way: on the link opened by
+  PUSH to the Multiplexing application (TAR `B20200`) and on TCP by TAR, otherwise for the
+  application the link's CAT_TP port belongs to; PUSH in the compact and the expanded format.
 
 **GlobalPlatform**
 - Issuer Security Domain (Card Specification v2.3): GET DATA, GET STATUS, INSTALL
@@ -183,7 +184,7 @@ What the card does
   RETRIEVE DATA and SET DATA of BER-TLV files.
 
 **Not there (yet)**: of the Java Card platform the other optional packages; of the
-`uicc.usim.*` API of TS 31.130 the SUCI of a calculator in the 5G NSWO context; SCP81, the CAT_TP ports of other applications (TAR addressing only), eUICC (SGP.22/32); COMP128-2
+`uicc.usim.*` API of TS 31.130 the SUCI of a calculator in the 5G NSWO context; SCP81, more than one card-owned BIP channel at a time, eUICC (SGP.22/32); COMP128-2
 and COMP128-3 for the SIM's RUN GSM ALGORITHM (described for implementers in
 [docs/comp128-2-3.md](docs/comp128-2-3.md)).
 

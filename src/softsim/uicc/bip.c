@@ -92,6 +92,9 @@
 
 #define QUEUE 12
 
+/* the Multiplexing application (TS 101 220 annex D) */
+static const uint8_t multiplexing_tar[3] = { 0xB2, 0x02, 0x00 };
+
 enum bip_state {
 	/* OPEN CHANNEL sent */
 	BIP_OPENING,
@@ -115,6 +118,11 @@ struct ss_bip {
 	uint16_t buffer_size;
 	/* the PUSH whose result the script waits for (P2), 0 for none */
 	uint8_t push;
+	/* the application that opened the CAT_TP link: its CAT_TP port
+	 * addresses it, unless it is the Multiplexing application, whose
+	 * link and TCP connections forward packets by TAR (TS 102 225 6, 7) */
+	uint8_t tar[3];
+	bool by_tar;
 	/* proactive commands still to issue, and the one issued */
 	struct proactive_cmd q[QUEUE];
 	unsigned int q_len;
@@ -301,7 +309,7 @@ static void link_closed(struct ss_context *ctx, struct ss_bip *b)
 /* A command packet: its response packet, or 0 */
 static size_t run_packet(struct ss_context *ctx, struct ss_bip *b, const uint8_t *pkt, size_t len)
 {
-	return ss_uicc_remote_cmd_receive_bip(ctx, pkt, len, b->packet, sizeof(b->packet));
+	return ss_uicc_remote_cmd_receive_bip(ctx, pkt, len, b->packet, sizeof(b->packet), b->by_tar ? NULL : b->tar);
 }
 
 /* A CAT_TP PDU from the peer */
@@ -583,6 +591,8 @@ static uint16_t open_channel(struct ss_context *ctx, uint8_t p2, const uint8_t *
 		return SS_SW_ERR_MEMORY;
 	b->state = BIP_OPENING;
 	b->tcp = p2 == SS_BIP_PUSH_TCP || proto == PROTO_TCP;
+	/* TCP: packets by TAR (TS 102 225 7) */
+	b->by_tar = b->tcp;
 	b->push = p2;
 	queue(b, cmd, n, TOC_OPEN, true);
 	issue(ctx);
@@ -610,7 +620,7 @@ static size_t iccid(uint8_t *out, size_t max)
 
 /* PUSH '02': the SYN of a CAT_TP link on the UDP channel (TS 102 226
  * 9.2.2) */
-static uint16_t open_link(struct ss_context *ctx, const uint8_t *data, size_t len)
+static uint16_t open_link(struct ss_context *ctx, const uint8_t *tar, const uint8_t *data, size_t len)
 {
 	struct ss_bip *b = ctx->bip;
 	const uint8_t *v;
@@ -656,6 +666,8 @@ static uint16_t open_link(struct ss_context *ctx, const uint8_t *data, size_t le
 	b->link = true;
 	b->in_len = 0;
 	b->push = SS_BIP_PUSH_CATTP;
+	memcpy(b->tar, tar, sizeof(b->tar));
+	b->by_tar = !memcmp(tar, multiplexing_tar, sizeof(b->tar));
 	issue(ctx);
 	return 0;
 }
@@ -693,7 +705,8 @@ static uint16_t send_id(struct ss_context *ctx, const uint8_t *data, size_t len)
 	return 0;
 }
 
-uint16_t ss_bip_push(struct ss_context *ctx, uint8_t p2, const uint8_t *data, size_t len, uint8_t *rsp, size_t *rsp_len)
+uint16_t ss_bip_push(struct ss_context *ctx, const uint8_t *tar, uint8_t p2, const uint8_t *data, size_t len,
+		     uint8_t *rsp, size_t *rsp_len)
 {
 	uint16_t sw;
 
@@ -703,7 +716,7 @@ uint16_t ss_bip_push(struct ss_context *ctx, uint8_t p2, const uint8_t *data, si
 	case SS_BIP_PUSH_TCP:
 		return open_channel(ctx, p2, data, len);
 	case SS_BIP_PUSH_CATTP:
-		sw = open_link(ctx, data, len);
+		sw = open_link(ctx, tar, data, len);
 		/* the SYN not sent: '6F00' with the reason as additional
 		 * response data (9.2.2) */
 		if ((sw >> 8) == 0x01) {

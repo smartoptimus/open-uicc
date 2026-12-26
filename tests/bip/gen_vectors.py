@@ -45,6 +45,7 @@ KIC = bytes.fromhex("010203040506070811121314151617182122232425262728")
 KID = bytes.fromhex("313233343536373841424344454647485152535455565758")
 KEYS = 0x19  # key version 1, Triple DES with three keys
 ICCID = bytes.fromhex("00112233445566778899")
+MUX = bytes.fromhex("b20200")  # the Multiplexing application (AES, key version 3)
 TIMER = 8  # the highest timer, no application has one
 
 
@@ -78,12 +79,38 @@ def cmac8(data):
     return c.finalize()[:8]
 
 
-def aes_bip_packet(cntr, cmds):
-    """a command packet on CAT_TP with the AES keys: the header before the
-    ciphered part is no whole block"""
+def aes_secured(prefix_fn, tar, spi2, cntr, cmds):
     data = bytes.fromhex(cmds)
     pad = (16 - (6 + 8 + len(data)) % 16) % 16
-    clear = bytes([21, 0x16, 0x19, AES_KEYS, AES_KEYS]) + TAR
+    clear = bytes([21, 0x16, spi2, AES_KEYS, AES_KEYS]) + tar
+    pre = prefix_fn(len(clear) + 6 + 8 + len(data) + pad)
+    tail = cntr.to_bytes(5, "big") + bytes([pad])
+    body = data + b"\0" * pad
+    return pre + clear + aes_cbc(tail + cmac8(pre + clear + tail + body) + body)
+
+
+def aes_sms_packet(tar, cntr, cmds, spi2):
+    return bytes([0x02, 0x70, 0x00]) + aes_secured(lambda n: n.to_bytes(2, "big"), tar, spi2, cntr, cmds)
+
+
+def aes_response(tar, cntr, rsc, data, bip=False):
+    pad = (16 - (5 + 2 + 8 + len(data)) % 16) % 16
+    rpl = 1 + 3 + 5 + 2 + 8 + len(data) + pad
+    pre = bytes([0x02]) + ber(rpl) if bip else bytes([0x02, 0x71, 0x00]) + rpl.to_bytes(2, "big")
+    hdr = pre + bytes([18]) + tar + cntr.to_bytes(5, "big") + bytes([pad, rsc])
+    body = data + b"\0" * pad
+    n = len(hdr) - 7
+    pkt = hdr + cmac8(hdr + body) + body
+    return pkt[:n] + aes_cbc(pkt[n:])
+
+
+def aes_bip_packet(cntr, cmds, tar=None):
+    """a command packet on CAT_TP with the AES keys: the header before the
+    ciphered part is no whole block"""
+    tar = tar or TAR
+    data = bytes.fromhex(cmds)
+    pad = (16 - (6 + 8 + len(data)) % 16) % 16
+    clear = bytes([21, 0x16, 0x19, AES_KEYS, AES_KEYS]) + tar
     pre = bytes([0x01]) + ber(len(clear) + 6 + 8 + len(data) + pad)
     tail = cntr.to_bytes(5, "big") + bytes([pad])
     body = data + b"\0" * pad
@@ -335,7 +362,14 @@ deliver("command packet with AES keys", 1, aes_pdu, send_data(1, card_aes))
 sent("response packet with AES keys", 1, card_aes, timer_start())
 timer("response packet with AES keys")
 deliver("ACK of it", 1, pdu(ACK, SERVER_PORT, CARD_PORT, srv + 4, isn + 2, 4), None)
-deliver("RST", 1, pdu(RST | ACK, SERVER_PORT, CARD_PORT, srv + 4, isn + 2, 0, b"\x00"), close_channel(1))
+# the link was opened by PUSH to TAR B00011: its CAT_TP port addresses that
+# application (TS 102 225 6), a packet for another TAR is not run
+muxp = aes_bip_packet(1, "00a4000c023f00", MUX)
+card_ack3 = pdu(ACK, CARD_PORT, SERVER_PORT, isn + 3, srv + 4, 1)
+deliver("packet for TAR B20200 on the port of TAR B00011: not run", 1,
+        pdu(ACK, SERVER_PORT, CARD_PORT, srv + 4, isn + 2, 4, data=muxp), send_data(1, card_ack3))
+sent("only acknowledged", 1, card_ack3)
+deliver("RST", 1, pdu(RST | ACK, SERVER_PORT, CARD_PORT, srv + 5, isn + 2, 0, b"\x00"), close_channel(1))
 fetch("CLOSE CHANNEL", close_channel(1))
 step("CLOSE CHANNEL: TERMINAL RESPONSE", tr(0x41, 0x00))
 step("Data available on the closed channel: no owner", data_available(1, 4))
@@ -344,14 +378,14 @@ step("Data available on the closed channel: no owner", data_available(1, 4))
 TCP_OPEN = bytes.fromhex("350103") + bytes.fromhex("3c03021f90") + bytes.fromhex("3e05210a000001")
 script = "80ec0103" + "%02x" % len(TCP_OPEN) + TCP_OPEN.hex() + "80ec010400"
 oc = proactive(0x40, 0x01, 0x82, TCP_OPEN)
-notice = response(103, 0x0B, b"")
-step("SMS-PP: PUSH TCP connection, PUSH identification packet (PoR announced)",
-     envelope_sms(sms_packet(103, script, 0x19)), notice.hex() + announce(oc))
+notice = aes_response(MUX, 2, 0x0B, b"")
+step("SMS-PP to TAR B20200: PUSH TCP connection, PUSH identification packet (PoR announced)",
+     envelope_sms(aes_sms_packet(MUX, 2, script, 0x19)), notice.hex() + announce(oc))
 fetch("OPEN CHANNEL (TCP)", oc)
 idp = bytes([0x03, 2 + len(ICCID), 0xB6, len(ICCID)]) + ICCID
 step("OPEN CHANNEL: TERMINAL RESPONSE, channel 2", tr(0x40, 0x01, b"\x00", status(2), tlv(0x35, b"\x03"),
                                                        tlv(0x39, b"\x05\x78")), announce(send_data(2, idp)))
-por = response(103, 0x00, bytes.fromhex("029000"))
+por = aes_response(MUX, 2, 0x00, bytes.fromhex("029000"))
 sent("identification packet", 2, idp, SM)
 step("SEND SHORT MESSAGE: the response packet", "fetch", ".." + por.hex() + "9000")
 step("SEND SHORT MESSAGE: TERMINAL RESPONSE", tr(0x13, 0x00))
@@ -366,6 +400,11 @@ r6 = response(106, 0x00, bytes.fromhex("029000"), bip=True)
 deliver("two command packets in one RECEIVE DATA", 2, two, send_data(2, r5))
 sent("first response packet", 2, r5, send_data(2, r6))
 sent("second response packet", 2, r6)
+# on TCP packets go by TAR (TS 102 225 7)
+muxp = aes_bip_packet(3, "00a4000c023f00", MUX)
+rmux = aes_response(MUX, 3, 0x00, bytes.fromhex("019000"), bip=True)
+deliver("command packet for TAR B20200 on TCP", 2, muxp, send_data(2, rmux))
+sent("its response packet", 2, rmux)
 step("Channel status: link dropped", channel_status(2, 0x05), announce(close_channel(2)))
 fetch("CLOSE CHANNEL", close_channel(2))
 step("CLOSE CHANNEL: TERMINAL RESPONSE", tr(0x41, 0x00))
@@ -414,7 +453,27 @@ por = response(116, 0x00, bytes.fromhex("016f00") + bytes.fromhex("83023a02"))
 step("OPEN CHANNEL fails: the Result TLV in the response packet", tr(0x40, 0x01, b"\x3a\x02"), "91??")
 step("SEND SHORT MESSAGE: the response packet", "fetch", ".." + por.hex() + "9000")
 step("SEND SHORT MESSAGE: TERMINAL RESPONSE", tr(0x13, 0x00))
-step("SMS-PP: PUSH open channel again", envelope_sms(sms_packet(117, "80ec0101%02x" % len(push_open)
+# PUSH in the expanded format (TS 102 226 9.2 with 5.2): the script waits
+# for it and goes on
+def capdu(h):
+    return tlv(0x22, bytes.fromhex(h))
+
+
+exp = capdu("80ec0101%02x" % len(push_open) + push_open.hex()) + capdu("00a4000c023f00")
+oc = proactive(0x40, 0x01, 0x82, push_open)
+step("SMS-PP: expanded script with PUSH open channel and SELECT", envelope_sms(sms_packet(118, (tlv(0xAA, exp)).hex(),
+                                                                                         0x39)), announce(oc))
+fetch("OPEN CHANNEL", oc)
+step("OPEN CHANNEL: TERMINAL RESPONSE, channel 4", tr(0x40, 0x01, b"\x00", status(4), tlv(0x35, BEARER[2:]),
+                                                       tlv(0x39, b"\x05\x78")), "91??")
+step("SEND SHORT MESSAGE: the Response Scripting template", "fetch",
+     ".." + response(118, 0x00, tlv(0xAB, bytes.fromhex("800102") + tlv(0x23, b"\x90\x00"))).hex() + "9000")
+step("SEND SHORT MESSAGE: TERMINAL RESPONSE", tr(0x13, 0x00))
+step("Channel status: link dropped", channel_status(4, 0x05), announce(close_channel(4)))
+fetch("CLOSE CHANNEL", close_channel(4))
+step("CLOSE CHANNEL: TERMINAL RESPONSE", tr(0x41, 0x00))
+oc = proactive(0x40, 0x01, 0x82, push_open)
+step("SMS-PP: PUSH open channel again", envelope_sms(sms_packet(119, "80ec0101%02x" % len(push_open)
                                                                  + push_open.hex(), 0x39)), announce(oc))
 fetch("OPEN CHANNEL", oc)
 step("card reset while the script waits", "reset", None)
