@@ -14,5 +14,36 @@ EXTERNAL AUTHENTICATE with the new keys: 9000
 INITIALIZE UPDATE KVN 20, sequence counter 0002: 9000
 EXTERNAL AUTHENTICATE, wrong host cryptogram: 6300
 INITIALIZE UPDATE KVN 20, sequence counter 0002: 9000
-EXTERNAL AUTHENTICATE with R-MAC (SL 11): 6a86
+EXTERNAL AUTHENTICATE with R-MAC (SL 11): 9000
+GET STATUS ISD (C-MAC, R-MAC): 9000
+GET STATUS of no application (R-MAC of an error): 6a88
+BEGIN R-MAC SESSION in an R-MAC session: 6985
+END R-MAC SESSION, the R-MAC kept: 9000
+END R-MAC SESSION, ended: 9000
+GET STATUS without R-MAC: 9000
+END R-MAC SESSION without one: 6a88
+INITIALIZE UPDATE KVN 20, sequence counter 0003: 9000
+EXTERNAL AUTHENTICATE (SL 01): 9000
+BEGIN R-MAC SESSION (P1 00): 9000
+GET STATUS ISD in the R-MAC session: 9000
+END R-MAC SESSION: the R-MAC: 9000
+BEGIN R-MAC SESSION, data too long: 6a80
+BEGIN R-MAC SESSION, wrong P1: 6a86
+INITIALIZE UPDATE KVN 20, sequence counter 0004: 9000
+EXTERNAL AUTHENTICATE (SL 03): 9000
+BEGIN R-MAC SESSION (P1 10): 9000
+GET STATUS ISD (C-DECRYPTION, R-MAC): 9000
+INITIALIZE UPDATE KVN 20, sequence counter 0005: 9000
+EXTERNAL AUTHENTICATE level 12 refused: 6a86
+SecureChannel INITIALIZE UPDATE: 9000
+SecureChannel EXTERNAL AUTHENTICATE (SL 01): 9000
+SecureChannel unwrap and wrap without R-MAC: 9000
+SecureChannel setSecurityLevel C-MAC and R-MAC: 9000
+SecureChannel unwrap and wrap (R-MAC): 9000
+SecureChannel setSecurityLevel C-MAC only: 9000
+SecureChannel setSecurityLevel below the session's: 6985
+SecureChannel BEGIN R-MAC SESSION (P1 10): 9000
+SecureChannel unwrap and wrap in the R-MAC session: 9000
+SecureChannel END R-MAC SESSION: 9000
+SecureChannel unwrap and wrap after it: 9000
 done

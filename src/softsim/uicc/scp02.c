@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: CC-BY-SA-4.0
  *
  * Card side of Secure Channel Protocol '02' (GlobalPlatform Card
- * Specification v2.3.1 annex E), option "i" = '15', see scp02.h:
+ * Specification v2.3.1 annex E), option "i" = '35', see scp02.h:
  *
  * - session keys: Triple DES CBC of the derivation data (constant,
  *   sequence counter, 12 bytes '00') with the static key (E.4.1);
@@ -16,7 +16,10 @@
  *   the first half of the C-MAC key (E.3.2, E.3.4);
  * - C-DECRYPTION: Triple DES CBC with S-ENC and a zero ICV of the padded
  *   data field (E.4.6);
- * - sensitive data: Triple DES ECB with the DEK session key (E.4.7).
+ * - sensitive data: Triple DES ECB with the DEK session key (E.4.7);
+ * - R-MAC: single DES plus final Triple DES MAC with the R-MAC session key
+ *   (constant '0102') over the stripped command and the response, from the
+ *   last R-MAC (E.3.2, E.4.5).
  */
 
 #include <stdbool.h>
@@ -33,6 +36,7 @@
 static const uint8_t DC_C_MAC[2] = { 0x01, 0x01 };
 static const uint8_t DC_S_ENC[2] = { 0x01, 0x82 };
 static const uint8_t DC_DEK[2] = { 0x01, 0x81 };
+static const uint8_t DC_R_MAC[2] = { 0x01, 0x02 };
 
 static void derive(uint8_t out[SCP02_KEY_LEN], const uint8_t key[SCP02_KEY_LEN], const uint8_t constant[2],
 		   const uint8_t seq[2])
@@ -109,6 +113,7 @@ void ss_scp02_session_init(struct ss_scp02_session *s, const struct ss_scp02_key
 	derive(s->s_enc, keys->enc, DC_S_ENC, seq);
 	derive(s->c_mac, keys->mac, DC_C_MAC, seq);
 	derive(s->s_dek, keys->dek, DC_DEK, seq);
+	derive(s->r_mac, keys->mac, DC_R_MAC, seq);
 	memcpy(s->seq, seq, 2);
 	memcpy(s->host_challenge, host_challenge, SCP02_BLOCK);
 	memcpy(s->card_challenge, card_challenge, SCP02_CHALLENGE);
@@ -188,6 +193,68 @@ int ss_scp02_external_authenticate(struct ss_scp02_session *s, uint8_t cla, uint
 		return -1;
 	s->security_level = security_level;
 	s->state = SS_SCP02_AUTHENTICATED;
+	/* the R-MAC chain starts with this C-MAC; EXTERNAL AUTHENTICATE is not
+	 * in it */
+	memcpy(s->r_icv, s->icv, SCP02_BLOCK);
+	s->rmac = s->rmac_each = (security_level & SCP02_SL_RMAC) != 0;
+	s->rcmd_len = 0;
+	return 0;
+}
+
+void ss_scp02_rmac_begin(struct ss_scp02_session *s, bool each)
+{
+	s->rmac = true;
+	s->rmac_each = each;
+}
+
+void ss_scp02_rmac_end(struct ss_scp02_session *s)
+{
+	s->rmac = false;
+	s->rmac_each = false;
+	s->rcmd_len = 0;
+}
+
+void ss_scp02_rmac_command(struct ss_scp02_session *s, uint8_t cla, uint8_t ins, uint8_t p1, uint8_t p2,
+			   const uint8_t *data, size_t lc)
+{
+	if (!s->rmac || lc > 255)
+		return;
+	/* the logical channel and secure messaging taken out */
+	s->rcmd[0] = (uint8_t)(cla & 0x80);
+	s->rcmd[1] = ins;
+	s->rcmd[2] = p1;
+	s->rcmd[3] = p2;
+	s->rcmd[4] = (uint8_t)lc;
+	if (lc)
+		memcpy(s->rcmd + 5, data, lc);
+	s->rcmd_len = (uint16_t)(5 + lc);
+}
+
+int ss_scp02_rmac_response(struct ss_scp02_session *s, const uint8_t *rsp, size_t len, uint16_t sw,
+			   uint8_t mac[SCP02_BLOCK])
+{
+	uint8_t msg[5 + 255 + 1 + 256 + 2];
+	bool data = (sw >> 8) == 0x90 || (sw >> 8) == 0x61 || (sw >> 8) == 0x62 || (sw >> 8) == 0x63;
+	size_t n;
+
+	if (!s->rmac || !s->rcmd_len || len > 256)
+		return -1;
+	memcpy(msg, s->rcmd, s->rcmd_len);
+	n = s->rcmd_len;
+	if (data) {
+		msg[n++] = (uint8_t)len;
+		if (len)
+			memcpy(msg + n, rsp, len);
+		n += len;
+	} else {
+		msg[n++] = 0x00;
+	}
+	msg[n++] = (uint8_t)(sw >> 8);
+	msg[n++] = (uint8_t)sw;
+	retail_mac(mac, s->r_mac, s->r_icv, msg, n);
+	memcpy(s->r_icv, mac, SCP02_BLOCK);
+	s->rcmd_len = 0;
+	ss_memzero(msg, sizeof(msg));
 	return 0;
 }
 

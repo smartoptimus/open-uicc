@@ -113,7 +113,7 @@ What the card does
 - Issuer Security Domain (Card Specification v2.3): GET DATA, GET STATUS, INSTALL
   (also [for personalization], with STORE DATA passed to the application),
   LOAD, DELETE, SET STATUS, PUT KEY (AES and DES key sets, OTA key sets); SCP02 (option
-  `15`: C-MAC, C-DECRYPTION) with DES key sets, also on the OTA key sets; SCP03 with AES-128/192/256 and all security
+  `35`: C-MAC, C-DECRYPTION, R-MAC from EXTERNAL AUTHENTICATE or BEGIN/END R-MAC SESSION) with DES key sets, also on the OTA key sets; SCP03 with AES-128/192/256 and all security
   levels.
 - Card applications in C next to the file system, selected by AID on any channel,
   and an interface for a virtual machine to load code.
@@ -160,7 +160,7 @@ What the card does
 `uicc.usim.*` API of TS 31.130 the SUCI of a calculator in the 5G NSWO context, Java Card
 RMI and extended length APDUs; access
 rules from the file system (ARF) in the ARA-M's answers,
-R-MAC for SCP02 and SCP81, supplementary security domains, BIP, eUICC (SGP.22/32); COMP128-2
+SCP81, supplementary security domains, BIP, eUICC (SGP.22/32); COMP128-2
 and COMP128-3 for the SIM's RUN GSM ALGORITHM (described for implementers in
 [docs/comp128-2-3.md](docs/comp128-2-3.md)).
 

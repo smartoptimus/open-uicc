@@ -3,14 +3,18 @@
  *
  * Issuer Security Domain (GlobalPlatform Card Specification v2.3, chapters
  * 7, 9 and 11) with Secure Channel Protocol '03' (Amendment D) and '02'
- * (annex E, option '15'):
+ * (annex E, option '35'):
  *
  * - INITIALIZE UPDATE / EXTERNAL AUTHENTICATE open a secure channel session;
  *   the key set named by P1 decides the protocol: an AES key set SCP03 at
  *   security level '00', '01', '03', '11', '13' or '33', a DES key set SCP02
- *   at '00', '01' or '03'. The session belongs to the logical channel. Once
+ *   at '00', '01', '03', '10', '11' or '13'. The session belongs to the
+ *   logical channel. Once
  *   a level with C-MAC is set, every command must carry secure messaging; a
  *   missing or wrong C-MAC closes the session ('6982').
+ * - SCP02 R-MAC (E.4.5): from EXTERNAL AUTHENTICATE in each response, or
+ *   an R-MAC session of BEGIN R-MAC SESSION (in each response or only in
+ *   the one of END R-MAC SESSION); errors are in the chain but carry none.
  * - GET DATA: card recognition data ('66'), key information template
  *   ('E0'), sequence counter ('C1').
  * - Card content management, only in a session with C-MAC: GET STATUS (TLV
@@ -62,6 +66,8 @@
 #define INS_PUT_KEY 0xD8
 #define INS_SET_STATUS 0xF0
 #define INS_STORE_DATA 0xE2
+#define INS_BEGIN_RMAC 0x7A
+#define INS_END_RMAC 0x78
 
 #define SW_AUTH_FAILED 0x6300
 #define SW_MORE_DATA 0x6310
@@ -482,14 +488,16 @@ static uint16_t initialize_update_scp02(struct isd_session *isd, struct ss_apple
 }
 
 /* EXTERNAL AUTHENTICATE of SCP02 (E.5.2): security level '00', '01' or
- * '03'; the sequence counter of the key set counts the session */
+ * '03', with R-MAC ('1x'); the sequence counter of the key set counts the
+ * session */
 static uint16_t external_authenticate_scp02(struct isd_session *isd, struct ss_applet_cmd *cmd)
 {
 	struct keyset_rec ks;
 	uint8_t sl = cmd->p1;
 	unsigned int seq;
 
-	if (cmd->p2 != 0x00 || !(sl == 0x00 || sl == 0x01 || sl == 0x03)) {
+	if (cmd->p2 != 0x00 ||
+	    !((sl & ~SCP02_SL_RMAC) == 0x00 || (sl & ~SCP02_SL_RMAC) == 0x01 || (sl & ~SCP02_SL_RMAC) == 0x03)) {
 		session_abort(isd);
 		return SS_SW_ERR_P1P2_INCORRECT;
 	}
@@ -2051,6 +2059,57 @@ static void sc_abort(struct app_sc *sc)
 	session_abort(&sc->isd);
 }
 
+static uint16_t begin_rmac(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc);
+static uint16_t end_rmac(struct isd_session *isd, struct ss_applet_cmd *cmd, size_t lc);
+
+/* BEGIN or END R-MAC SESSION of an SCP02 session through processSecurity(),
+ * with the C-MAC of the session level */
+static uint16_t sc_rmac_command(struct app_sc *sc, uint8_t channel, const uint8_t *apdu, size_t len, uint8_t *rsp,
+				size_t rsp_max, size_t *rsp_len)
+{
+	struct ss_applet_cmd cmd;
+	uint8_t data[256], out[SCP02_BLOCK + 2];
+	size_t lc = len > 5 ? apdu[4] : 0;
+	uint16_t sw;
+	bool sm = ss_apdu_cla_sm(apdu[0]) != 0;
+
+	if (sc->isd.scp02.state != SS_SCP02_AUTHENTICATED)
+		return SS_SW_ERR_REF_NOT_FOUND;
+	memcpy(data, apdu + 5, lc);
+	if (sc->isd.scp02.security_level & SCP02_SL_CMAC) {
+		if (!sm || ss_scp02_unwrap(&sc->isd.scp02, apdu[0], apdu[1], apdu[2], apdu[3], data, &lc) < 0) {
+			sc_abort(sc);
+			return SS_SW_ERR_SECURITY_STATUS;
+		}
+	}
+	memset(&cmd, 0, sizeof(cmd));
+	cmd.cla = apdu[0];
+	cmd.ins = apdu[1];
+	cmd.p1 = apdu[2];
+	cmd.p2 = apdu[3];
+	cmd.channel = channel;
+	cmd.data = data;
+	cmd.lc = lc;
+	cmd.rsp = out;
+	cmd.rsp_max = sizeof(out);
+	if (cmd.ins == INS_BEGIN_RMAC) {
+		sw = begin_rmac(&sc->isd, &cmd, data, lc);
+		if (sc->isd.scp02.rcmd_len) {
+			uint8_t mac[SCP02_BLOCK];
+
+			ss_scp02_rmac_response(&sc->isd.scp02, NULL, 0, sw, mac);
+		}
+	} else {
+		sw = end_rmac(&sc->isd, &cmd, lc);
+	}
+	if (cmd.rsp_len > rsp_max)
+		return SS_SW_ERR_MEMORY;
+	memcpy(rsp, out, cmd.rsp_len);
+	*rsp_len = cmd.rsp_len;
+	ss_memzero(data, sizeof(data));
+	return sw;
+}
+
 uint16_t ss_gp_sc_process(uint8_t channel, const uint8_t *aid, size_t aid_len, const uint8_t *apdu, size_t len,
 			  uint8_t *rsp, size_t rsp_max, size_t *rsp_len)
 {
@@ -2065,7 +2124,8 @@ uint16_t ss_gp_sc_process(uint8_t channel, const uint8_t *aid, size_t aid_len, c
 		return SS_SW_ERR_LENGTH;
 	if (!(apdu[0] & 0x80))
 		return SS_SW_ERR_CLA;
-	if (apdu[1] != INS_INITIALIZE_UPDATE && apdu[1] != INS_EXTERNAL_AUTHENTICATE)
+	if (apdu[1] != INS_INITIALIZE_UPDATE && apdu[1] != INS_EXTERNAL_AUTHENTICATE && apdu[1] != INS_BEGIN_RMAC &&
+	    apdu[1] != INS_END_RMAC)
 		return SS_SW_ERR_INS;
 	lc = len > 4 ? apdu[4] : 0;
 	if (len != (lc ? 5 + lc : len) || (len > 5 && len != 5 + lc))
@@ -2073,6 +2133,8 @@ uint16_t ss_gp_sc_process(uint8_t channel, const uint8_t *aid, size_t aid_len, c
 	sc = sc_get(channel, aid, aid_len, true, &sw);
 	if (!sc)
 		return sw;
+	if (apdu[1] == INS_BEGIN_RMAC || apdu[1] == INS_END_RMAC)
+		return sc_rmac_command(sc, channel, apdu, len, rsp, rsp_max, rsp_len);
 	memset(&cmd, 0, sizeof(cmd));
 	cmd.cla = apdu[0];
 	cmd.ins = apdu[1];
@@ -2125,6 +2187,9 @@ int ss_gp_sc_unwrap(uint8_t channel, const uint8_t *aid, size_t aid_len, uint8_t
 			sc_abort(sc);
 			return -SS_SW_ERR_SECURITY_STATUS;
 		}
+		if (sc && sc->isd.scp02.state == SS_SCP02_AUTHENTICATED)
+			ss_scp02_rmac_command(&sc->isd.scp02, cla, apdu[1], apdu[2], apdu[3], apdu + 5,
+					      len > 5 ? apdu[4] : 0);
 		return (int)len;
 	}
 	if (!(level & SCP03_SL_CMAC))
@@ -2142,6 +2207,8 @@ int ss_gp_sc_unwrap(uint8_t channel, const uint8_t *aid, size_t aid_len, uint8_t
 		sc_abort(sc);
 		return -SS_SW_ERR_SECURITY_STATUS;
 	}
+	if (sc->isd.scp02.state == SS_SCP02_AUTHENTICATED)
+		ss_scp02_rmac_command(&sc->isd.scp02, cla, apdu[1], apdu[2], apdu[3], apdu + 5, lc);
 	/* the class byte without the secure messaging indication */
 	apdu[0] = (cla & 0x40) ? (uint8_t)(cla & ~0x20) : (uint8_t)(cla & ~0x0C);
 	apdu[4] = (uint8_t)lc;
@@ -2165,6 +2232,19 @@ int ss_gp_sc_wrap(uint8_t channel, const uint8_t *aid, size_t aid_len, uint8_t *
 		return -SS_SW_ERR_CONDITIONS;
 	sw = (uint16_t)(rsp[len - 2] << 8 | rsp[len - 1]);
 	len -= 2;
+	/* the R-MAC of SCP02 after the data */
+	if (sc && sc->isd.scp02.state == SS_SCP02_AUTHENTICATED && sc->isd.scp02.rcmd_len) {
+		uint8_t mac[SCP02_BLOCK];
+		bool each = sc->isd.scp02.rmac_each;
+
+		if (ss_scp02_rmac_response(&sc->isd.scp02, rsp, len, sw, mac) == 0 && each && ss_sw_is_successful(sw)) {
+			if (len + SCP02_BLOCK > max)
+				return -SS_SW_ERR_MEMORY;
+			memcpy(rsp + len, mac, SCP02_BLOCK);
+			len += SCP02_BLOCK;
+		}
+		return (int)len;
+	}
 	if (!(level & (SCP03_SL_RMAC | SCP03_SL_RENC)) || sc->isd.scp.state != SS_SCP03_AUTHENTICATED)
 		return (int)len;
 	n = ss_scp03_wrap_response(&sc->isd.scp, rsp, len, max, sw);
@@ -2226,13 +2306,19 @@ int ss_gp_sc_set_level(uint8_t channel, const uint8_t *aid, size_t aid_len, uint
 		return -SS_SW_ERR_CONDITIONS;
 	/* not below the compulsory level; R-MAC and R-ENCRYPTION with SCP03 */
 	if ((want & sc->compulsory & 0x33) != (sc->compulsory & 0x33) ||
-	    ((want & (SCP03_SL_RMAC | SCP03_SL_RENC)) && sc->isd.scp.state != SS_SCP03_AUTHENTICATED) ||
+	    ((want & SCP03_SL_RENC) && sc->isd.scp.state != SS_SCP03_AUTHENTICATED) ||
 	    ((want & SCP03_SL_RENC) && !(want & SCP03_SL_RMAC)) || ((want & 0x02) && !(want & 0x01)))
 		return -SS_SW_ERR_CONDITIONS;
-	if (sc->isd.scp.state == SS_SCP03_AUTHENTICATED)
+	if (sc->isd.scp.state == SS_SCP03_AUTHENTICATED) {
 		sc->isd.scp.security_level = want;
-	else
-		sc->isd.scp02.security_level = want;
+		return 0;
+	}
+	/* SCP02: R-MAC in each response from now on, or no more */
+	if ((want & SCP02_SL_RMAC) && !(sc->isd.scp02.security_level & SCP02_SL_RMAC))
+		ss_scp02_rmac_begin(&sc->isd.scp02, true);
+	else if (!(want & SCP02_SL_RMAC) && (sc->isd.scp02.security_level & SCP02_SL_RMAC))
+		ss_scp02_rmac_end(&sc->isd.scp02);
+	sc->isd.scp02.security_level = want;
 	return 0;
 }
 
@@ -2259,6 +2345,48 @@ void ss_gp_sc_reset(uint8_t channel, const uint8_t *aid, size_t aid_len)
 }
 
 /* ------------------------------------------------------------------------
+ * R-MAC sessions of SCP02 (E.5.3, E.5.4)
+ * ---------------------------------------------------------------------- */
+
+/* BEGIN R-MAC SESSION: P1 '10' an R-MAC in each response that follows, '00'
+ * only in the one of END R-MAC SESSION; the data an LV of up to 24 bytes
+ * that the card does not interpret. The command is the first in the
+ * R-MAC. */
+static uint16_t begin_rmac(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+{
+	if (isd->scp02.state != SS_SCP02_AUTHENTICATED)
+		return SS_SW_ERR_REF_NOT_FOUND;
+	if ((cmd->p1 != 0x00 && cmd->p1 != 0x10) || cmd->p2 != 0x01)
+		return SS_SW_ERR_P1P2_INCORRECT;
+	if (lc < 1 || data[0] > 24 || 1u + data[0] != lc)
+		return SS_SW_ERR_DATA;
+	if (isd->scp02.rmac)
+		return SS_SW_ERR_CONDITIONS;
+	ss_scp02_rmac_begin(&isd->scp02, cmd->p1 == 0x10);
+	ss_scp02_rmac_command(&isd->scp02, cmd->cla, cmd->ins, cmd->p1, cmd->p2, data, lc);
+	return SS_SW_OK;
+}
+
+/* END R-MAC SESSION: the R-MAC so far; P2 '03' ends the session, '01'
+ * keeps it */
+static uint16_t end_rmac(struct isd_session *isd, struct ss_applet_cmd *cmd, size_t lc)
+{
+	if (isd->scp02.state != SS_SCP02_AUTHENTICATED || !isd->scp02.rmac)
+		return SS_SW_ERR_REF_NOT_FOUND;
+	if (cmd->p1 != 0x00 || (cmd->p2 != 0x01 && cmd->p2 != 0x03))
+		return SS_SW_ERR_P1P2_INCORRECT;
+	if (lc)
+		return SS_SW_ERR_LENGTH;
+	if (cmd->rsp_max < SCP02_BLOCK)
+		return SS_SW_ERR_MEMORY;
+	memcpy(cmd->rsp, isd->scp02.r_icv, SCP02_BLOCK);
+	cmd->rsp_len = SCP02_BLOCK;
+	if (cmd->p2 == 0x03)
+		ss_scp02_rmac_end(&isd->scp02);
+	return SS_SW_OK;
+}
+
+/* ------------------------------------------------------------------------
  * Command processing
  * ---------------------------------------------------------------------- */
 
@@ -2268,7 +2396,7 @@ uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cm
 	struct isd_session *isd = s->priv;
 	uint8_t cla = ss_apdu_cla_strip(cmd->cla);
 	bool sm = ss_apdu_cla_sm(cmd->cla) != 0;
-	bool protected_cmd = false, tx = false;
+	bool protected_cmd = false, tx = false, rmac_append;
 	uint8_t data[256];
 	size_t lc = cmd->lc;
 	uint16_t sw;
@@ -2329,6 +2457,13 @@ uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cm
 		protected_cmd = true;
 		isd->remote = true;
 	}
+	/* the R-MAC session of SCP02: the command in the R-MAC, an R-MAC in
+	 * the response when the session asked for it before this command
+	 * (E.4.5, E.5.3); END R-MAC SESSION stays out */
+	rmac_append = isd->scp02.state == SS_SCP02_AUTHENTICATED && isd->scp02.rmac_each && cmd->ins != INS_END_RMAC;
+	if (isd->scp02.state == SS_SCP02_AUTHENTICATED && cmd->ins != INS_END_RMAC &&
+	    (cmd->ins != INS_BEGIN_RMAC || isd->scp02.rmac))
+		ss_scp02_rmac_command(&isd->scp02, cmd->cla, cmd->ins, cmd->p1, cmd->p2, data, lc);
 
 	/* A terminated card only answers GET DATA (GP 5.1.1.5) */
 	if (ss_gp_card_lifecycle() == SS_GP_CARD_TERMINATED && cmd->ins != INS_GET_DATA) {
@@ -2342,6 +2477,12 @@ uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cm
 		break;
 	case INS_GET_DATA:
 		sw = get_data(cmd, lc);
+		break;
+	case INS_BEGIN_RMAC:
+		sw = begin_rmac(isd, cmd, data, lc);
+		break;
+	case INS_END_RMAC:
+		sw = end_rmac(isd, cmd, lc);
 		break;
 	case INS_GET_STATUS:
 	case INS_PUT_KEY:
@@ -2402,6 +2543,20 @@ out:
 	ss_memzero(data, sizeof(data));
 	if (!ss_sw_is_successful(sw))
 		cmd->rsp_len = 0;
+	/* the R-MAC of SCP02 */
+	if (isd->scp02.state == SS_SCP02_AUTHENTICATED && isd->scp02.rcmd_len) {
+		uint8_t mac[SCP02_BLOCK];
+
+		/* computed also for an error, which has no data field to carry
+		 * it (ISO/IEC 7816-4 5.1.3) */
+		if (ss_scp02_rmac_response(&isd->scp02, cmd->rsp, cmd->rsp_len, sw, mac) == 0 && rmac_append &&
+		    ss_sw_is_successful(sw)) {
+			if (cmd->rsp_len + SCP02_BLOCK > cmd->rsp_max)
+				return SS_SW_ERR_MEMORY;
+			memcpy(cmd->rsp + cmd->rsp_len, mac, SCP02_BLOCK);
+			cmd->rsp_len += SCP02_BLOCK;
+		}
+	}
 	/* R-MAC and R-ENCRYPTION of the response to a protected command */
 	if (protected_cmd && isd->scp.state == SS_SCP03_AUTHENTICATED) {
 		size_t len = ss_scp03_wrap_response(&isd->scp, cmd->rsp, cmd->rsp_len, cmd->rsp_max, sw);

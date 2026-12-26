@@ -3,7 +3,7 @@
  *
  * Card application toolkit start-up (3GPP TS 31.111 5, 6.6), SUSPEND UICC
  * (ETSI TS 102 221 11.1.22), GlobalPlatform SCP03 (GP Card Specification
- * v2.3 Amendment D) and SCP02 (annex E, option '15'), and CREATE FILE /
+ * v2.3 Amendment D) and SCP02 (annex E, option '35'), and CREATE FILE /
  * DELETE FILE (ETSI TS 102 222).
  */
 
@@ -312,6 +312,123 @@ void t_scp02(void)
 	cmd[14] ^= 1;
 	CHECK(tx_bin(cmd, 16) != 0x9000);
 	(void)s_enc;
+}
+
+/* An SCP02 session of the ISD at security level sl; false when the card
+ * refuses the level. The C-MAC and R-MAC session keys and the ICVs come
+ * back (the R-MAC chain starts with the C-MAC of EXTERNAL AUTHENTICATE). */
+static bool scp02_open(uint8_t sl, uint8_t c_mac[16], uint8_t r_mac[16], uint8_t icv[8])
+{
+	uint8_t host[8], s_enc[16], block[16], crypt[8], ea[13], cmd[32], seq[2], card[6];
+	unsigned int seed = (unsigned int)time(NULL) ^ sl;
+	uint8_t sel[5 + 16] = { 0x00, 0xA4, 0x04, 0x00, (uint8_t)conf.isd_aid_len };
+	uint16_t sw;
+	int i;
+
+	for (i = 0; i < 8; i++)
+		host[i] = (uint8_t)rand_r(&seed);
+	memcpy(sel + 5, conf.isd_aid, conf.isd_aid_len);
+	sel[5 + conf.isd_aid_len] = 0x00;
+	REQUIRE(tx_bin(sel, 6 + conf.isd_aid_len) == 0x9000);
+	memcpy(cmd, "\x80\x50\x00\x00\x08", 5);
+	cmd[2] = conf.scp02_kvn;
+	memcpy(cmd + 5, host, 8);
+	cmd[13] = 0x00;
+	REQUIRE(tx_bin(cmd, 14) == 0x9000 && rsp_len >= 28 && rsp[11] == 0x02);
+	memcpy(seq, rsp + 12, 2);
+	memcpy(card, rsp + 14, 6);
+	scp02_derive(s_enc, conf.scp02_enc, 0x0182, seq);
+	scp02_derive(c_mac, conf.scp02_mac, 0x0101, seq);
+	scp02_derive(r_mac, conf.scp02_mac, 0x0102, seq);
+	memcpy(block, seq, 2);
+	memcpy(block + 2, card, 6);
+	memcpy(block + 8, host, 8);
+	scp02_cryptogram(crypt, s_enc, block);
+	memcpy(ea, "\x84\x82\x00\x00\x10", 5);
+	ea[2] = sl;
+	memcpy(ea + 5, crypt, 8);
+	memset(icv, 0, 8);
+	scp02_mac(icv, c_mac, icv, ea, 13);
+	memcpy(cmd, ea, 13);
+	memcpy(cmd + 13, icv, 8);
+	sw = tx_bin(cmd, 21);
+	return sw == 0x9000;
+}
+
+/* a command with C-MAC: the ICV is the last C-MAC under single DES */
+static uint16_t scp02_send(const uint8_t c_mac[16], uint8_t icv[8], const uint8_t *hdr4, const uint8_t *data, size_t lc)
+{
+	struct ss_des_key k1;
+	uint8_t cmd[64];
+
+	REQUIRE(lc + 14 <= sizeof(cmd));
+	ss_des_setkey(&k1, c_mac);
+	ss_des_block(&k1, false, icv, icv);
+	memcpy(cmd, hdr4, 4);
+	cmd[0] |= 0x04;
+	cmd[4] = (uint8_t)(lc + 8);
+	memcpy(cmd + 5, data, lc);
+	scp02_mac(icv, c_mac, icv, cmd, 5 + lc);
+	memcpy(cmd + 5 + lc, icv, 8);
+	cmd[13 + lc] = 0x00;
+	return tx_bin(cmd, 14 + lc);
+}
+
+/* the R-MAC of a command (stripped header, Lc, clear data) and its
+ * response (Li, data, SW), from the last R-MAC (GP 2.3.1 E.4.5) */
+static void scp02_rmac(uint8_t r_icv[8], const uint8_t r_mac[16], const uint8_t *hdr4, const uint8_t *data, size_t lc,
+		       const uint8_t *r, size_t rl, uint16_t sw)
+{
+	uint8_t m[5 + 32 + 1 + 64 + 2];
+	size_t n = 0;
+
+	REQUIRE(lc <= 32 && rl <= 64);
+	m[n++] = (uint8_t)(hdr4[0] & 0x80);
+	memcpy(m + n, hdr4 + 1, 3);
+	n += 3;
+	m[n++] = (uint8_t)lc;
+	memcpy(m + n, data, lc);
+	n += lc;
+	m[n++] = (uint8_t)rl;
+	memcpy(m + n, r, rl);
+	n += rl;
+	m[n++] = (uint8_t)(sw >> 8);
+	m[n++] = (uint8_t)sw;
+	scp02_mac(r_icv, r_mac, r_icv, m, n);
+}
+
+/* R-MAC of SCP02: from EXTERNAL AUTHENTICATE ('11') in each response, and a
+ * session of BEGIN and END R-MAC SESSION; skipped when the card has no R-MAC */
+void t_scp02_rmac(void)
+{
+	static const uint8_t get_status[4] = { 0x80, 0xF2, 0x80, 0x02 }, begin[4] = { 0x80, 0x7A, 0x00, 0x01 },
+			     end[4] = { 0x80, 0x78, 0x00, 0x03 };
+	static const uint8_t q[2] = { 0x4F, 0x00 }, chal[5] = { 0x04, 0x01, 0x02, 0x03, 0x04 };
+	uint8_t c_mac[16], r_mac[16], icv[8], r_icv[8], data[64];
+	size_t n;
+
+	if (!conf.have_scp02)
+		skip("no SCP02 keys in the description");
+	if (!scp02_open(0x11, c_mac, r_mac, icv))
+		skip("no R-MAC (EXTERNAL AUTHENTICATE '11' refused)");
+	memcpy(r_icv, icv, 8);
+	CHECK_SW(scp02_send(c_mac, icv, get_status, q, sizeof(q)), 0x9000);
+	REQUIRE(rsp_len > 8);
+	n = rsp_len - 8;
+	memcpy(data, rsp, n);
+	scp02_rmac(r_icv, r_mac, get_status, q, sizeof(q), data, n, 0x9000);
+	CHECK(memcmp(rsp + n, r_icv, 8) == 0);
+
+	/* an R-MAC session from BEGIN R-MAC SESSION '00': the R-MAC only in the
+	 * answer to END R-MAC SESSION */
+	REQUIRE(scp02_open(0x01, c_mac, r_mac, icv));
+	memcpy(r_icv, icv, 8);
+	CHECK_SW(scp02_send(c_mac, icv, begin, chal, sizeof(chal)), 0x9000);
+	scp02_rmac(r_icv, r_mac, begin, chal, sizeof(chal), NULL, 0, 0x9000);
+	CHECK_SW(scp02_send(c_mac, icv, get_status, q, sizeof(q)), 0x9000);
+	scp02_rmac(r_icv, r_mac, get_status, q, sizeof(q), rsp, rsp_len, 0x9000);
+	CHECK_SW(scp02_send(c_mac, icv, end, NULL, 0), 0x9000);
+	CHECK(rsp_len == 8 && memcmp(rsp, r_icv, 8) == 0);
 }
 
 /* -------------------------------------------------- CREATE / DELETE */

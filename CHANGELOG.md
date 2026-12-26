@@ -542,3 +542,9 @@ CC BY-SA 4.0.
   `elf_at()`); GET STATUS also in the response format of older versions (P2 b2 `0`).
 - OTA: a counter record (`a005`) is needed only for the counter modes that check the
   counter (TS 102 225 5.1.4).
+- SCP02 R-MAC (GP 2.3.1 E.4.5, option `35`): EXTERNAL AUTHENTICATE at levels `10`, `11`,
+  `13` with an R-MAC in each response; BEGIN R-MAC SESSION (`7A`, P1 `10` or `00`) and
+  END R-MAC SESSION (`78`, P2 `01` or `03`); errors are in the R-MAC chain but carry no
+  R-MAC (no data field). Also for the SecureChannel of applications: setSecurityLevel()
+  with R-MAC, BEGIN and END R-MAC SESSION through processSecurity(). Host side in
+  `tests/scp02/gen_vectors.py`.

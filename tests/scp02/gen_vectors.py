@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: CC-BY-SA-4.0
 """Vectors of tests/scp02: a host side of Secure Channel Protocol '02'
-(GlobalPlatform Card Specification v2.3.1 annex E, option '15') with the
+(GlobalPlatform Card Specification v2.3.1 annex E, option '35') with the
 DES of the Python package 'cryptography', and the responses the card must
 give, for the SCP02 key set of the test profile (KVN 20, keys 40..4F).
 
@@ -68,6 +68,8 @@ class Host:
         self.s_enc = tdes(enc, d("0182"))
         self.c_mac = tdes(mac, d("0101"))
         self.s_dek = tdes(dek, d("0181"))
+        self.r_mac = tdes(mac, d("0102"))
+        self.r_icv = None
         self.seq, self.host_ch, self.card_ch = seq, host_ch, card_ch
         self.icv = None
         self.sl = 0
@@ -98,7 +100,20 @@ class Host:
         """not ciphered itself; the level counts from the next command"""
         apdu = self.wrap(0x82, sl, 0x00, self.host_cryptogram(), first=True)
         self.sl = sl
+        self.r_icv = self.icv
         return apdu
+
+    def rmac(self, ins, p1, p2, data, rsp, sw):
+        """the R-MAC of a command and its response (E.4.5): the stripped
+        command, Li and the data (success or warning) or '00', the SW"""
+        msg = bytes([0x80, ins, p1, p2, len(data)]) + data
+        if sw >> 8 in (0x90, 0x61, 0x62, 0x63):
+            msg += bytes([len(rsp)]) + rsp
+        else:
+            msg += b"\0"
+        msg += sw.to_bytes(2, "big")
+        self.r_icv = retail_mac(self.r_mac, self.r_icv, msg)
+        return self.r_icv
 
 
 def kcv(key):
@@ -171,9 +186,93 @@ if not OTA:
     h = initialize_update(0x20, k20, b"\0\x02", bytes.fromhex("3132333435363738"))
     h.seq = b"\0\x03"  # a host cryptogram from a wrong counter
     step("EXTERNAL AUTHENTICATE, wrong host cryptogram", h.external_authenticate(0x01), "6300")
-    initialize_update(0x20, k20, b"\0\x02", bytes.fromhex("4142434445464748"))
-    step("EXTERNAL AUTHENTICATE with R-MAC (SL 11)", bytes.fromhex("84821100100000000000000000" "0000000000000000"),
+    # R-MAC with EXTERNAL AUTHENTICATE (SL 11): in each response, also of
+    # an error; END R-MAC SESSION returns the last one and is not in it
+    status = bytes.fromhex("e3134f08" + ISD.hex() + "9f70010fc5039efe80")
+    h = initialize_update(0x20, k20, b"\0\x02", bytes.fromhex("4142434445464748"))
+    step("EXTERNAL AUTHENTICATE with R-MAC (SL 11)", h.external_authenticate(0x11), "9000")
+    q = bytes.fromhex("4f00")
+    step("GET STATUS ISD (C-MAC, R-MAC)", h.wrap(0xF2, 0x80, 0x02, q),
+         (status + h.rmac(0xF2, 0x80, 0x02, q, status, 0x9000)).hex() + "9000")
+    q = bytes.fromhex("4f05a0000000ee")
+    # an error has no data field: its R-MAC is in the chain only
+    step("GET STATUS of no application (R-MAC of an error)", h.wrap(0xF2, 0x40, 0x02, q), "6a88")
+    h.rmac(0xF2, 0x40, 0x02, q, b"", 0x6A88)
+    q = bytes.fromhex("0401020304")
+    step("BEGIN R-MAC SESSION in an R-MAC session", h.wrap(0x7A, 0x10, 0x01, q), "6985")
+    h.rmac(0x7A, 0x10, 0x01, q, b"", 0x6985)
+    step("END R-MAC SESSION, the R-MAC kept", h.wrap(0x78, 0x00, 0x01, b""), h.r_icv.hex() + "9000")
+    step("END R-MAC SESSION, ended", h.wrap(0x78, 0x00, 0x03, b""), h.r_icv.hex() + "9000")
+    step("GET STATUS without R-MAC", h.wrap(0xF2, 0x80, 0x02, bytes.fromhex("4f00")), status.hex() + "9000")
+    step("END R-MAC SESSION without one", h.wrap(0x78, 0x00, 0x03, b""), "6a88")
+
+    # BEGIN R-MAC SESSION '00': the R-MAC only in the answer to END R-MAC
+    # SESSION; the BEGIN command is the first in it
+    h = initialize_update(0x20, k20, b"\0\x03", bytes.fromhex("5152535455565758"))
+    step("EXTERNAL AUTHENTICATE (SL 01)", h.external_authenticate(0x01), "9000")
+    q = bytes.fromhex("0411223344")
+    step("BEGIN R-MAC SESSION (P1 00)", h.wrap(0x7A, 0x00, 0x01, q), "9000")
+    h.rmac(0x7A, 0x00, 0x01, q, b"", 0x9000)
+    q = bytes.fromhex("4f00")
+    step("GET STATUS ISD in the R-MAC session", h.wrap(0xF2, 0x80, 0x02, q), status.hex() + "9000")
+    h.rmac(0xF2, 0x80, 0x02, q, status, 0x9000)
+    step("END R-MAC SESSION: the R-MAC", h.wrap(0x78, 0x00, 0x03, b""), h.r_icv.hex() + "9000")
+    step("BEGIN R-MAC SESSION, data too long", h.wrap(0x7A, 0x00, 0x01, bytes([25]) + b"\0" * 25), "6a80")
+    step("BEGIN R-MAC SESSION, wrong P1", h.wrap(0x7A, 0x20, 0x01, bytes.fromhex("00")), "6a86")
+
+    # BEGIN R-MAC SESSION '10' at level 03: R-MAC in each response after
+    # it, over the clear data
+    h = initialize_update(0x20, k20, b"\0\x04", bytes.fromhex("6162636465666768"))
+    step("EXTERNAL AUTHENTICATE (SL 03)", h.external_authenticate(0x03), "9000")
+    q = bytes.fromhex("00")
+    step("BEGIN R-MAC SESSION (P1 10)", h.wrap(0x7A, 0x10, 0x01, q), "9000")
+    h.rmac(0x7A, 0x10, 0x01, q, b"", 0x9000)
+    q = bytes.fromhex("4f00")
+    step("GET STATUS ISD (C-DECRYPTION, R-MAC)", h.wrap(0xF2, 0x80, 0x02, q),
+         (status + h.rmac(0xF2, 0x80, 0x02, q, status, 0x9000)).hex() + "9000")
+    initialize_update(0x20, k20, b"\0\x05", bytes.fromhex("7172737475767778"))
+    step("EXTERNAL AUTHENTICATE level 12 refused", bytes.fromhex("84821200100000000000000000" "0000000000000000"),
          "6a86")
+
+sc_steps = []
+
+
+def sc_step(kind, name, apdu, rsp):
+    """for the SecureChannel of an application: P processSecurity(), U
+    unwrap() and wrap() of the command and '9000', L setSecurityLevel()"""
+    sc_steps.append((kind, name, apdu.hex(), rsp))
+
+
+if not OTA:
+    # the SecureChannel of an application on SCP02 (the services of
+    # GPSystem.getSecureChannel()): R-MAC from EXTERNAL AUTHENTICATE, with
+    # setSecurityLevel(), with BEGIN and END R-MAC SESSION
+    host_ch = bytes.fromhex("8182838485868788")
+    calls += 1
+    card_ch = rand(calls, 6)
+    h = Host(k20, b"\0\x05", host_ch, card_ch)
+    sc_step("P", "INITIALIZE UPDATE", bytes([0x80, 0x50, 0x20, 0x00, 0x08]) + host_ch,
+            (b"\0" * 10 + bytes([0x20, 0x02]) + b"\0\x05" + card_ch + h.card_cryptogram()).hex() + "9000")
+    sc_step("P", "EXTERNAL AUTHENTICATE (SL 01)", h.external_authenticate(0x01), "9000")
+    echo = bytes.fromhex("803a010200")
+    sc_step("U", "unwrap and wrap without R-MAC", h.wrap(0x3A, 0x01, 0x02, b""), echo.hex() + "9000")
+    sc_step("L", "setSecurityLevel C-MAC and R-MAC", bytes([0x11]), "9000")
+    plain = bytes.fromhex("cafebabe")
+    echo = bytes.fromhex("803a000004") + plain
+    sc_step("U", "unwrap and wrap (R-MAC)", h.wrap(0x3A, 0x00, 0x00, plain),
+            (echo + h.rmac(0x3A, 0x00, 0x00, plain, echo, 0x9000)).hex() + "9000")
+    sc_step("L", "setSecurityLevel C-MAC only", bytes([0x01]), "9000")
+    sc_step("L", "setSecurityLevel below the session's", bytes([0x00]), "6985")
+    q = bytes.fromhex("0155")
+    sc_step("P", "BEGIN R-MAC SESSION (P1 10)", h.wrap(0x7A, 0x10, 0x01, q), "9000")
+    # the chain goes on from the last R-MAC
+    h.rmac(0x7A, 0x10, 0x01, q, b"", 0x9000)
+    echo = bytes.fromhex("803a00000101")
+    sc_step("U", "unwrap and wrap in the R-MAC session", h.wrap(0x3A, 0x00, 0x00, bytes([1])),
+            (echo + h.rmac(0x3A, 0x00, 0x00, bytes([1]), echo, 0x9000)).hex() + "9000")
+    sc_step("P", "END R-MAC SESSION", h.wrap(0x78, 0x00, 0x03, b""), h.r_icv.hex() + "9000")
+    echo = bytes.fromhex("803a00000102")
+    sc_step("U", "unwrap and wrap after it", h.wrap(0x3A, 0x00, 0x00, bytes([2])), echo.hex() + "9000")
 
 print("/* SPDX-License-Identifier: CC-BY-SA-4.0 */")
 print("/* made by gen_vectors.py: name, command, response (data and SW; NULL: any data, 9000) */")
@@ -182,3 +281,9 @@ for name, apdu, rsp in steps:
     r = f'"{rsp}"' if rsp else "NULL"
     print(f'\t{{ "{name}",\n\t  "{apdu}",\n\t  {r} }},')
 print("};")
+if sc_steps:
+    print("static const struct sc_step {\n\tchar kind;\n\tconst char *name;\n\tconst char *apdu;\n\tconst char *rsp;"
+          "\n} sc_steps[] = {")
+    for kind, name, apdu, rsp in sc_steps:
+        print(f'\t{{ \'{kind}\', "{name}",\n\t  "{apdu}",\n\t  "{rsp}" }},')
+    print("};")

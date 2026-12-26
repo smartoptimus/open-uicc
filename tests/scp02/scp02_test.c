@@ -8,7 +8,10 @@
  * C-DECRYPTION, PUT KEY of a new DES key set (keys under the DEK session
  * key, key check values) and a session with it; a wrong C-MAC or a plain
  * command closes the session, a wrong host cryptogram does not count the
- * session, R-MAC is refused.
+ * session; R-MAC from EXTERNAL AUTHENTICATE and with BEGIN and END R-MAC
+ * SESSION, also of errors in the chain only; the SecureChannel of an
+ * application on SCP02 with R-MAC (processSecurity(), unwrap(), wrap(),
+ * setSecurityLevel()).
  *
  * The commands and the responses the card must give come from
  * gen_vectors.py, a host with another DES implementation; the card challenge
@@ -22,6 +25,7 @@
 #include <string.h>
 #include <open-uicc/softsim/softsim.h>
 #include <open-uicc/softsim/utils.h>
+#include "src/softsim/uicc/applet.h"
 #ifdef SCP02_OTA
 #include "vectors_ota.h"
 #else
@@ -70,6 +74,48 @@ int main(void)
 			assert(0);
 		}
 	}
+#ifndef SCP02_OTA
+	/* the SecureChannel of an application on channel 0 */
+	for (size_t i = 0; i < sizeof(sc_steps) / sizeof(sc_steps[0]); i++) {
+		static const uint8_t app[] = { 0xF0, 0x55, 0x49, 0x43, 0x43, 0x80, 0x01 };
+		const struct sc_step *s = &sc_steps[i];
+		size_t len = ss_binary_from_hexstr(cmd, sizeof(cmd), s->apdu), n = 0, want_len;
+		uint16_t sw = 0x9000;
+		int r;
+
+		if (s->kind == 'P') {
+			sw = ss_gp_sc_process(0, app, sizeof(app), cmd, len, rsp, sizeof(rsp) - 2, &n);
+		} else if (s->kind == 'L') {
+			r = ss_gp_sc_set_level(0, app, sizeof(app), cmd[0]);
+			sw = r < 0 ? (uint16_t)-r : 0x9000;
+		} else {
+			r = ss_gp_sc_unwrap(0, app, sizeof(app), cmd, len);
+			if (r < 0) {
+				sw = (uint16_t)-r;
+			} else {
+				memcpy(rsp, cmd, (size_t)r);
+				rsp[r] = 0x90;
+				rsp[r + 1] = 0x00;
+				r = ss_gp_sc_wrap(0, app, sizeof(app), rsp, (size_t)r + 2, sizeof(rsp) - 2);
+				if (r < 0)
+					sw = (uint16_t)-r;
+				else
+					n = (size_t)r;
+			}
+		}
+		rsp[n] = (uint8_t)(sw >> 8);
+		rsp[n + 1] = (uint8_t)sw;
+		n += 2;
+		printf("SecureChannel %s: %02x%02x\n", s->name, rsp[n - 2], rsp[n - 1]);
+		want_len = ss_binary_from_hexstr(want, sizeof(want), s->rsp);
+		if (n != want_len || memcmp(rsp, want, n) != 0) {
+			printf("  want %s\n", s->rsp);
+			printf("  got  %s\n", ss_hexdump(rsp, n));
+			assert(0);
+		}
+	}
+	ss_gp_sc_end(0);
+#endif
 	ss_free_ctx(ctx);
 	printf("done\n");
 	return 0;

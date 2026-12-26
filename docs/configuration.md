@@ -751,7 +751,7 @@ To change one of these values, change the code and rebuild.
 | ATR | `ss_atr()` in [`softsim.c`](../src/softsim/uicc/softsim.c); the interface bytes can come from EF `a016` | `3B 9F 01 80 1F 87 80 31 E0 73 FE 21 xx 67 4F 55 49 43 43 03 00` + TCK (see below) |
 | ISD AID | `ss_gp_isd_aid` in [`applet.c`](../src/softsim/uicc/applet.c) | `A000000151000000` |
 | ISD privileges | `isd_privileges` in `gp_isd.c` | `9E FE 80` |
-| Card recognition data (GET DATA `66`) | `card_recognition_data` in `gp_isd.c` | GP 2.3.1, SCP03 with i = `70`, SCP02 with i = `15` |
+| Card recognition data (GET DATA `66`) | `card_recognition_data` in `gp_isd.c` | GP 2.3.1, SCP03 with i = `70`, SCP02 with i = `35` (R-MAC) |
 | KVN ranges | `KVN_MIN`, `KVN_MAX`, `KVN_SCP02_MIN`, `KVN_SCP02_MAX` in `gp_isd.c` | SCP03 `30`–`3F`, SCP02 `20`–`2F` |
 | AID prefixes of USIM and ISIM for AUTHENTICATE | `usim_aid_prefix`, `isim_aid_prefix` in `uicc_auth.c` | `A0000000871002`, `A0000000871004` |
 | IND length of SQN | `SS_MILENAGE_IND_LEN` in `ss_milenage.h` | 5 bits (32 files `a100`–`a11f`) |
