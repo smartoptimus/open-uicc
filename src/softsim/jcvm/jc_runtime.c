@@ -237,11 +237,23 @@ static int call_multi(struct jc_vm *vm, int applet, uint8_t token, bool flag, jc
 	return jc_invoke(vm, &t, a, 2, ret, o->ctx);
 }
 
+/* The Applet object of the applet implements javacardx.apdu.ExtendedLength
+ * (Runtime Environment Specification 9.4.4) */
+static bool takes_extended(struct jc_vm *vm, int applet)
+{
+	struct jc_class *el = jc_api_class(vm, "javacardx/apdu/ExtendedLength"), *c;
+	struct jc_obj *o = jc_obj(vm, vm->applets[applet].obj);
+
+	c = o ? jc_obj_class(vm, o) : NULL;
+	return el && c && jc_class_implements(c, el);
+}
+
 /* fill the APDU object for a command */
-static void apdu_setup(struct jc_vm *vm, const struct ss_applet_cmd *cmd, bool selecting)
+static void apdu_setup(struct jc_vm *vm, int applet, const struct ss_applet_cmd *cmd, bool selecting)
 {
 	struct jc_obj *b = jc_obj(vm, vm->apdu_buf);
 	struct jc_apdu_state *s = &vm->apdu;
+	size_t max = takes_extended(vm, applet) ? JC_APDU_EXT_MAX : 256;
 
 	memset(s, 0, sizeof(*s));
 	memset(b->data, 0, b->len);
@@ -249,15 +261,33 @@ static void apdu_setup(struct jc_vm *vm, const struct ss_applet_cmd *cmd, bool s
 	b->data[1] = cmd->ins;
 	b->data[2] = cmd->p1;
 	b->data[3] = cmd->p2;
-	b->data[4] = (uint8_t)(cmd->lc ? cmd->lc : cmd->le);
+	if (cmd->extended && max > 256) {
+		/* the extended header: '00' and Lc (or Le) in two bytes, the
+		 * data from offset 7 (table 9-1) */
+		size_t l = cmd->lc ? cmd->lc : cmd->le > 0xFFFF ? 0 : cmd->le;
+
+		b->data[4] = 0;
+		b->data[5] = (uint8_t)(l >> 8);
+		b->data[6] = (uint8_t)l;
+		s->extended = true;
+	} else {
+		b->data[4] = (uint8_t)(cmd->lc ? cmd->lc : cmd->le);
+	}
+	/* the data is in the buffer before it is received, as the reference
+	 * implementation has it (RES 9.4: undefined until then) */
+	if (cmd->lc) {
+		size_t at = s->extended ? 7 : 5;
+
+		memcpy(b->data + at, cmd->data, cmd->lc < b->len - at ? cmd->lc : b->len - at);
+	}
 	s->state = JC_APDU_INITIAL;
 	s->channel = cmd->channel;
 	s->lc = (uint16_t)cmd->lc;
-	s->le_max = (uint16_t)(cmd->le ? cmd->le : 256);
+	s->le_max = (uint16_t)(cmd->le ? (cmd->le > max ? max : cmd->le) : 256);
 	s->in = cmd->data;
 	s->in_len = cmd->lc;
 	s->rsp = cmd->rsp;
-	s->rsp_max = cmd->rsp_max > 256 ? 256 : cmd->rsp_max;
+	s->rsp_max = cmd->rsp_max > max ? max : cmd->rsp_max;
 	s->selecting = selecting;
 }
 
@@ -266,7 +296,7 @@ static uint16_t run_process(struct jc_vm *vm, int applet, struct ss_applet_cmd *
 	jc_word arg = (jc_word)vm->apdu_obj;
 	uint16_t sw = SW_OK;
 
-	apdu_setup(vm, cmd, selecting);
+	apdu_setup(vm, applet, cmd, selecting);
 	vm->current_applet = (int8_t)applet;
 	jc_uicc_sim_activate(vm, applet);
 	if (call_applet(vm, applet, TOK_PROCESS, &arg, 1, NULL) < 0)
@@ -575,6 +605,14 @@ static void jc_deselect(void *priv)
 	done(vm);
 }
 
+static bool jc_extended_length(void *priv)
+{
+	struct jc_vm *vm = &jc_vm;
+	struct session *s = priv;
+
+	return vm->ready && s && s->epoch == vm->epoch && vm->applets[s->applet].used && takes_extended(vm, s->applet);
+}
+
 static uint16_t jc_process(void *priv, struct ss_applet_cmd *cmd)
 {
 	struct jc_vm *vm = &jc_vm;
@@ -700,6 +738,7 @@ static const struct ss_applet_ops jc_ops = {
 	.select_cmd = jc_select,
 	.install_full = jc_install,
 	.delete_check = jc_delete_check,
+	.extended_length = jc_extended_length,
 };
 
 /* ------------------------------------------------------------------------

@@ -297,7 +297,7 @@ static int reselect_applet(struct ss_context *ctx, struct ss_lchan *lchan, const
 	apdu->lc = aid_len;
 	memcpy(apdu->cmd, aid, aid_len);
 	rc = ss_applet_select(apdu);
-	SS_FREE(apdu);
+	ss_apdu_free(apdu);
 	return rc == 0 ? 0 : -1;
 }
 

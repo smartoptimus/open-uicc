@@ -55,7 +55,14 @@ static void parse(const char *what, const char *hex)
 	       apdu.malformed ? "malformed" : "ok");
 	if (!apdu.malformed && apdu.lc)
 		printf(" data %02x..%02x", apdu.cmd[0], apdu.cmd[apdu.lc - 1]);
+	/* an extended Lc above 256: the data in ext_cmd */
+	if (apdu.ext_lc)
+		printf(" ext %zu data %02x..%02x", apdu.ext_lc, apdu.ext_cmd[0], apdu.ext_cmd[apdu.ext_lc - 1]);
+	if (apdu.ne)
+		printf(" Ne %u", (unsigned int)apdu.ne);
 	printf("\n");
+	if (apdu.ext_cmd)
+		SS_FREE(apdu.ext_cmd);
 	/* the data is always inside the request */
 	assert(apdu.lc <= sizeof(apdu.cmd));
 	if (!apdu.malformed)
@@ -85,7 +92,8 @@ static void apdus(void)
 	parse("short Lc past the data", "00a4000410 3f00");
 	parse("4 bytes after short data", "00a4000402 3f00 11223344");
 	parse("shorter than the header", "00a4");
-	/* Lc of 255 fits; extended Lc above 256 does not fit apdu->cmd */
+	/* Lc of 255 fits apdu->cmd; an extended Lc above 256 goes to
+	 * ext_cmd */
 	snprintf(hex, sizeof(hex), "00d60000ff");
 	for (i = 0; i < 255; i++)
 		strcat(hex, "ab");

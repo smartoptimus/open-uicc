@@ -90,6 +90,12 @@ struct ss_lchan {
 	struct ss_apdu *last_apdu;
 	bool last_apdu_keep;
 
+	/* an extended length APDU arriving in ENVELOPE commands over T=0
+	 * (ISO/IEC 7816-4 7.2, Java Card Runtime Environment Specification
+	 * 9.4.4.1.1): env_len bytes so far */
+	uint8_t *env;
+	size_t env_len;
+
 	/* Path to currently active (last selected) ADF */
 	struct ss_list adf_path;
 

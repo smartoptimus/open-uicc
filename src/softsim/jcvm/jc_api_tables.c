@@ -1460,6 +1460,11 @@ static const struct jc_api_method m162[] = {
 	{ 24, 0, "getCapacity()S" },
 	{ 0, 1, "getTheHandler()Lsim/toolkit/ProactiveHandler;" },
 };
+static const struct jc_api_method m164[] = {
+	{ 0, 0, "equals(Ljava/lang/Object;)Z" }, { 0, 1, "getCLAChannel(B)B" },
+	{ 1, 1, "isSecureMessagingCLA(B)Z" },	 { 2, 1, "isCommandChainingCLA(B)Z" },
+	{ 3, 1, "isISOInterindustryCLA(B)Z" },	 { 4, 1, "isValidCLA(B)Z" },
+};
 
 const struct jc_api_class jc_api_classes[] = {
 	{ .name = "java/lang/Object",
@@ -3581,6 +3586,32 @@ const struct jc_api_class jc_api_classes[] = {
 	  .fields = NULL,
 	  .n_ifaces = 0,
 	  .ifaces = NULL },
+	{ .name = "javacardx/apdu/ExtendedLength",
+	  .pkg = 18,
+	  .token = 0,
+	  .flags = 0x0601,
+	  .super = -1,
+	  .vt_count = 0,
+	  .st_count = 0,
+	  .n_methods = 0,
+	  .methods = NULL,
+	  .n_fields = 0,
+	  .fields = NULL,
+	  .n_ifaces = 0,
+	  .ifaces = NULL },
+	{ .name = "javacardx/apdu/util/APDUUtil",
+	  .pkg = 19,
+	  .token = 0,
+	  .flags = 0x0001,
+	  .super = 0,
+	  .vt_count = 1,
+	  .st_count = 5,
+	  .n_methods = 6,
+	  .methods = m164,
+	  .n_fields = 0,
+	  .fields = NULL,
+	  .n_ifaces = 0,
+	  .ifaces = NULL },
 };
 
 const struct jc_api_package jc_api_packages[] = {
@@ -3710,7 +3741,21 @@ const struct jc_api_package jc_api_packages[] = {
 	  .minor = 6,
 	  .first = 152,
 	  .count = 11 },
+	{ .name = "javacardx/apdu",
+	  .aid = { 0xA0, 0x00, 0x00, 0x00, 0x62, 0x02, 0x09 },
+	  .aid_len = 7,
+	  .major = 1,
+	  .minor = 0,
+	  .first = 163,
+	  .count = 1 },
+	{ .name = "javacardx/apdu/util",
+	  .aid = { 0xA0, 0x00, 0x00, 0x00, 0x62, 0x02, 0x09, 0x01 },
+	  .aid_len = 8,
+	  .major = 1,
+	  .minor = 0,
+	  .first = 164,
+	  .count = 1 },
 };
 
-const unsigned int jc_api_class_count = 163;
-const unsigned int jc_api_package_count = 18;
+const unsigned int jc_api_class_count = 165;
+const unsigned int jc_api_package_count = 20;

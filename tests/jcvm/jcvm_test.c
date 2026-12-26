@@ -30,7 +30,10 @@
  *   reset                              a card reset
  *   restart                            a card reset, the virtual machine
  *                                      started again from storage
- *   NAME HEX                           a command
+ *   NAME HEX                           a command (a whole APDU, extended
+ *                                      length too; a NAME ending in -small
+ *                                      with a response buffer of 258 bytes)
+ *   t0 NAME HEX                        a T=0 TPDU
  *   NAME~ HEX                          a command with random data in its
  *                                      answer (a ciphertext): only the
  *                                      length of the data and the status
@@ -75,6 +78,7 @@ static const struct {
 	{ "gp", cap_gp, sizeof(cap_gp) },
 	{ "usat", cap_usat, sizeof(cap_usat) },
 	{ "sim", cap_sim, sizeof(cap_sim) },
+	{ "ext", cap_ext, sizeof(cap_ext) },
 };
 
 #ifdef JCVM_TEST_SUSPEND
@@ -116,7 +120,8 @@ static const char *const scripts[] = { "basic",
 				       "uicc_fileview",
 				       "uicc_handler",
 				       "uicc_toolkit",
-				       "gp_api" };
+				       "gp_api",
+				       "ext" };
 #endif
 
 static size_t unhex(uint8_t *out, size_t max, const char *s)
@@ -263,10 +268,19 @@ static uint16_t delete(struct ss_context *ctx, const char *hex)
 	return l->delete_elf(aid, al);
 }
 
+/* NAME: the bytes in hex, all of them */
+static void print_hex(const char *name, const uint8_t *p, size_t n)
+{
+	printf("%s: ", name);
+	for (size_t i = 0; i < n; i++)
+		printf("%02x", p[i]);
+	printf("\n");
+}
+
 static void run(struct ss_context **pctx, const char *path)
 {
 	FILE *f = fopen(path, "r");
-	char line[1024];
+	static char line[8192];
 
 	assert(f);
 	while (fgets(line, sizeof(line), f)) {
@@ -374,16 +388,27 @@ static void run(struct ss_context **pctx, const char *path)
 			assert(ss_jcvm_init() == 0);
 			ss_reset(*pctx);
 			printf("reset\n");
-		} else {
-			uint8_t cmd[300], rsp[300];
-			size_t len = unhex(cmd, sizeof(cmd), w[1]), r;
+		} else if (!strcmp(w[0], "t0") || !strcmp(w[0], "t0-small")) {
+			/* a T=0 TPDU (ss_transact): the response data of a case 2
+			 * command and the status, '61xx' for others */
+			static uint8_t cmd[300], rsp[300];
+			size_t len = unhex(cmd, sizeof(cmd), w[2]), r;
 
-			r = ss_application_apdu_transact(*pctx, rsp, sizeof(rsp), cmd, &len);
+			r = ss_transact(*pctx, rsp, sizeof(rsp), cmd, &len);
+			printf("%s: %s\n", w[1], ss_hexdump(rsp, r));
+		} else {
+			/* a whole APDU, extended length too; "-small" at the end of
+			 * the name: a response buffer of 258 bytes */
+			static uint8_t cmd[4096], rsp[4096];
+			size_t len = unhex(cmd, sizeof(cmd), w[1]), r, n = strlen(w[0]);
+			size_t room = n > 6 && !strcmp(w[0] + n - 6, "-small") ? 258 : sizeof(rsp);
+
+			r = ss_application_apdu_transact(*pctx, rsp, room, cmd, &len);
 			if (w[0][strlen(w[0]) - 1] == '~' && r >= 2)
 				/* random data (a ciphertext): its length and the status */
 				printf("%s: (%zu) %s\n", w[0], r - 2, ss_hexdump(rsp + r - 2, 2));
 			else
-				printf("%s: %s\n", w[0], ss_hexdump(rsp, r));
+				print_hex(w[0], rsp, r);
 		}
 	}
 	fclose(f);

@@ -35,6 +35,13 @@ uint16_t card_apdu(struct card *card, const uint8_t *cmd, size_t len, uint8_t *r
 /* One TPDU as it is, without GET RESPONSE or the repeat after '6Cxx'; the
  * response with its status word goes to out, its length is returned */
 size_t card_tpdu(struct card *card, const uint8_t *tpdu, size_t len, uint8_t *out, size_t out_size);
+/* An extended length APDU (case 2E, 3E, 4E; ISO/IEC 7816-4 5.1): as it is
+ * over T=1, over T=0 case 2E with P3 '00' and case 3E and 4E in ENVELOPE
+ * commands (annex A); the response data fetched with GET RESPONSE while
+ * '61xx' comes, at most rsp_max bytes. Returns the SW, 0 on a transport
+ * error. */
+uint16_t card_apdu_ext(struct card *card, const uint8_t *cmd, size_t len, uint8_t *rsp, size_t rsp_max,
+		       size_t *rsp_len);
 
 /* Only for a sim: card */
 /* The APDU through ss_application_apdu_transact() (also extended lengths);

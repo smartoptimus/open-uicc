@@ -629,6 +629,8 @@ struct jc_applet {
 #define JC_APDU_ERROR_NO_T0_REISSUE (-4)
 
 #define JC_APDU_BUF 261
+/* largest Nc, Ne of an applet with extended length (RES 9.4.4.1) */
+#define JC_APDU_EXT_MAX 32767
 
 struct jc_apdu_state {
 	int8_t state;

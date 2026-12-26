@@ -182,6 +182,102 @@ static size_t exchange(struct card *card, const uint8_t *tpdu, size_t len, uint8
 #endif
 }
 
+/* The response data of '61xx' with GET RESPONSE on the channel of cla,
+ * appended to rsp; the last SW */
+static uint16_t fetch_61(struct card *card, uint8_t cla, uint16_t sw, uint8_t *rsp, size_t rsp_max, size_t *got)
+{
+	uint8_t get[5], out[300];
+	size_t n;
+	int rounds;
+
+	for (rounds = 0; rounds < 200 && (sw >> 8) == 0x61; rounds++) {
+		get[0] = (uint8_t)((cla & 0x40) ? (0x40 | (cla & 0x0F)) : (cla & 0x03));
+		get[1] = 0xC0;
+		get[2] = 0x00;
+		get[3] = 0x00;
+		get[4] = (uint8_t)sw;
+		n = exchange(card, get, sizeof(get), out, sizeof(out));
+		if (n < 2)
+			return 0;
+		sw = (uint16_t)(out[n - 2] << 8 | out[n - 1]);
+		if (*got + n - 2 > rsp_max)
+			return 0;
+		memcpy(rsp + *got, out, n - 2);
+		*got += n - 2;
+	}
+	return sw;
+}
+
+uint16_t card_apdu_ext(struct card *card, const uint8_t *cmd, size_t len, uint8_t *rsp, size_t rsp_max, size_t *rsp_len)
+{
+	uint8_t out[300], tpdu[5 + 255];
+	size_t n, lc, pos, got = 0;
+	uint16_t sw = 0;
+
+	*rsp_len = 0;
+	if (len < 7 || cmd[4] != 0x00)
+		return 0;
+	lc = len == 7 ? 0 : (size_t)cmd[5] << 8 | cmd[6];
+#ifdef HAVE_PCSC
+	if (!card->sim && is_t1(card)) {
+		static uint8_t big[65536 + 2];
+		DWORD rl = sizeof(big);
+
+		if (SCardTransmit(card->handle, SCARD_PCI_T1, cmd, (DWORD)len, NULL, big, &rl) != SCARD_S_SUCCESS ||
+		    rl < 2)
+			return 0;
+		sw = (uint16_t)(big[rl - 2] << 8 | big[rl - 1]);
+		if (rl - 2 > rsp_max)
+			return 0;
+		memcpy(rsp, big, rl - 2);
+		got = rl - 2;
+		sw = fetch_61(card, cmd[0], sw, rsp, rsp_max, &got);
+		*rsp_len = got;
+		return sw;
+	}
+#endif
+	if (!lc) {
+		/* case 2E: P3 '00' */
+		memcpy(tpdu, cmd, 4);
+		tpdu[4] = 0x00;
+		n = exchange(card, tpdu, 5, out, sizeof(out));
+		if (n < 2)
+			return 0;
+		sw = (uint16_t)(out[n - 2] << 8 | out[n - 1]);
+		if (n - 2 > rsp_max)
+			return 0;
+		memcpy(rsp, out, n - 2);
+		got = n - 2;
+	} else {
+		/* case 3E, 4E: the APDU without Le in ENVELOPE commands of at
+		 * most 255 bytes; Le with GET RESPONSE */
+		size_t total = 7 + lc;
+
+		if (total > len)
+			return 0;
+		for (pos = 0; pos < total; pos += n) {
+			n = total - pos < 255 ? total - pos : 255;
+			size_t m;
+
+			tpdu[0] = (uint8_t)((cmd[0] & 0x40) ? (0x40 | (cmd[0] & 0x0F)) : (cmd[0] & 0x03));
+			tpdu[1] = 0xC2;
+			tpdu[2] = 0x00;
+			tpdu[3] = 0x00;
+			tpdu[4] = (uint8_t)n;
+			memcpy(tpdu + 5, cmd + pos, n);
+			m = exchange(card, tpdu, 5 + n, out, sizeof(out));
+			if (m < 2)
+				return 0;
+			sw = (uint16_t)(out[m - 2] << 8 | out[m - 1]);
+			if (pos + n < total && sw != 0x9000)
+				return sw;
+		}
+	}
+	sw = fetch_61(card, cmd[0], sw, rsp, rsp_max, &got);
+	*rsp_len = got;
+	return sw;
+}
+
 size_t card_tpdu(struct card *card, const uint8_t *tpdu, size_t len, uint8_t *out, size_t out_size)
 {
 	return exchange(card, tpdu, len, out, out_size);

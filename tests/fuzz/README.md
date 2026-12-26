@@ -10,7 +10,7 @@ the address and undefined behaviour sanitizers.
 |---|---|---|
 | `fuzz_apdu_t0` | a session for `ss_transact()` | the T=0 path, as from a reader or vpcd |
 | `fuzz_apdu_app` | a session for `ss_application_apdu_transact()` | whole APDUs, short and extended, as from a modem |
-| `fuzz_apdu_parse` | one request for `ss_apdu_parse_exhaustive()` | the parser with requests up to 600 bytes; it checks that Lc fits `apdu->cmd`, the bytes taken are inside the request and the data is where the request has it |
+| `fuzz_apdu_parse` | one request for `ss_apdu_parse_exhaustive()` | the parser with requests up to 600 bytes; it checks that Lc fits `apdu->cmd`, the bytes taken are inside the request and the data is where the request has it, an extended Lc above 256 with its data in `apdu->ext_cmd` |
 | `fuzz_profile` | a personalization string | `ss_profile_from_string()` (needs `-DCONFIG_USE_UTILS=y`) |
 
 A **session** is a sequence of commands, each as a length byte and that many

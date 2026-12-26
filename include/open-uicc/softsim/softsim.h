@@ -49,7 +49,11 @@ size_t ss_transact(struct ss_context *ctx, uint8_t *response_buf, size_t respons
 
 /* A complete command APDU (any case, short or extended length fields):
  * the response comes back with its data, fetched and repeated as T=0
- * would need. Same buffers as ss_transact(). */
+ * would need. Same buffers as ss_transact(). An extended APDU for an
+ * applet with extended length may have up to 32767 bytes of data; its
+ * response of more than 256 bytes comes whole when the extended Le takes
+ * it and response_buf has room for it, otherwise in parts of 256 bytes
+ * with '61xx' for GET RESPONSE. */
 size_t ss_application_apdu_transact(struct ss_context *ctx, uint8_t *response_buf, size_t response_buf_len,
 				    uint8_t *request_buf, size_t *request_len);
 

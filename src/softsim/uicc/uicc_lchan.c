@@ -53,7 +53,9 @@ static void lchan_clear(struct ss_lchan *lchan)
 		ss_path_reset(&lchan->fs_path);
 	if (lchan->adf_path.next)
 		ss_path_reset(&lchan->adf_path);
-	SS_FREE(lchan->last_apdu);
+	ss_apdu_free(lchan->last_apdu);
+	if (lchan->env)
+		SS_FREE(lchan->env);
 	memset(lchan, 0, sizeof(*lchan));
 }
 
@@ -224,14 +226,14 @@ void ss_uicc_lchan_discard_responses(struct ss_context *ctx, const struct ss_lch
 	uint8_t nr;
 
 	if (&ctx->lchan != except && ctx->lchan.last_apdu) {
-		SS_FREE(ctx->lchan.last_apdu);
+		ss_apdu_free(ctx->lchan.last_apdu);
 		ctx->lchan.last_apdu = NULL;
 	}
 	for (nr = 1; nr < SS_LCHAN_MAX; nr++) {
 		struct ss_lchan *lchan = ctx->lchan_ext[nr - 1];
 
 		if (lchan && lchan != except && lchan->last_apdu) {
-			SS_FREE(lchan->last_apdu);
+			ss_apdu_free(lchan->last_apdu);
 			lchan->last_apdu = NULL;
 		}
 	}

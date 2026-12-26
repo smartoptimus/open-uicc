@@ -555,3 +555,14 @@ CC BY-SA 4.0.
   filters before ALWAYS, filters joined); the refresh tag covers the ACMF's; '6F00' for
   a wrong coding (7.3); install parameter '02' turns it off. Tests in `tests/ara`, the
   handset card (`profile_handset`) and the card test `gp/aram_arf`.
+- Extended length APDUs (ISO/IEC 7816-4 5.1, annex A; Java Card RES 9.4.4): an applet that
+  implements `javacardx.apdu.ExtendedLength` takes up to 32767 bytes of data (the 7-byte
+  header, the data from offset 7, received in parts) and answers up to 32767 bytes; on the
+  APDU interface as they are, over T=0 the extended APDU in ENVELOPE commands (`00 C2`) and
+  case 2E with P3 `00` (Ne 32767), long responses with `61xx` and GET RESPONSE; `6700` for
+  an applet without ExtendedLength and for more than 256 bytes to the card's own commands;
+  `javacardx.apdu` and `javacardx.apdu.util` (APDUUtil) in the API tables; CLA validity of
+  ISO/IEC 7816-4 5.4.1 in isValidCLA() and isSecureMessagingCLA(); the ATR's card
+  capabilities tell extended Lc and Le. An `extended_length()` callback for modules in C.
+  Tests: script `ext` of `jcvm_test` (checked on the reference implementation up to the T=0
+  steps), the parser in `core_test`, the card test `javacard/javacard_ext`.

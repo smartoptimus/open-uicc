@@ -54,6 +54,11 @@ struct ss_applet_cmd {
 	uint8_t *rsp;
 	size_t rsp_max;
 	size_t rsp_len;
+	/*! the command came with extended length fields (ISO/IEC 7816-4
+	 *  5.1); only an instance that takes extended length APDUs (see
+	 *  extended_length() of struct ss_applet_ops) gets Nc, Ne and rsp_max
+	 *  above 256, up to 32767 */
+	bool extended;
 };
 
 /*! Callbacks of an executable module. All of them are optional except
@@ -101,6 +106,15 @@ struct ss_applet_ops {
 	 *  of DELETE ('6985' while objects of the instance are referenced
 	 *  from elsewhere, Runtime Environment Specification 11.3.4.2). */
 	uint16_t (*delete_check)(const uint8_t *aid, size_t aid_len);
+	/*! Optional: the selected instance takes extended length APDUs (a
+	 *  Java Card applet that implements javacardx.apdu.ExtendedLength,
+	 *  Runtime Environment Specification 9.4.4): commands with up to 32767
+	 *  bytes of data, responses of up to 32767 bytes, and over T=0 the
+	 *  extended APDU in ENVELOPE commands. When the callback is there and
+	 *  says no, an extended length APDU is refused with '6700' and an
+	 *  ENVELOPE goes to process() as any command; without the callback the
+	 *  instance gets extended length APDUs of at most 256 bytes. */
+	bool (*extended_length)(void *priv);
 };
 
 /*! An executable module. */

@@ -6,10 +6,10 @@ case 2, Le 00 = 256                lc=0   le=256   used=5   ok
 case 3                             lc=2   le=0     used=7   ok data 3f..00
 case 4                             lc=2   le=32    used=8   ok data 3f..00
 case 4, Le 00                      lc=2   le=256   used=8   ok data 3f..00
-case 2 extended, Le 0100           lc=0   le=256   used=7   ok
-case 2 extended, Le 0000           lc=0   le=65535 used=7   ok
+case 2 extended, Le 0100           lc=0   le=256   used=7   ok Ne 256
+case 2 extended, Le 0000           lc=0   le=65535 used=7   ok Ne 65536
 case 3 extended                    lc=4   le=0     used=11  ok data 7f..07
-case 4 extended, 2 byte Le         lc=4   le=256   used=13  ok data 7f..07
+case 4 extended, 2 byte Le         lc=4   le=256   used=13  ok data 7f..07 Ne 256
 case 4 extended, 1 byte Le         lc=4   le=32    used=12  ok data 7f..07
 extended, 2 length bytes only      lc=0   le=0     used=6   malformed
 extended, Lc past the data         lc=0   le=0     used=11  malformed
@@ -17,7 +17,7 @@ short Lc past the data             lc=0   le=256   used=7   malformed
 4 bytes after short data           lc=2   le=68    used=8   ok data 3f..00
 shorter than the header            lc=0   le=0     used=0   malformed
 short Lc 255                       lc=255 le=0     used=260 ok data ab..ab
-extended Lc 257                    lc=0   le=0     used=264 malformed
+extended Lc 257                    lc=0   le=0     used=264 ok ext 257 data cd..cd
 extended Lc 256                    lc=256 le=0     used=263 ok data ef..ef
 == BER-TLV limits
 3 templates around a primitive: 4 levels decoded

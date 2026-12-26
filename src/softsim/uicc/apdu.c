@@ -21,6 +21,17 @@ struct ss_apdu *ss_apdu_new(struct ss_context *ctx)
 	return apdu;
 }
 
+void ss_apdu_free(struct ss_apdu *apdu)
+{
+	if (!apdu)
+		return;
+	if (apdu->ext_cmd)
+		SS_FREE(apdu->ext_cmd);
+	if (apdu->ext_rsp)
+		SS_FREE(apdu->ext_rsp);
+	SS_FREE(apdu);
+}
+
 /* Whether the response of the APDU is to be kept for GET RESPONSE: data
  * announced with '61xx' (TS 102 221 12.1.1), or data that came with a
  * '62xx'/'63xx' warning (7.3.1.1.4) */
@@ -40,22 +51,22 @@ void ss_apdu_toss(struct ss_apdu *apdu)
 	 * command and its GET RESPONSE on the basic channel (TS 102 221
 	 * 12.1.1) */
 	if (!lchan) {
-		SS_FREE(apdu->ctx->lchan.last_apdu);
+		ss_apdu_free(apdu->ctx->lchan.last_apdu);
 		apdu->ctx->lchan.last_apdu = NULL;
-		SS_FREE(apdu);
+		ss_apdu_free(apdu);
 		return;
 	}
 	/* a GET RESPONSE answered '6Cxx' keeps the earlier response */
 	if (lchan->last_apdu_keep) {
-		SS_FREE(apdu);
+		ss_apdu_free(apdu);
 		return;
 	}
-	SS_FREE(lchan->last_apdu);
+	ss_apdu_free(lchan->last_apdu);
 	lchan->last_apdu = NULL;
 	if (keep_for_get_response(apdu))
 		lchan->last_apdu = apdu;
 	else
-		SS_FREE(apdu);
+		ss_apdu_free(apdu);
 }
 
 static uint16_t be16(const uint8_t *p)
@@ -101,8 +112,10 @@ void ss_apdu_parse_exhaustive(struct ss_apdu *apdu, uint8_t *buffer, size_t len)
 		le = buffer[4] ? buffer[4] : 256;
 	} else if (buffer[4] == 0) {
 		/* extended length */
+		apdu->extended = true;
 		if (body == 3) {
 			le = be16(buffer + 5) ? be16(buffer + 5) : 0xFFFF;
+			apdu->ne = be16(buffer + 5) ? be16(buffer + 5) : 65536;
 		} else if (body < 3) {
 			apdu->malformed = true;
 		} else {
@@ -110,12 +123,15 @@ void ss_apdu_parse_exhaustive(struct ss_apdu *apdu, uint8_t *buffer, size_t len)
 			data = buffer + 7;
 			if (body != 3u + lc) {
 				le_bytes = (uint8_t)(body - 3u - lc);
-				if (le_bytes == 1)
+				if (le_bytes == 1) {
 					le = buffer[len - 1];
-				else if (le_bytes == 2 || le_bytes == 3)
+				} else if (le_bytes == 2 || le_bytes == 3) {
 					le = be16(buffer + len - 2);
-				else
+					apdu->ne = le ? le : 65536;
+					le = le ? le : 0xFFFF;
+				} else {
 					apdu->malformed = true;
+				}
 			}
 		}
 	} else {
@@ -130,9 +146,22 @@ void ss_apdu_parse_exhaustive(struct ss_apdu *apdu, uint8_t *buffer, size_t len)
 		}
 	}
 
-	/* Lc comes from outside: it must fit the request and apdu->cmd */
+	/* Lc comes from outside: it must fit the request and apdu->cmd, or
+	 * for an extended Lc of more than 256 bytes ext_cmd */
 	if (lc) {
 		avail = len - (size_t)(data - buffer);
+		if (lc <= avail && lc > sizeof(apdu->cmd) && apdu->extended && lc <= SS_APDU_EXT_MAX &&
+		    !apdu->malformed) {
+			apdu->ext_cmd = SS_ALLOC_N(lc);
+			if (apdu->ext_cmd) {
+				memcpy(apdu->ext_cmd, data, lc);
+				apdu->ext_lc = lc;
+				apdu->le = le;
+				apdu->processed_bytes = used;
+				apdu->lc = 0;
+				return;
+			}
+		}
 		if (lc > avail || lc > sizeof(apdu->cmd)) {
 			SS_LOGP(SAPDU, LERROR, "Lc %u does not fit the APDU of %zu bytes\n", lc, len);
 			lc = 0;

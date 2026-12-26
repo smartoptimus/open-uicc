@@ -142,7 +142,11 @@ What the card does
   objects, global arrays and array views; transient memory, transactions, object
   deletion; applets selected on any channel (MultiSelectable), AppletEvent,
   deletion of instances and load files; the heap kept in storage over a power
-  loss. Test applets in Java (`tests/javacard`) checked against the reference
+  loss; extended length APDUs (`javacardx.apdu.ExtendedLength`, `javacardx.apdu.util`:
+  up to 32767 bytes of data and of response, as they are on the APDU interface, over
+  T=0 in ENVELOPE commands and case 2E with P3 `00`, long responses with GET RESPONSE;
+  `6700` for an applet without ExtendedLength and for the card's own commands; the ATR
+  tells extended Lc and Le). Test applets in Java (`tests/javacard`) checked against the reference
   implementation.
 - Access Rule Application of Secure Element Access Control v1.1, built in: the ARA-M
   (`A00000015141434C00`, in the test profile) answers the device's GET DATA ([All],
@@ -160,7 +164,7 @@ What the card does
 
 **Not there (yet)**: of the Java Card platform the other optional packages; of the
 `uicc.usim.*` API of TS 31.130 the SUCI of a calculator in the 5G NSWO context, Java Card
-RMI and extended length APDUs; SCP81, supplementary security domains, BIP, eUICC (SGP.22/32); COMP128-2
+RMI; SCP81, supplementary security domains, BIP, eUICC (SGP.22/32); COMP128-2
 and COMP128-3 for the SIM's RUN GSM ALGORITHM (described for implementers in
 [docs/comp128-2-3.md](docs/comp128-2-3.md)).
 

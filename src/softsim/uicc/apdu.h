@@ -17,6 +17,10 @@ struct ss_lchan;
 /* CLA, INS, P1, P2 */
 #define APDU_HEADER_SIZE 4
 
+/* Largest Nc and Nr of an extended length APDU for an application that
+ * takes them (Java Card Runtime Environment Specification 9.4.4.1) */
+#define SS_APDU_EXT_MAX 32767
+
 struct ss_apdu_hdr {
 	uint8_t cla;
 	uint8_t ins;
@@ -44,6 +48,20 @@ struct ss_apdu {
 	uint16_t processed_bytes;
 	/* length fields that do not fit the request: answered '6700' */
 	bool malformed;
+	/* extended length fields (ISO/IEC 7816-4 5.1); Ne of the extended
+	 * Le (1 to 65536), 0 without one */
+	bool extended;
+	uint32_t ne;
+	/* command data of more than 256 bytes (an extended Lc), ext_lc of
+	 * them; lc is 0 then */
+	uint8_t *ext_cmd;
+	size_t ext_lc;
+	/* response data of more than 256 bytes of an application that takes
+	 * extended length APDUs: ext_rsp_len bytes, ext_rsp_off of them sent */
+	uint8_t *ext_rsp;
+	size_t ext_rsp_len, ext_rsp_off;
+	/* the status word of the command whose response is in ext_rsp */
+	uint16_t ext_sw;
 };
 
 /* CLA reduced to the first interindustry form without secure messaging
@@ -70,6 +88,8 @@ static inline uint8_t ss_apdu_cla_channel(uint8_t cla)
 }
 
 struct ss_apdu *ss_apdu_new(struct ss_context *ctx);
+/* Free the APDU with its buffers (NULL: nothing) */
+void ss_apdu_free(struct ss_apdu *apdu);
 /* Free the APDU, or keep it on its channel when its response can still be
  * fetched with GET RESPONSE; the caller must not use it afterwards */
 void ss_apdu_toss(struct ss_apdu *apdu);

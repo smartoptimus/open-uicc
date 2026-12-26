@@ -784,7 +784,7 @@ ATR byte by byte (ISO/IEC 7816-3 §8 and 7816-4 §8.1.1, TS 102 221 §6.3):
 | TA3 | `87` | Clock stop supported (b8b7 = `10`), classes A, B and C (5 V, 3 V, 1.8 V) |
 | Historical | `80` | Category: compact-TLV follows |
 | | `31 E0` | Card service data: SELECT by full DF name and by partial DF name, EF.DIR present |
-| | `73 FE 21 xx` | Card capabilities. Byte 3 `xx` = `10` + number of logical channels − 1 (from `SS_LCHAN_MAX`); bit b7 = 0, no extended Lc/Le |
+| | `73 FE 21 xx` | Card capabilities. Byte 3 `xx` = `10` + number of logical channels − 1 (from `SS_LCHAN_MAX`), `+40` (b7, extended Lc and Le) with the Java Card virtual machine |
 | | `67 4F 55 49 43 43 03 00` | Pre-issuing data (7 bytes): `OUICC` and the version 3.0 |
 | | `81 0C` | Only after TERMINATE CARD USAGE, in place of the pre-issuing data: status indicator with the life cycle status of the MF (TS 102 222 6.9, ISO/IEC 7816-4); T0 is then `99` (9 historical bytes) |
 | TCK | calculated | XOR of T0 to the last historical byte; absent when only T=0 is offered (ISO/IEC 7816-3 §8.2.5) |

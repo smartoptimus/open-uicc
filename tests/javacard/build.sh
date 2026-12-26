@@ -71,6 +71,9 @@ convert org.openuicc.jctest.client 0xF0:0x55:0x49:0x43:0x43:0x22 1.0 \
 	-applet 0xF0:0x55:0x49:0x43:0x43:0x22:0x00:0x01 org.openuicc.jctest.client.Client
 convert org.openuicc.jctest.ints 0xF0:0x55:0x49:0x43:0x43:0x30 1.0 -i \
 	-applet 0xF0:0x55:0x49:0x43:0x43:0x30:0x01 org.openuicc.jctest.ints.Ints
+convert org.openuicc.jctest.ext 0xF0:0x55:0x49:0x43:0x43:0xB0 1.0 \
+	-applet 0xF0:0x55:0x49:0x43:0x43:0xB0:0x01 org.openuicc.jctest.ext.Ext \
+	-applet 0xF0:0x55:0x49:0x43:0x43:0xB0:0x02 org.openuicc.jctest.ext.Plain
 sh "$JC_TOOLS/bin/converter.sh" -nobanner -classdir "$OUT/classes32" -exportpath "$EXP/api_export_files_3.2.0" \
 	-out CAP EXP -d "$OUT/cap" -target 3.2.0 -applet 0xF0:0x55:0x49:0x43:0x43:0x50:0x01 \
 	org.openuicc.jctest.crypto.Crypto org.openuicc.jctest.crypto 0xF0:0x55:0x49:0x43:0x43:0x50 1.0 2>&1 |
@@ -131,6 +134,6 @@ python3 -I "$HERE/../jcvm/cap2c.py" \
 	cap_basic="$(cap jctest/basic)" cap_lib="$(cap jctest/lib)" cap_server="$(cap jctest/server)" \
 	cap_client="$(cap jctest/client)" cap_ints="$(cap jctest/ints)" cap_crypto="$(cap jctest/crypto)" \
 	cap_uicc="$(cap jctest/uicc)" cap_toolkit="$(cap jctest/toolkit)" cap_gp="$(cap jctest/gp)" \
-	cap_usat="$(cap jctest/usat)" cap_sim="$(cap jctest/sim)" \
+	cap_usat="$(cap jctest/usat)" cap_sim="$(cap jctest/sim)" cap_ext="$(cap jctest/ext)" \
 	> "$HERE/../jcvm/caps.h"
 clang-format -i "$HERE/../jcvm/caps.h"

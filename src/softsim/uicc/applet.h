@@ -80,6 +80,12 @@ void ss_applet_deselect(struct ss_lchan *lchan);
 bool ss_applet_routes(const struct ss_apdu *apdu);
 bool ss_applet_accepts_sm(const struct ss_lchan *lchan);
 int ss_applet_dispatch(struct ss_apdu *apdu);
+/* An ENVELOPE (CLA '0X', INS 'C2') for an instance that takes extended
+ * length APDUs: a part of an extended APDU over T=0, run once it is
+ * complete. Returns the length of the request taken, -1 on a wrong length,
+ * -2 when the instance does not take them (the ENVELOPE is an ordinary
+ * command then). */
+int ss_applet_dispatch_envelope(struct ss_apdu *apdu);
 /* the context of the command being dispatched to an application, NULL
  * outside one */
 struct ss_context *ss_applet_ctx(void);
@@ -116,6 +122,11 @@ static inline int ss_applet_dispatch(struct ss_apdu *apdu)
 {
 	(void)apdu;
 	return -1;
+}
+static inline int ss_applet_dispatch_envelope(struct ss_apdu *apdu)
+{
+	(void)apdu;
+	return -2;
 }
 static inline struct ss_context *ss_applet_ctx(void)
 {

@@ -168,8 +168,14 @@ uint8_t ss_is_suspended(struct ss_context *ctx)
 
 /* Card capabilities, third software function byte (ISO/IEC 7816-4 table
  * 87): logical channels assigned by the card (b5), their number in b3..b1
- * ('111': 8 or more); no chaining (b8), no extended lengths (b7) */
-#define CARD_CAP_3 (0x10 | (SS_LCHAN_MAX >= 8 ? 0x07 : (SS_LCHAN_MAX - 1)))
+ * ('111': 8 or more); no chaining (b8); extended Lc and Le (b7) with the
+ * Java Card virtual machine (applets with javacardx.apdu.ExtendedLength) */
+#ifndef CONFIG_DISABLE_JCVM
+#define CARD_CAP_EXT 0x40
+#else
+#define CARD_CAP_EXT 0x00
+#endif
+#define CARD_CAP_3 (CARD_CAP_EXT | 0x10 | (SS_LCHAN_MAX >= 8 ? 0x07 : (SS_LCHAN_MAX - 1)))
 
 /* LCSI of a terminated MF (TERMINATE CARD USAGE), else 0 */
 static uint8_t terminated_lcsi(void)
@@ -478,6 +484,31 @@ size_t ss_pps(struct ss_context *ctx, const uint8_t *req, size_t req_len, uint8_
 
 /* ---------------------------------------------------------- dispatcher */
 
+/* GET RESPONSE of a response of more than 256 bytes (an application with
+ * extended length): P3 bytes ('00': 256) at a time, '61xx' while more is
+ * there ('6100': 256 bytes or more) */
+static void get_response_ext(struct ss_apdu *apdu, struct ss_apdu *last)
+{
+	size_t rest = last->ext_rsp_len - last->ext_rsp_off, n = apdu->hdr.p3 ? apdu->hdr.p3 : 256;
+
+	apdu->le = 0;
+	if (n > rest) {
+		apdu->sw = (uint16_t)(0x6C00 | (rest > 0xFF ? 0xFF : rest));
+		apdu->lchan->last_apdu_keep = true;
+		return;
+	}
+	memcpy(apdu->rsp, last->ext_rsp + last->ext_rsp_off, n);
+	apdu->rsp_len = n;
+	last->ext_rsp_off += n;
+	rest -= n;
+	if (rest) {
+		apdu->lchan->last_apdu_keep = true;
+		apdu->sw = (uint16_t)(0x6100 | (rest > 0xFF ? 0 : rest));
+	} else {
+		apdu->sw = last->ext_sw;
+	}
+}
+
 /* GET RESPONSE (TS 102 221 12.1.1) from the APDU kept on the channel */
 static void get_response(struct ss_apdu *apdu)
 {
@@ -487,6 +518,8 @@ static void get_response(struct ss_apdu *apdu)
 	if (apdu->hdr.p1 != 0 || apdu->hdr.p2 != 0) {
 		apdu->sw = SS_SW_ERR_P1P2;
 		apdu->le = 0;
+	} else if (last && last->ext_rsp) {
+		get_response_ext(apdu, last);
 	} else if (!last) {
 		apdu->sw = SS_SW_ERR_UNKNOWN;
 		apdu->le = 0;
@@ -626,6 +659,15 @@ static void complete_sw(struct ss_context *ctx, struct ss_apdu *apdu)
 {
 	struct ss_proactive_ctx *pc = &ctx->proactive;
 
+	if (apdu->ext_rsp && ss_sw_is_successful(apdu->sw)) {
+		/* more than 256 bytes: '61xx' and GET RESPONSE */
+		size_t rest = apdu->ext_rsp_len - apdu->ext_rsp_off;
+
+		apdu->ext_sw = apdu->sw;
+		apdu->sw = (uint16_t)(0x6100 | (rest > 0xFF ? 0 : rest));
+		apdu->rsp_len = 0;
+		return;
+	}
 	if (apdu->lc) {
 		/* case 4 over T=0: the data is announced with '61xx' */
 		if (apdu->sw == SS_SW_OK && apdu->rsp_len)
@@ -660,6 +702,13 @@ static void restore_path(struct ss_apdu *apdu, const struct ss_list *backup)
 		SS_LOGP(SLCHAN, LERROR, "current file not restored\n");
 	if (!ss_list_empty(&apdu->lchan->fs_path))
 		ss_access_populate(apdu->lchan);
+}
+
+/* ENVELOPE of ISO/IEC 7816-4 7.2 (interindustry class; the ENVELOPE of
+ * TS 102 221 has class '80') */
+static bool is_iso_envelope(const struct ss_apdu *apdu)
+{
+	return (ss_apdu_cla_strip(apdu->hdr.cla) & 0xF0) == 0x00 && apdu->hdr.ins == 0xC2;
 }
 
 /* Process one APDU; the length of the request it took, -1 if unknown */
@@ -697,6 +746,9 @@ static int apdu_transact(struct ss_context *ctx, struct ss_apdu *apdu)
 	 * (TS 102 221 8.7) */
 	ss_uicc_lchan_discard_responses(ctx, apdu->lchan);
 	apdu->lchan->last_apdu_keep = false;
+	/* an extended APDU in ENVELOPE commands ends with any other command */
+	if (!is_iso_envelope(apdu))
+		apdu->lchan->env_len = 0;
 	ss_fs_utils_path_clone(&backup, &apdu->lchan->fs_path);
 	/* toolkit events: the first command after the ATR comes first; the
 	 * state before the command for the file and deselect events */
@@ -720,8 +772,15 @@ static int apdu_transact(struct ss_context *ctx, struct ss_apdu *apdu)
 		/* case 2 */
 		used = APDU_HEADER_SIZE + 1;
 		get_response(apdu);
+	} else if (is_iso_envelope(apdu) && ss_applet_routes(apdu) &&
+		   (used = ss_applet_dispatch_envelope(apdu)) != -2) {
+		/* a part of an extended APDU over T=0 */
 	} else if (ss_applet_routes(apdu)) {
 		used = ss_applet_dispatch(apdu);
+	} else if (apdu->ext_lc) {
+		/* more than 256 bytes of data for a command of the card */
+		apdu->sw = SS_SW_ERR_LENGTH;
+		used = apdu->processed_bytes;
 	} else {
 		used = run_command(apdu);
 	}
@@ -764,6 +823,8 @@ static size_t put_sw(uint8_t *buf, size_t pos, uint16_t sw)
 
 /* Longest request taken: header with P3, 256 bytes of data */
 #define MAX_REQUEST (sizeof(struct ss_apdu_hdr) + sizeof(((struct ss_apdu *)0)->cmd))
+/* Longest complete APDU: header, extended Lc, data, extended Le */
+#define MAX_EXT_REQUEST (APDU_HEADER_SIZE + 3 + SS_APDU_EXT_MAX + 3)
 
 size_t ss_transact(struct ss_context *ctx, uint8_t *response_buf, size_t response_buf_len, uint8_t *request_buf,
 		   size_t *request_len)
@@ -821,8 +882,8 @@ size_t ss_application_apdu_transact(struct ss_context *ctx, uint8_t *response_bu
 		SS_LOGP(SIFACE, LERROR, "ignoring short APDU: %s\n", ss_hexdump(request_buf, len));
 		return put_sw(response_buf, 0, SS_SW_ERR_LENGTH);
 	}
-	if (len > MAX_REQUEST)
-		len = MAX_REQUEST;
+	if (len > MAX_EXT_REQUEST)
+		len = MAX_EXT_REQUEST;
 
 	apdu = ss_apdu_new(ctx);
 	ss_apdu_parse_exhaustive(apdu, request_buf, len);
@@ -831,6 +892,17 @@ size_t ss_application_apdu_transact(struct ss_context *ctx, uint8_t *response_bu
 		le = apdu->le;
 		apdu_transact(ctx, apdu);
 		sw1 = apdu->sw >> 8;
+
+		/* a long response to an extended Le that takes it: whole, when
+		 * the caller has room (else in parts with GET RESPONSE) */
+		if (apdu->ext_rsp && !apdu->ext_rsp_off && apdu->extended && apdu->ne >= apdu->ext_rsp_len &&
+		    response_buf_len >= apdu->ext_rsp_len + 2) {
+			memcpy(response_buf, apdu->ext_rsp, apdu->ext_rsp_len);
+			out = put_sw(response_buf, apdu->ext_rsp_len, apdu->ext_sw);
+			apdu->sw = apdu->ext_sw;
+			ss_apdu_toss(apdu);
+			return out;
+		}
 
 		/* response data that Le (00: 256) takes */
 		if (apdu->lc == 0 && apdu->rsp_len && apdu->rsp_len <= (le ? le : 256u) &&

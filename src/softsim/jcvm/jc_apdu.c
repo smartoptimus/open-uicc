@@ -11,6 +11,11 @@
  *
  * The APDU object and its buffer are temporary entry point objects of the
  * runtime: applets may use them but not keep references to them.
+ *
+ * An applet that implements javacardx.apdu.ExtendedLength gets extended
+ * length APDUs (RES 9.4.4.1): the 7-byte header with the data from offset
+ * 7, the data received in parts of what fits the buffer, Ne and the
+ * response up to 32767 bytes. javacardx.apdu.util.APDUUtil is here too.
  */
 
 #include <string.h>
@@ -45,17 +50,22 @@ static int get_nad(ARGS)
 	return 0;
 }
 
+/* As many of the data bytes not yet received as fit the buffer from off:
+ * all of a short APDU, those of an extended one in parts (RES 9.4.4.1.2,
+ * 9.4.4.1.3) */
 static int receive(struct jc_vm *vm, int16_t off, jc_word *r)
 {
 	struct jc_apdu_state *s = &vm->apdu;
 	uint8_t *b = buffer(vm);
 	size_t n = s->lc - s->received;
 
-	if (off < 0 || (size_t)off + n > JC_APDU_BUF)
+	if (off < 0 || off > JC_APDU_BUF || (!s->extended && (size_t)off + n > JC_APDU_BUF))
 		return jc_throw(vm, JC_EXC_APDU, JC_AE_BUFFER_BOUNDS);
+	if ((size_t)off + n > JC_APDU_BUF)
+		n = JC_APDU_BUF - (size_t)off;
 	memcpy(b + off, s->in + s->received, n);
 	s->received = (uint16_t)(s->received + n);
-	s->state = JC_APDU_FULL_INCOMING;
+	s->state = s->received < s->lc ? JC_APDU_PARTIAL_INCOMING : JC_APDU_FULL_INCOMING;
 	r[0] = (jc_word)n;
 	return 0;
 }
@@ -65,7 +75,7 @@ static int set_incoming_and_receive(ARGS)
 	(void)a;
 	if (vm->apdu.state != JC_APDU_INITIAL)
 		return illegal(vm);
-	return receive(vm, 5, r);
+	return receive(vm, vm->apdu.extended ? 7 : 5, r);
 }
 
 static int receive_bytes(ARGS)
@@ -192,12 +202,18 @@ static int is_chaining(ARGS)
 	return 0;
 }
 
+/* b8 b7 b6 '001' is RFU, 'FF' not a class (ISO/IEC 7816-4 5.4.1) */
+static bool cla_valid(uint8_t c)
+{
+	return c != 0xFF && (c & 0xE0) != 0x20;
+}
+
 static int is_sm(ARGS)
 {
 	uint8_t c = cla(vm);
 
 	(void)a;
-	if (c & 0x80)
+	if ((c & 0x80) || !cla_valid(c))
 		r[0] = 0;
 	else if (c & 0x40)
 		r[0] = (c & 0x20) != 0;
@@ -227,14 +243,14 @@ static int offset_cdata(ARGS)
 	(void)a;
 	if (vm->apdu.state < JC_APDU_PARTIAL_INCOMING || vm->apdu.state > JC_APDU_FULL_INCOMING)
 		return illegal(vm);
-	r[0] = 5;
+	r[0] = vm->apdu.extended ? 7 : 5;
 	return 0;
 }
 
 static int is_valid_cla(ARGS)
 {
 	(void)a;
-	r[0] = cla(vm) != 0xFF;
+	r[0] = cla_valid(cla(vm));
 	return 0;
 }
 
@@ -306,6 +322,57 @@ static int cla_channel(ARGS)
 	return 0;
 }
 
+/* javacardx.apdu.util.APDUUtil: the CLA tests of the APDU class for a
+ * given CLA byte */
+static int u_channel(ARGS)
+{
+	uint8_t c = (uint8_t)a[0];
+
+	(void)vm;
+	if (!cla_valid(c))
+		r[0] = 0;
+	else
+		r[0] = (c & 0x40) ? (jc_word)(4 + (c & 0x0F)) : (jc_word)(c & 0x03);
+	return 0;
+}
+
+static int u_chaining(ARGS)
+{
+	uint8_t c = (uint8_t)a[0];
+
+	(void)vm;
+	r[0] = (c & 0x80) == 0 && (c & 0x10) != 0;
+	return 0;
+}
+
+static int u_sm(ARGS)
+{
+	uint8_t c = (uint8_t)a[0];
+
+	(void)vm;
+	if ((c & 0x80) || !cla_valid(c))
+		r[0] = 0;
+	else if (c & 0x40)
+		r[0] = (c & 0x20) != 0;
+	else
+		r[0] = (c & 0x0C) != 0;
+	return 0;
+}
+
+static int u_interindustry(ARGS)
+{
+	(void)vm;
+	r[0] = ((uint8_t)a[0] & 0x80) == 0;
+	return 0;
+}
+
+static int u_valid(ARGS)
+{
+	(void)vm;
+	r[0] = cla_valid((uint8_t)a[0]);
+	return 0;
+}
+
 #define N(s, f)                                          \
 	{                                                \
 		"javacard/framework/APDU", s, f, 0, 0, 0 \
@@ -338,5 +405,11 @@ const struct jc_native jc_natives_apdu[] = {
 	N("getCurrentAPDU()Ljavacard/framework/APDU;", current_apdu),
 	N("getCurrentAPDUBuffer()[B", current_buffer),
 	N("getCLAChannel()B", cla_channel),
+	{ "javacardx/apdu/util/APDUUtil", NULL, jc_no_new, 0, 0, 0 },
+	{ "javacardx/apdu/util/APDUUtil", "getCLAChannel(B)B", u_channel, 0, 0, 0 },
+	{ "javacardx/apdu/util/APDUUtil", "isCommandChainingCLA(B)Z", u_chaining, 0, 0, 0 },
+	{ "javacardx/apdu/util/APDUUtil", "isSecureMessagingCLA(B)Z", u_sm, 0, 0, 0 },
+	{ "javacardx/apdu/util/APDUUtil", "isISOInterindustryCLA(B)Z", u_interindustry, 0, 0, 0 },
+	{ "javacardx/apdu/util/APDUUtil", "isValidCLA(B)Z", u_valid, 0, 0, 0 },
 	{ NULL, NULL, NULL, 0, 0, 0 },
 };

@@ -451,11 +451,18 @@ bool ss_applet_accepts_sm(const struct ss_lchan *lchan)
 /*! Pass a command to the application selected on its channel.
  *  \returns the number of bytes of the request the command consumed, or -1
  *  if it was rejected before. */
+/* The selected instance takes extended length APDUs */
+static bool session_extended(const struct ss_applet_session *s)
+{
+	return !s->is_isd && s->module->ops->extended_length && s->module->ops->extended_length(s->priv);
+}
+
 static int applet_dispatch(struct ss_apdu *apdu)
 {
 	struct ss_applet_session *s = apdu->lchan->applet;
 	struct ss_applet_cmd cmd;
-	bool t0 = !apdu->processed_bytes;
+	bool t0 = !apdu->processed_bytes, ext = session_extended(s);
+	uint8_t *big = NULL;
 	int processed;
 	uint16_t sw;
 
@@ -478,35 +485,170 @@ static int applet_dispatch(struct ss_apdu *apdu)
 		return -1;
 	}
 
+	/* extended length only for an instance that takes it (Runtime
+	 * Environment Specification 9.4.4): more than 256 bytes of data, or
+	 * the extended form to an applet that says no */
+	if ((apdu->ext_lc && !ext) || (apdu->extended && s->module->ops->extended_length && !ext)) {
+		apdu->lc = 0;
+		apdu->sw = SS_SW_ERR_LENGTH;
+		return processed;
+	}
+
 	memset(&cmd, 0, sizeof(cmd));
 	cmd.cla = apdu->hdr.cla;
 	cmd.ins = apdu->hdr.ins;
 	cmd.p1 = apdu->hdr.p1;
 	cmd.p2 = apdu->hdr.p2;
 	cmd.channel = apdu->lchan->nr;
-	cmd.data = apdu->cmd;
-	cmd.lc = apdu->lc;
-	cmd.le = t0 && apdu->lc == 0 ? (apdu->hdr.p3 ? apdu->hdr.p3 : 256) : apdu->le;
+	cmd.data = apdu->ext_lc ? apdu->ext_cmd : apdu->cmd;
+	cmd.lc = apdu->ext_lc ? apdu->ext_lc : apdu->lc;
+	if (t0 && apdu->lc == 0)
+		/* T=0 case 2: P3 '00' is case 2E for an applet with extended
+		 * length (9.4.4.1.4) */
+		cmd.le = apdu->hdr.p3 ? apdu->hdr.p3 : ext ? SS_APDU_EXT_MAX : 256;
+	else if (apdu->ne)
+		cmd.le = apdu->ne > SS_APDU_EXT_MAX ? SS_APDU_EXT_MAX : apdu->ne;
+	else
+		cmd.le = apdu->le;
+	cmd.extended = apdu->extended;
 	cmd.rsp = apdu->rsp;
 	cmd.rsp_max = sizeof(apdu->rsp);
+	if (ext) {
+		big = SS_ALLOC_N(SS_APDU_EXT_MAX);
+		if (big) {
+			cmd.rsp = big;
+			cmd.rsp_max = SS_APDU_EXT_MAX;
+		}
+	}
 
 	if (s->is_isd)
 		sw = ss_gp_isd_process(s, &cmd);
 	else
 		sw = s->module->ops->process(s->priv, &cmd);
 
-	apdu->rsp_len = cmd.rsp_len > sizeof(apdu->rsp) ? 0 : cmd.rsp_len;
-	apdu->sw = sw ? sw : SS_SW_ERR_UNKNOWN;
-	if (!ss_sw_is_successful(apdu->sw) && (apdu->sw >> 8) != 0x62 && (apdu->sw >> 8) != 0x63)
+	if (big && cmd.rsp_len > sizeof(apdu->rsp) && cmd.rsp_len <= SS_APDU_EXT_MAX) {
+		/* fetched by GET RESPONSE, or sent whole on the application
+		 * interface */
+		apdu->ext_rsp = big;
+		apdu->ext_rsp_len = cmd.rsp_len;
+		apdu->ext_rsp_off = 0;
 		apdu->rsp_len = 0;
+		big = NULL;
+	} else if (big) {
+		apdu->rsp_len = cmd.rsp_len > sizeof(apdu->rsp) ? 0 : cmd.rsp_len;
+		memcpy(apdu->rsp, big, apdu->rsp_len);
+	} else {
+		apdu->rsp_len = cmd.rsp_len > sizeof(apdu->rsp) ? 0 : cmd.rsp_len;
+	}
+	if (big)
+		SS_FREE(big);
+	apdu->sw = sw ? sw : SS_SW_ERR_UNKNOWN;
+	if (!ss_sw_is_successful(apdu->sw) && (apdu->sw >> 8) != 0x62 && (apdu->sw >> 8) != 0x63) {
+		apdu->rsp_len = 0;
+		if (apdu->ext_rsp) {
+			SS_FREE(apdu->ext_rsp);
+			apdu->ext_rsp = NULL;
+			apdu->ext_rsp_len = 0;
+		}
+	}
 
 	/* T=0 case 2: the card answers with exactly Le bytes, otherwise it
 	 * tells the right length with '6Cxx' (ISO/IEC 7816-3 12.2.2). */
 	if (t0 && apdu->lc == 0 && apdu->hdr.p3 && apdu->sw == SS_SW_OK && apdu->rsp_len &&
-	    apdu->rsp_len != apdu->hdr.p3 && apdu->rsp_len < 256) {
+	    apdu->rsp_len != apdu->hdr.p3 && apdu->rsp_len < 256 && !apdu->ext_rsp) {
 		apdu->sw = 0x6C00 | apdu->rsp_len;
 		apdu->rsp_len = 0;
 	}
+	return processed;
+}
+
+/* Largest extended APDU in ENVELOPE commands: header, 3 bytes of Lc, the
+ * data, 2 bytes of Le */
+#define ENV_MAX (APDU_HEADER_SIZE + 3 + SS_APDU_EXT_MAX + 2)
+
+static int applet_envelope(struct ss_apdu *apdu)
+{
+	struct ss_lchan *lchan = apdu->lchan;
+	struct ss_applet_session *s = lchan->applet;
+	bool t0 = !apdu->processed_bytes;
+	struct ss_apdu *inner;
+	size_t n, need, lc;
+	int processed;
+
+	if (!s || !session_extended(s))
+		return -2;
+	/* the data of the ENVELOPE: P3 bytes over T=0 */
+	if (t0) {
+		if (!apdu->hdr.p3 || apdu->lc < apdu->hdr.p3) {
+			apdu->lc = 0;
+			apdu->sw = SS_SW_ERR_LENGTH;
+			return -1;
+		}
+		apdu->lc = apdu->hdr.p3;
+		processed = APDU_HEADER_SIZE + 1 + apdu->lc;
+	} else {
+		processed = apdu->processed_bytes;
+	}
+	n = apdu->lc;
+	if (!lchan->env)
+		lchan->env = SS_ALLOC_N(ENV_MAX);
+	if (!lchan->env || lchan->env_len + n > ENV_MAX) {
+		lchan->env_len = 0;
+		apdu->sw = lchan->env ? SS_SW_ERR_LENGTH : SS_SW_ERR_MEMORY;
+		return processed;
+	}
+	memcpy(lchan->env + lchan->env_len, apdu->cmd, n);
+	lchan->env_len += n;
+
+	/* complete: a case 2E APDU (00 Le Le), or the header, the extended
+	 * Lc, the data and maybe Le (ISO/IEC 7816-4 annex A, case 3E and 4E;
+	 * Le may also come with GET RESPONSE) */
+	if (lchan->env_len < APDU_HEADER_SIZE + 3) {
+		apdu->sw = SS_SW_OK;
+		return processed;
+	}
+	if (lchan->env[4] != 0x00) {
+		/* not an extended APDU */
+		lchan->env_len = 0;
+		apdu->sw = SS_SW_ERR_LENGTH;
+		return processed;
+	}
+	lc = (size_t)lchan->env[5] << 8 | lchan->env[6];
+	need = APDU_HEADER_SIZE + 3 + lc;
+	if (lchan->env_len < need) {
+		apdu->sw = SS_SW_OK;
+		return processed;
+	}
+	if (lchan->env_len != need && (lc == 0 || lchan->env_len != need + 2)) {
+		lchan->env_len = 0;
+		apdu->sw = SS_SW_ERR_LENGTH;
+		return processed;
+	}
+
+	inner = ss_apdu_new(apdu->ctx);
+	if (!inner) {
+		lchan->env_len = 0;
+		apdu->sw = SS_SW_ERR_MEMORY;
+		return processed;
+	}
+	ss_apdu_parse_exhaustive(inner, lchan->env, lchan->env_len);
+	lchan->env_len = 0;
+	inner->lchan = lchan;
+	if (inner->malformed) {
+		apdu->sw = SS_SW_ERR_LENGTH;
+	} else {
+		/* the command of the enclosed APDU, its response announced
+		 * with '61xx' after the ENVELOPE (T=0, case 4) */
+		applet_dispatch(inner);
+		apdu->sw = inner->sw;
+		memcpy(apdu->rsp, inner->rsp, inner->rsp_len);
+		apdu->rsp_len = inner->rsp_len;
+		apdu->ext_rsp = inner->ext_rsp;
+		apdu->ext_rsp_len = inner->ext_rsp_len;
+		apdu->ext_rsp_off = 0;
+		inner->ext_rsp = NULL;
+	}
+	ss_apdu_free(inner);
 	return processed;
 }
 
@@ -534,6 +676,17 @@ int ss_applet_select(struct ss_apdu *apdu)
 
 	applet_ctx = apdu->ctx;
 	rc = applet_select(apdu);
+	applet_ctx = prev;
+	return rc;
+}
+
+int ss_applet_dispatch_envelope(struct ss_apdu *apdu)
+{
+	struct ss_context *prev = applet_ctx;
+	int rc;
+
+	applet_ctx = apdu->ctx;
+	rc = applet_envelope(apdu);
 	applet_ctx = prev;
 	return rc;
 }

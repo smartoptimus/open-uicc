@@ -2263,7 +2263,7 @@ int ss_cat_re_formatted(struct ss_context *ctx, int event, const uint8_t *tar, c
 			*rsp_len = 0;
 		}
 	}
-	SS_FREE(apdu);
+	ss_apdu_free(apdu);
 	ss_cat_re_poll(ctx);
 	SS_LOGP(SPROACT, LDEBUG, "formatted event %d for TAR %02x%02x%02x: %d applications triggered\n", event, tar[0],
 		tar[1], tar[2], n);
