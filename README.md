@@ -115,6 +115,14 @@ What the card does
   LOAD, DELETE, SET STATUS, PUT KEY (AES and DES key sets, OTA key sets); SCP02 (option
   `35`: C-MAC, C-DECRYPTION, R-MAC from EXTERNAL AUTHENTICATE or BEGIN/END R-MAC SESSION) with DES key sets, also on the OTA key sets; SCP03 with AES-128/192/256 and all security
   levels.
+- Supplementary Security Domains (Card Specification v2.3.1 7.2): instances of the built-in
+  security domain module (`A000000151535041`) with their own SCP02/SCP03 key sets, first
+  loaded by their parent with INSTALL [for personalization] and STORE DATA (DGI `00B9`,
+  `8113`); SELECTABLE to PERSONALIZED, card content management with Authorized Management
+  (no Delegated Management tokens), GET STATUS, SET STATUS and DELETE of what is associated
+  with them, INSTALL [for extradition], load files and applications associated with the
+  security domain that made them; an application's SecureChannel uses its security domain's
+  keys.
 - Card applications in C next to the file system, selected by AID on any channel,
   and an interface for a virtual machine to load code.
 - A Java Card virtual machine and runtime environment (Java Card 3.2 Classic): CAP
@@ -168,7 +176,7 @@ What the card does
   RETRIEVE DATA and SET DATA of BER-TLV files.
 
 **Not there (yet)**: of the Java Card platform the other optional packages; of the
-`uicc.usim.*` API of TS 31.130 the SUCI of a calculator in the 5G NSWO context; SCP81, supplementary security domains, BIP, eUICC (SGP.22/32); COMP128-2
+`uicc.usim.*` API of TS 31.130 the SUCI of a calculator in the 5G NSWO context; SCP81, BIP, eUICC (SGP.22/32); COMP128-2
 and COMP128-3 for the SIM's RUN GSM ALGORITHM (described for implementers in
 [docs/comp128-2-3.md](docs/comp128-2-3.md)).
 

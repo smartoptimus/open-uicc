@@ -1,0 +1,113 @@
+/*
+ * SPDX-License-Identifier: CC-BY-SA-4.0
+ *
+ * Supplementary Security Domains (GlobalPlatform Card Specification v2.3.1
+ * 7.2, gp_isd.c):
+ *
+ * - INSTALL of a security domain by the ISD: the module of the security
+ *   domains with the Security Domain privilege and no other, no Delegated
+ *   Management; INSTALLED, then SELECTABLE; GET STATUS with its associated
+ *   security domain ('CC'),
+ * - its first key set from the ISD: INSTALL [for personalization] and
+ *   STORE DATA with DGI '00B9' and '8113' over two commands, the keys
+ *   encrypted with the DEK session key of SCP02, a wrong key check value
+ *   ('6982'), not the DGI format, a key without its '8113',
+ * - its own SCP03 session on logical channel 1 (card challenge from its
+ *   AID), SELECTABLE to PERSONALIZED by itself, card content management
+ *   only when PERSONALIZED with Authorized Management, GET STATUS, SET
+ *   STATUS and DELETE only of what is associated with it, PUT KEY and STORE
+ *   DATA of its own key sets, INSTALL [for extradition],
+ * - extradition by the ISD, no loop of security domains, the SecureChannel
+ *   of an application with the keys of its security domain, DELETE refused
+ *   while selected or with associated content, its key sets gone with it,
+ *   the security domains after a card reset.
+ *
+ * The commands and the answers come from gen_vectors.py; the card's random
+ * values from the ss_utils_random() below, which gen_vectors.py knows.
+ */
+
+#undef NDEBUG
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <open-uicc/softsim/softsim.h>
+#include <open-uicc/softsim/utils.h>
+#include "uicc/applet.h"
+#include "vectors.h"
+
+extern uint32_t ss_log_mask;
+
+/* call n (from 1): the bytes n0 n1 n2 ... */
+int ss_utils_random(uint8_t *buf, size_t len)
+{
+	static unsigned int calls;
+
+	calls++;
+	for (size_t i = 0; i < len; i++)
+		buf[i] = (uint8_t)((calls << 4) | (i & 0x0f));
+	return 0;
+}
+
+/* 'sc:<AID>:<command>': the SecureChannel of the application on channel 0 */
+static size_t sc_command(const char *arg, uint8_t *rsp, size_t max)
+{
+	uint8_t aid[16], cmd[64];
+	const char *colon = strchr(arg, ':');
+	char hex[40];
+	size_t aid_len, len, n = 0;
+	uint16_t sw;
+
+	assert(colon && (size_t)(colon - arg) < sizeof(hex));
+	memcpy(hex, arg, (size_t)(colon - arg));
+	hex[colon - arg] = '\0';
+	aid_len = ss_binary_from_hexstr(aid, sizeof(aid), hex);
+	len = ss_binary_from_hexstr(cmd, sizeof(cmd), colon + 1);
+	sw = ss_gp_sc_process(0, aid, aid_len, cmd, len, rsp, max - 2, &n);
+	rsp[n++] = sw >> 8;
+	rsp[n++] = sw & 0xFF;
+	return n;
+}
+
+int main(void)
+{
+	struct ss_context *ctx;
+	uint8_t cmd[300], rsp[300], want[300];
+
+	setvbuf(stdout, NULL, _IONBF, 0);
+	ss_log_mask = 0;
+	ctx = ss_new_ctx();
+	ss_reset(ctx);
+	for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+		const struct step *s = &steps[i];
+		size_t len, n, want_len;
+
+		if (strcmp(s->apdu, "reset") == 0) {
+			ss_reset(ctx);
+			printf("card reset\n");
+			continue;
+		}
+		if (strcmp(s->apdu, "sc-end") == 0) {
+			ss_gp_sc_end(0);
+			printf("%s\n", s->name);
+			continue;
+		}
+		if (strncmp(s->apdu, "sc:", 3) == 0) {
+			n = sc_command(s->apdu + 3, rsp, sizeof(rsp));
+		} else {
+			len = ss_binary_from_hexstr(cmd, sizeof(cmd), s->apdu);
+			n = ss_application_apdu_transact(ctx, rsp, sizeof(rsp), cmd, &len);
+		}
+		assert(n >= 2);
+		printf("%s: %02x%02x\n", s->name, rsp[n - 2], rsp[n - 1]);
+		want_len = ss_binary_from_hexstr(want, sizeof(want), s->rsp);
+		if (n != want_len || memcmp(rsp, want, n) != 0) {
+			printf("  want %s\n", s->rsp);
+			printf("  got  %s\n", ss_hexdump(rsp, n));
+			assert(0);
+		}
+	}
+	ss_free_ctx(ctx);
+	printf("done\n");
+	return 0;
+}

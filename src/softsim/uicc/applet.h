@@ -15,20 +15,32 @@ struct ss_context;
 
 /* applet classes of the loaded packages (a package has up to 32) */
 #define SS_APPLET_MODULES_MAX 32
-/* modules built into the firmware: the ARA (ara.c) */
-#define SS_APPLET_BUILTIN 1
+/* modules built into the firmware: the ARA (ara.c), the Supplementary
+ * Security Domains (gp_isd.c) */
+#define SS_APPLET_BUILTIN 2
 #define SS_APPLET_MODULES_ALL (SS_APPLET_MODULES_MAX + SS_APPLET_BUILTIN)
 
 /* Proprietary EFs under the MF */
 #define SS_GP_CARD_FID 0xA006 /* card life cycle state */
 #define SS_GP_REGISTRY_FID 0xA007 /* installed applications */
 #define SS_GP_KEYS_FID 0xA008 /* SCP03 key sets */
+#define SS_GP_SD_KEYS_FID 0xA020 /* key sets of the Supplementary Security Domains */
+#define SS_GP_ELF_SD_FID 0xA021 /* security domains of the load files */
 
 /* Application life cycle coding (GlobalPlatform Card Specification v2.3
  * table 11-5) */
 #define SS_GP_APP_INSTALLED 0x03
 #define SS_GP_APP_SELECTABLE 0x07
 #define SS_GP_APP_LOCKED 0x80
+/* Security domain life cycle (table 11-6): PERSONALIZED */
+#define SS_GP_SD_PERSONALIZED 0x0F
+
+/* Privileges (table 11-7): byte 1 security domain, delegated management;
+ * byte 2 authorized management, global registry */
+#define SS_GP_PRIV_SD 0x80
+#define SS_GP_PRIV_DM 0x20
+#define SS_GP_PRIV2_AM 0x40
+#define SS_GP_PRIV2_GLOBAL_REGISTRY 0x04
 
 /* Card life cycle coding (table 11-3) */
 #define SS_GP_CARD_OP_READY 0x01
@@ -49,15 +61,21 @@ struct ss_applet_instance {
 	uint8_t module_aid[SS_APPLET_AID_MAX];
 	uint8_t lifecycle;
 	uint8_t privileges[3];
-	uint8_t rfu[2];
+	/* the associated security domain: 0 (or 'FF') the ISD, n the
+	 * Supplementary Security Domain in record n of the registry */
+	uint8_t sd;
+	uint8_t rfu;
 } __attribute__((packed));
 
 #define SS_APPLET_INSTANCE_REC_LEN 40
 
 /*! The application selected on a logical channel */
 struct ss_applet_session {
-	/* the Issuer Security Domain (built in) or a module instance */
+	/* a security domain: the Issuer Security Domain (built in, sd -1) or
+	 * a Supplementary Security Domain (an instance of the built-in
+	 * module, sd its registry record) */
 	bool is_isd;
+	int sd;
 	const struct ss_applet_module *module;
 	uint8_t aid[SS_APPLET_AID_MAX];
 	uint8_t aid_len;
@@ -67,6 +85,9 @@ struct ss_applet_session {
 };
 
 extern const uint8_t ss_gp_isd_aid[8];
+/* the module of the Supplementary Security Domains: load file
+ * 'A0000001515350', module 'A000000151535041' (gp_isd.c) */
+extern const struct ss_applet_module ss_gp_sd_module;
 
 #ifndef CONFIG_DISABLE_GP
 /* whether an SCP03 session is open on a logical channel (gp_isd.c) */

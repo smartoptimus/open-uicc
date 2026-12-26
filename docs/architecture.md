@@ -95,8 +95,10 @@ record 6, or record 7 for the secret files `a001`/`a003`/`a004`/`a008`; only `5f
 | `a004` | OTA key records: `TAR(3) MSL(1) KIc-ind(1) KID-ind(1) KIc-alg(1) KIc-len(1) KIc(32) KID-alg(1) KID-len(1) KID(32)`, or the earlier `TAR MSL KIc-ind KID-ind KIc(16) KID(16)` with AES-128. MSL is coded like SPI1 and checked field by field (TS 102 226 8.2.1.3.2.4.2); the shipped `16` asks for CC, ciphering and a counter higher than the stored one | header comment in [`uicc_remote_cmd.c`](../src/softsim/uicc/uicc_remote_cmd.c) |
 | `a005` | OTA counters: 5-byte CNTR per TAR | `get_cntr_from_tar()` in `uicc_remote_cmd.c` |
 | `a006` | GlobalPlatform card life cycle state (1 B) + 3 B RFU | `ss_gp_card_lifecycle()` in [`gp_isd.c`](../src/softsim/uicc/gp_isd.c) |
-| `a007` | application registry, 40-byte records: `AID-len AID(16) module-AID-len module-AID(16) life-cycle privileges(3) RFU(2)` | `struct ss_applet_instance` in [`applet.h`](../src/softsim/uicc/applet.h) |
+| `a007` | application registry, 40-byte records: `AID-len AID(16) module-AID-len module-AID(16) life-cycle privileges(3) SD(1) RFU(1)`; SD is the associated security domain (0 the ISD, n+1 the one in record n) | `struct ss_applet_instance` in [`applet.h`](../src/softsim/uicc/applet.h) |
 | `a008` | Key sets of the ISD, 101-byte records: `KVN keys seq-counter(3) K-ENC(32) K-MAC(32) K-DEK(32)`; keys 16/24/32 for AES (SCP03), `90` for DES (SCP02) | `struct keyset_rec` in `gp_isd.c` |
+| `a020` | Key sets of the Supplementary Security Domains, 118-byte records: `AID-len AID(16)` and a key set as in `a008` | `struct sd_keyset_rec` in `gp_isd.c` |
+| `a021` | Security domains of load files, 34-byte records: `ELF-AID-len ELF-AID(16) SD-AID-len SD-AID(16)`; without a record the ISD | `struct elf_sd_rec` in `gp_isd.c` |
 | `a009` | optional, transparent: the state stored by SUSPEND UICC (channels, PIN status, applications, resume token) | `uicc_suspend.c` |
 | `a100`–`a11f`, `a120` | 32 SEQ buckets (8 B big-endian each) + delta | `get_seq_data()` in `uicc_auth.c` |
 | `a1df1d01` | DF name (AID) → FID table, 18-byte records | [`df_name.c`](../src/softsim/uicc/df_name.c) |

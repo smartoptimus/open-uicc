@@ -1,0 +1,73 @@
+SELECT ISD: 9000
+INITIALIZE UPDATE: 9000
+EXTERNAL AUTHENTICATE (SL 01): 9000
+INSTALL: the security domain module without the SD privilege: 6a80
+INSTALL: another module with the SD privilege: 6a80
+INSTALL: Delegated Management (no tokens): 6a80
+INSTALL [for install and make selectable] SSD1 (SD, AM): 9000
+INSTALL [for install] SSD2 (SD): 9000
+SELECT SSD2 while INSTALLED: 6a82
+INSTALL [for make selectable] SSD2: 9000
+GET STATUS of the SSDs: 9000
+GET STATUS of the load file of the SSDs: 9000
+MANAGE CHANNEL open 1: 9000
+SELECT SSD1 on channel 1: 9000
+SSD1: INITIALIZE UPDATE without key sets: 6a88
+SSD1: GET DATA key information: 9000
+SSD1: GET STATUS without a session: 6982
+STORE DATA to the ISD without INSTALL [for personalization]: 6985
+INSTALL [for personalization] SSD1: 9000
+STORE DATA: key check value wrong: 6982
+INSTALL [for personalization] SSD1: 9000
+STORE DATA: not the DGI format: 6a86
+INSTALL [for personalization] SSD1: 9000
+STORE DATA: a key without its DGI '8113': 6a80
+INSTALL [for personalization] SSD1: 9000
+STORE DATA: KID 1 and 2 of KVN 31: 9000
+STORE DATA (last block): KID 3 of KVN 31: 9000
+SSD1: GET DATA key information: 9000
+SSD1: INITIALIZE UPDATE: 9000
+SSD1: EXTERNAL AUTHENTICATE (SL 01): 9000
+SSD1: INSTALL while SELECTABLE: 6985
+SSD1: GET STATUS of the ISD: 6a88
+SSD1: GET STATUS of the applications: only itself: 9000
+SSD1: SET STATUS of SSD2: 6a88
+SSD1: SET STATUS lock itself: 6985
+SSD1: SET STATUS itself PERSONALIZED: 9000
+SSD1: SET STATUS the card locked (no Card Lock privilege): 6985
+SSD1: INSTALL [for install and make selectable] an application: 9000
+SSD1: GET STATUS of the applications: 9000
+SSD1: SET STATUS lock the application: 9000
+SSD1: SET STATUS unlock the application: 9000
+SSD1: DELETE the ARA-M of the ISD: 6a88
+SSD1: DELETE SSD2: 6a88
+SSD1: DELETE the load file of the ISD: 6a88
+SSD1: PUT KEY of an OTA key set: 6a80
+SSD1: PUT KEY a new key set KVN 32: 9000
+SSD1: GET DATA key information: 9000
+SSD1: STORE DATA keys to itself: KVN 33: 9000
+SSD1: INSTALL [for extradition] the application to the ISD: 9000
+SSD1: GET STATUS of the applications: only itself again: 9000
+SSD1: INSTALL [for extradition] it back: 6a88
+INSTALL [for extradition] the application to SSD1: 9000
+INSTALL [for extradition] SSD2 to SSD1: 9000
+INSTALL [for extradition] SSD1 to SSD2 (a loop): 6985
+INSTALL [for extradition] to an unknown security domain: 6a88
+GET STATUS of the applications: 9000
+SSD1: GET STATUS sees SSD2 now: 9000
+the application's SecureChannel: INITIALIZE UPDATE with the keys of SSD1: 9000
+the application's SecureChannel ends
+DELETE SSD1 while selected: 6985
+MANAGE CHANNEL close 1: 9000
+DELETE SSD1 with content: 6985
+DELETE the application: 9000
+INSTALL [for extradition] SSD2 to the ISD: 9000
+DELETE SSD1: 9000
+INSTALL [for install and make selectable] SSD1 again: 9000
+MANAGE CHANNEL open 1: 9000
+SELECT SSD1 on channel 1: 9000
+SSD1: GET DATA key information: its old keys are gone: 9000
+card reset
+SELECT SSD2: 9000
+SSD2: GET DATA key information: 9000
+done

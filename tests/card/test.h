@@ -37,7 +37,7 @@ struct card_conf {
 	/* digits */
 	char imsi[16];
 	char iccid[21];
-	/* features: usim, isim, csim, ruim, gsm, suci, suspend, gp, aram, eap, ota, lchan, tuak, 5gs */
+	/* features: usim, isim, csim, ruim, gsm, suci, suspend, gp, aram, ssd, eap, ota, lchan, tuak, 5gs */
 	char features[256];
 	/* AKA: "milenage" or "tuak" */
 	char aka[16];
@@ -77,6 +77,10 @@ struct card_conf {
 	uint8_t scp03_kvn;
 	uint8_t scp03_enc[16];
 	uint8_t scp03_mac[16];
+	/* its DEK, for keys sent to the card (Supplementary Security
+	 * Domains); the test is skipped without it */
+	uint8_t scp03_dek[16];
+	bool have_scp03_dek;
 	/* SCP02: KVN and the three DES keys of 16 bytes */
 	bool have_scp02;
 	uint8_t scp02_kvn;

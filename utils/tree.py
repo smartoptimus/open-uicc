@@ -340,6 +340,8 @@ NAMES = {
     "a01d": "icons and text attributes of toolkit menu entries (internal)",
     "a01e": "historical bytes of the ATR set by an application (internal)",
     "a01f": "K, OPc, algorithm of the SIM's RUN GSM ALGORITHM (internal)",
+    "a020": "key sets of the Supplementary Security Domains (internal)",
+    "a021": "security domains of the load files (internal)",
     "a120": "SQN: largest accepted jump, delta (internal)",
 }
 USIM_NAMES = {

@@ -60,33 +60,35 @@ uint16_t gp_cmd(uint8_t ins, uint8_t p1, uint8_t p2, const uint8_t *data, size_t
 	return tx_bin(cmd, 5 + len + 8);
 }
 
-bool gp_open(void)
+bool gp_open_sd(const uint8_t *aid, size_t aid_len, uint8_t kvn, const uint8_t enc[16], const uint8_t mac[16])
 {
 	uint8_t host[8], ctx[16], s_enc[16], crypt[8], cmd[5 + 16 + 1];
-	unsigned int seed = (unsigned int)time(NULL);
+	static unsigned int seed;
 	int i;
 
+	if (!seed)
+		seed = (unsigned int)time(NULL);
 	for (i = 0; i < 8; i++)
 		host[i] = (uint8_t)rand_r(&seed);
 	cmd[0] = 0x00;
 	cmd[1] = 0xA4;
 	cmd[2] = 0x04;
 	cmd[3] = 0x00;
-	cmd[4] = (uint8_t)conf.isd_aid_len;
-	memcpy(cmd + 5, conf.isd_aid, conf.isd_aid_len);
-	cmd[5 + conf.isd_aid_len] = 0x00;
-	if (tx_bin(cmd, 6 + conf.isd_aid_len) != 0x9000)
+	cmd[4] = (uint8_t)aid_len;
+	memcpy(cmd + 5, aid, aid_len);
+	cmd[5 + aid_len] = 0x00;
+	if (tx_bin(cmd, 6 + aid_len) != 0x9000)
 		return false;
 	memcpy(cmd, "\x80\x50\x00\x00\x08", 5);
-	cmd[2] = conf.scp03_kvn;
+	cmd[2] = kvn;
 	memcpy(cmd + 5, host, 8);
 	cmd[13] = 0x00;
 	if (tx_bin(cmd, 14) != 0x9000 || rsp_len < 29 || rsp[11] != 0x03)
 		return false;
 	memcpy(ctx, host, 8);
 	memcpy(ctx + 8, rsp + 13, 8);
-	kdf(s_enc, 128, conf.scp03_enc, 0x04, ctx);
-	kdf(s_mac, 128, conf.scp03_mac, 0x06, ctx);
+	kdf(s_enc, 128, enc, 0x04, ctx);
+	kdf(s_mac, 128, mac, 0x06, ctx);
 	kdf(crypt, 64, s_mac, 0x00, ctx);
 	if (memcmp(crypt, rsp + 21, 8))
 		return false;
@@ -94,6 +96,11 @@ bool gp_open(void)
 	memset(chain, 0, sizeof(chain));
 	(void)s_enc;
 	return gp_cmd(0x82, 0x01, 0x00, crypt, 8, false) == 0x9000;
+}
+
+bool gp_open(void)
+{
+	return gp_open_sd(conf.isd_aid, conf.isd_aid_len, conf.scp03_kvn, conf.scp03_enc, conf.scp03_mac);
 }
 
 static size_t lv(uint8_t *p, const uint8_t *v, size_t n)

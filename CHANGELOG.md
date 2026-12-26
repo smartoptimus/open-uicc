@@ -577,3 +577,21 @@ CC BY-SA 4.0.
   CardRemoteObject (export and unexport kept in the heap), ServiceException. Tests: script
   `rmi` of `jcvm_test` (answers of the specification: the reference implementation has no RMI)
   with a restart from storage, the card test `javacard/javacard_rmi`.
+- Supplementary Security Domains (GlobalPlatform Card Specification v2.3.1 7.2): the
+  built-in security domain module (load file `A0000001515350`, module `A000000151535041`),
+  installed with the Security Domain privilege (and only it has it; no Delegated Management);
+  SELECT with its own FCI, its own SCP02/SCP03 key sets in the new EF `a020` (SCP03 card
+  challenge from its AID), the first ones from its parent by INSTALL [for personalization]
+  and STORE DATA with DGI `00B9` and `8113` (11.11.4.1: key check values, keys over several
+  commands), also to itself, and PUT KEY; SET STATUS from SELECTABLE to PERSONALIZED;
+  INSTALL, LOAD and DELETE when PERSONALIZED with Authorized Management; GET STATUS, SET STATUS
+  and DELETE only of what is associated with it unless Global Registry; card life cycle only
+  with Card Lock or Card Terminate; INSTALL [for extradition] (P1 `10`) of applications,
+  security domains (no loops) and load files; the associated security domain in the registry
+  record and, for load files, in the new EF `a021` (INSTALL [for load] with a security
+  domain AID), `CC` of GET STATUS from them; DELETE of a security domain with content
+  refused, its key sets deleted with it; an application's SecureChannel uses its security
+  domain's keys. GET STATUS of load files now lists the security domain load file. Tests:
+  `ssd_test` (vectors of `gen_vectors.py` with the DES, AES and CMAC of Python's
+  cryptography), the card test `gp/ssd` (feature `ssd`, `scp03_dek` in the card
+  description).

@@ -39,7 +39,7 @@ const uint8_t ss_gp_isd_aid[8] = { 0xA0, 0x00, 0x00, 0x01, 0x51, 0x00, 0x00, 0x0
 static const struct ss_applet_module *modules[SS_APPLET_MODULES_MAX];
 
 /* modules built into the firmware, after the registered ones */
-static const struct ss_applet_module *const builtin[SS_APPLET_BUILTIN] = { &ss_ara_module };
+static const struct ss_applet_module *const builtin[SS_APPLET_BUILTIN] = { &ss_ara_module, &ss_gp_sd_module };
 static const struct ss_applet_loader *loader;
 
 /*! Register an executable module.
@@ -307,7 +307,7 @@ static int applet_select(struct ss_apdu *apdu)
 	bool is_isd = false, keep_rsp = false;
 	uint16_t sw;
 	size_t rsp_len;
-	int n, i;
+	int n, i, sd = -1;
 
 	/* first or only occurrence; FCI, FCP or no data */
 	if ((apdu->hdr.p2 & 0x03) != 0x00)
@@ -337,7 +337,13 @@ static int applet_select(struct ss_apdu *apdu)
 			return SS_SW_ERR_FILE_NOT_FOUND;
 		}
 		module = ss_applet_module_find(NULL, 0, inst.module_aid, inst.module_aid_len);
-		if (!module) {
+		if (module == &ss_gp_sd_module) {
+			/* a Supplementary Security Domain: the ISD's commands
+			 * with its own keys */
+			is_isd = true;
+			sd = i;
+			module = NULL;
+		} else if (!module) {
 			SS_LOGP(SADMIN, LERROR, "module of application %s not registered\n",
 				ss_hexdump(inst.aid, inst.aid_len));
 			return SS_SW_ERR_FILE_NOT_FOUND;
@@ -352,6 +358,7 @@ static int applet_select(struct ss_apdu *apdu)
 		return SS_SW_ERR_MEMORY;
 	memset(s, 0, sizeof(*s));
 	s->is_isd = is_isd;
+	s->sd = sd;
 	s->module = module;
 	s->aid_len = inst.aid_len;
 	memcpy(s->aid, inst.aid, inst.aid_len);

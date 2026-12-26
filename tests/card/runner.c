@@ -317,6 +317,8 @@ static bool conf_line(char *line, const char *where)
 	} else if (!strcmp(k, "scp02_kvn")) {
 		conf.scp02_kvn = (uint8_t)strtoul(v, NULL, 16);
 		conf.have_scp02 = true;
+	} else if (!strcmp(k, "scp03_dek")) {
+		conf.have_scp03_dek = hex2bin(conf.scp03_dek, 16, v) == 16;
 	} else if (!strcmp(k, "scp03_kvn")) {
 		conf.scp03_kvn = (uint8_t)strtoul(v, NULL, 16);
 	} else if (!strcmp(k, "lchans")) {

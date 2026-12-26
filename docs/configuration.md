@@ -611,9 +611,10 @@ profile has the ARA-M in record 1 (see `a015`).
 | 1 | 16 | Instance AID |
 | 17 | 1 | Length of the module AID |
 | 18 | 16 | Module AID (a native module that the integrator registered with `ss_applet_register_module()`, or the built-in ARA) |
-| 34 | 1 | Life cycle state of the application |
-| 35 | 3 | Privileges |
-| 38 | 2 | RFU |
+| 34 | 1 | Life cycle state of the application (security domains: `03` INSTALLED, `07` SELECTABLE, `0F` PERSONALIZED, b8 LOCKED) |
+| 35 | 3 | Privileges (`80 ..` Security Domain: an instance of the module `A000000151535041`) |
+| 38 | 1 | Associated security domain: `00` or `FF` the ISD, n the security domain in record n (from 1) |
+| 39 | 1 | RFU |
 
 Default: empty.
 
@@ -635,6 +636,37 @@ the protocol: an AES key set SCP03, a DES key set SCP02.
 Default: KVN `30`, AES-128, the public pySim test keys K-ENC `000102…0f`,
 K-MAC `101112…1f`, K-DEK `202122…2f`; KVN `20`, DES, the GlobalPlatform test keys
 `404142…4f` for all three.
+
+#### `3f00/a020`: key sets of the Supplementary Security Domains
+
+Linear fixed, 4 records of 118 bytes (`struct sd_keyset_rec` in `gp_isd.c`), shared by
+all Supplementary Security Domains. Written by STORE DATA (DGI `00B9` and `8113`) of the
+parent after INSTALL [for personalization] or of the security domain itself, and by its
+PUT KEY; freed when the security domain is deleted. Secret like `a008` (EF.ARR record 7).
+
+| Offset | Length | Field |
+|---|---|---|
+| 0 | 1 | Length of the security domain's AID (`FF` = free record) |
+| 1 | 16 | AID of the security domain |
+| 17 | 101 | Key set as in `a008` (the OTA key sets `01`–`0F` are the ISD's only) |
+
+Default: empty. Without the EF security domains have no keys.
+
+#### `3f00/a021`: security domains of load files
+
+Linear fixed, 8 records of 34 bytes (`struct elf_sd_rec` in `gp_isd.c`): the
+security domain a load file is associated with, when it is not the ISD. Written at the
+last LOAD block (the security domain of INSTALL [for load], or the one that loads), by
+INSTALL [for extradition] and DELETE.
+
+| Offset | Length | Field |
+|---|---|---|
+| 0 | 1 | Length of the load file AID (`FF` = free record) |
+| 1 | 16 | Load file AID |
+| 17 | 1 | Length of the security domain's AID |
+| 18 | 16 | AID of the security domain |
+
+Default: empty. Without the EF only the ISD can have load files.
 
 #### `3f00/a009`: state stored by SUSPEND UICC
 
@@ -691,8 +723,8 @@ unreachable by SELECT. The access rules come from EF.ARR (`3f00/2f06`):
 
 | EF.ARR record | Files | Test profile | Production profile |
 |---|---|---|---|
-| 7 | Secret files: `a001` (K, OPc), `a003` (PIN, PUK, ADM values), `a004` (OTA keys), `a008` (SCP03 keys), `a00b` (Tuak keys), `a00f` (OTA key sets), `a012` (ISIM K, OPc), `a014` (MILENAGE constants), `a01f` (SIM K, OPc), `a017` (EAP keys), `a018` (A-key, SSD and the other CDMA keys), `a01a` (packet data secrets), `a01b` (BAKs), `a01c` (application credentials) | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | READ: NEVER, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM |
-| 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a00d`, `a00e`, `a010`, `a011`, `a013`, `a015`, `a016`, `a01d`, `a01e`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
+| 7 | Secret files: `a001` (K, OPc), `a003` (PIN, PUK, ADM values), `a004` (OTA keys), `a008` (SCP03 keys), `a00b` (Tuak keys), `a00f` (OTA key sets), `a012` (ISIM K, OPc), `a014` (MILENAGE constants), `a01f` (SIM K, OPc), `a017` (EAP keys), `a018` (A-key, SSD and the other CDMA keys), `a01a` (packet data secrets), `a01b` (BAKs), `a01c` (application credentials), `a020` (key sets of the Supplementary Security Domains) | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | READ: NEVER, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM |
+| 6 | Other proprietary files: `a005`, `a006`, `a007`, `a009`, `a00a`, `a00c`, `a00d`, `a00e`, `a010`, `a011`, `a013`, `a015`, `a016`, `a01d`, `a01e`, `a021`, `a100`–`a120` | READ: ADM, UPDATE: ADM, ACTIVATE/DEACTIVATE: ADM | As required |
 
 The card reads its own keys without an access check: AUTHENTICATE, VERIFY and the
 other PIN commands, OTA and SCP03 work with READ: NEVER. Remote commands (RFM) run
