@@ -148,8 +148,8 @@ repository), [API documentation](https://docs.oracle.com/en/java/javacard/3.2/jc
 | Specification | Version | In open-uicc |
 |---|---|---|
 | Java Card Platform, Virtual Machine Specification, Classic Edition | 3.1 | Byte code interpreter, CAP files, firewall (`src/softsim/jcvm`) |
-| Java Card Platform, Runtime Environment Specification, Classic Edition | 3.1 | Applet life cycle, transactions, transient memory, shareable interfaces |
-| Java Card Platform, Application Programming Interface, Classic Edition | 3.2 | `java.lang`, `javacard.*`, `javacardx.crypto` natives |
+| Java Card Platform, Runtime Environment Specification, Classic Edition | 3.1 | Applet life cycle, transactions, transient memory, shareable interfaces, Java Card RMI (chapter 8, `jc_service.c`), extended length APDUs (9.4.4) |
+| Java Card Platform, Application Programming Interface, Classic Edition | 3.2 | `java.lang`, `javacard.*`, `javacardx.crypto`, `javacardx.apdu`, `java.rmi`, `java.io`, `javacard.framework.service` natives |
 
 ## Cryptography
 

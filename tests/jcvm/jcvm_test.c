@@ -34,6 +34,11 @@
  *                                      length too; a NAME ending in -small
  *                                      with a response buffer of 258 bytes)
  *   t0 NAME HEX                        a T=0 TPDU
+ *
+ * A NAME ending in >N (N a digit) keeps the remote object identifier of
+ * the answer in @N (Java Card RMI: the initial reference of the answer to
+ * SELECT, or a remote reference returned by INVOKE), which commands use
+ * and the output shows instead of its value.
  *   NAME~ HEX                          a command with random data in its
  *                                      answer (a ciphertext): only the
  *                                      length of the data and the status
@@ -79,6 +84,7 @@ static const struct {
 	{ "usat", cap_usat, sizeof(cap_usat) },
 	{ "sim", cap_sim, sizeof(cap_sim) },
 	{ "ext", cap_ext, sizeof(cap_ext) },
+	{ "rmi", cap_rmi, sizeof(cap_rmi) },
 };
 
 #ifdef JCVM_TEST_SUSPEND
@@ -121,7 +127,8 @@ static const char *const scripts[] = { "basic",
 				       "uicc_handler",
 				       "uicc_toolkit",
 				       "gp_api",
-				       "ext" };
+				       "ext",
+				       "rmi" };
 #endif
 
 static size_t unhex(uint8_t *out, size_t max, const char *s)
@@ -268,9 +275,57 @@ static uint16_t delete(struct ss_context *ctx, const char *hex)
 	return l->delete_elf(aid, al);
 }
 
+/* remote object identifiers of Java Card RMI answers, as 4 hex digits */
+static char ids[10][5];
+
+/* @N in a command: the identifier kept */
+static void put_ids(char *hex)
+{
+	char *at;
+
+	while ((at = strchr(hex, '@')) && at[1] >= '0' && at[1] <= '9' && ids[at[1] - '0'][0]) {
+		char rest[8192];
+
+		snprintf(rest, sizeof(rest), "%s", at + 2);
+		memcpy(at, ids[at[1] - '0'], 4);
+		snprintf(at + 4, sizeof(rest), "%s", rest);
+	}
+}
+
+/* NAME>N: the identifier at the start of the reference (after SELECT, the
+ * initial reference in the FCI) kept in @N, and shown so */
+static void print_hex_id(const char *name, const uint8_t *p, size_t n)
+{
+	const char *gt = strchr(name, '>');
+	size_t at = n > 12 && p[0] == 0x6F ? 10 : n > 3 && p[0] == 0x81 ? 1 : 0;
+
+	if (!gt || !at) {
+		printf("%s: ", name);
+		for (size_t i = 0; i < n; i++)
+			printf("%02x", p[i]);
+		printf("\n");
+		return;
+	}
+	snprintf(ids[gt[1] - '0'], 5, "%02X%02X", p[at], p[at + 1]);
+	printf("%s: ", name);
+	for (size_t i = 0; i < n; i++) {
+		if (i == at) {
+			printf("@%c", gt[1]);
+			i++;
+			continue;
+		}
+		printf("%02x", p[i]);
+	}
+	printf("\n");
+}
+
 /* NAME: the bytes in hex, all of them */
 static void print_hex(const char *name, const uint8_t *p, size_t n)
 {
+	if (strchr(name, '>')) {
+		print_hex_id(name, p, n);
+		return;
+	}
 	printf("%s: ", name);
 	for (size_t i = 0; i < n; i++)
 		printf("%02x", p[i]);
@@ -400,7 +455,10 @@ static void run(struct ss_context **pctx, const char *path)
 			/* a whole APDU, extended length too; "-small" at the end of
 			 * the name: a response buffer of 258 bytes */
 			static uint8_t cmd[4096], rsp[4096];
-			size_t len = unhex(cmd, sizeof(cmd), w[1]), r, n = strlen(w[0]);
+			size_t len, r, n = strlen(w[0]);
+
+			put_ids(w[1]);
+			len = unhex(cmd, sizeof(cmd), w[1]);
 			size_t room = n > 6 && !strcmp(w[0] + n - 6, "-small") ? 258 : sizeof(rsp);
 
 			r = ss_application_apdu_transact(*pctx, rsp, room, cmd, &len);

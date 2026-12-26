@@ -123,6 +123,9 @@ struct jc_cap {
 	uint8_t aid[16];
 	uint8_t aid_len;
 	uint8_t major, minor;
+	/* the package name of the Header Component (CAP 2.2), NULL if none */
+	const uint8_t *name;
+	uint8_t name_len;
 	/* method component blocks (one for the compact format) */
 	uint8_t n_blocks;
 	const uint8_t *block[128];
@@ -202,6 +205,9 @@ struct jc_class {
 	struct jc_native_class *nat;
 	/* an interface's method count (for invokeinterface on API objects) */
 	uint8_t if_count;
+	/* loaded remote classes: the remote_interface_info; remote interfaces:
+	 * the interface_name_info (Class Component, CAP 2.2) */
+	const uint8_t *remote;
 };
 
 /* A method to run: byte code of a loaded package, or a native */
@@ -240,6 +246,9 @@ struct jc_pkg {
 	struct jc_class *classes;
 	uint8_t n_applets;
 	struct jc_applet_def applets[16];
+	/* the signature pool of the Class Component (CAP 2.2) */
+	const uint8_t *sig_pool;
+	uint16_t sig_len;
 	/* the static field image: a byte array object of the JCRE */
 	jc_ref statics;
 	uint16_t static_refs;
@@ -322,6 +331,7 @@ enum jc_obj_type {
 #define JC_OF_MARK 0x20 /* garbage collection */
 #define JC_OF_VIEW 0x40 /* array view */
 #define JC_OF_SENSITIVE 0x80 /* integrity sensitive array */
+#define JC_OF_EXPORTED 0x80 /* instance: an exported remote object (RMI) */
 
 /* the JCRE context; applet contexts are package slot + 1 */
 #define JC_CTX_JCRE 0
@@ -438,6 +448,7 @@ enum jc_exc {
 	JC_EXC_GEOLOCATION,
 	JC_EXC_SIM_TOOLKIT,
 	JC_EXC_SIM_VIEW,
+	JC_EXC_SERVICE,
 	JC_EXC_COUNT
 };
 
@@ -511,6 +522,7 @@ struct jc_native {
 extern const struct jc_native jc_natives_lang[];
 extern const struct jc_native jc_natives_framework[];
 extern const struct jc_native jc_natives_apdu[];
+extern const struct jc_native jc_natives_service[];
 extern const struct jc_native jc_natives_keys[];
 extern const struct jc_native jc_natives_engines[];
 extern const struct jc_native jc_natives_cipher[];
@@ -643,6 +655,9 @@ struct jc_apdu_state {
 	bool no_chaining;
 	bool selecting;
 	bool extended;
+	/* the output length that BasicService.setOutputLength() set (256
+	 * too) */
+	uint16_t svc_len;
 	/* the response collected */
 	uint8_t *rsp;
 	size_t rsp_max, rsp_len;

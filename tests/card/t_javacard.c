@@ -17,6 +17,12 @@
  *   with P3 '00', the responses with GET RESPONSE: 600 bytes of data
  *   received in parts, 400 bytes back reversed, 1000 bytes of response,
  *   Ne, an extended APDU to an applet without ExtendedLength refused.
+ * - javacard_rmi: Java Card RMI (Runtime Environment Specification chapter
+ *   8) with the test applet Rmi: the answer to SELECT (FCI with the INVOKE
+ *   instruction and the initial reference of PurseImpl in its package),
+ *   INVOKE of methods with short and array parameters, a remote reference
+ *   returned and used, an exception of the method, an identifier of an
+ *   earlier selection refused.
  */
 
 #include <stdbool.h>
@@ -180,4 +186,67 @@ void t_javacard_ext(void)
 
 	REQUIRE(gp_open());
 	CHECK_SW(gp_delete(ext_pkg, sizeof(ext_pkg), true), 0x9000);
+}
+
+static const uint8_t rmi_pkg[] = { 0xF0, 0x55, 0x49, 0x43, 0x43, 0xC0 };
+static const uint8_t rmi_app[] = { 0xF0, 0x55, 0x49, 0x43, 0x43, 0xC0, 0x01 };
+
+/* INVOKE of method mid on object id with the parameters (hex) */
+static uint16_t invoke(uint8_t ins, uint16_t id, const char *mid, const char *params)
+{
+	return tx("80%02X 0202 %02zX %04X %s %s 00", ins, 4 + strlen(params) / 2, id, mid, params);
+}
+
+void t_javacard_rmi(void)
+{
+	static const char pkg_class[] = "\x17org/openuicc/jctest/rmi\x09PurseImpl";
+	uint16_t purse, counter;
+	uint8_t ins;
+
+	if (!gp_open())
+		skip("no SCP03 session with the ISD");
+	gp_delete(rmi_pkg, sizeof(rmi_pkg), true);
+	REQUIRE(gp_load(rmi_pkg, sizeof(rmi_pkg), cap_rmi, sizeof(cap_rmi)) == 0x9000);
+	REQUIRE(gp_install(rmi_pkg, sizeof(rmi_pkg), rmi_app, sizeof(rmi_app), rmi_app, sizeof(rmi_app), NULL, 0) ==
+		0x9000);
+
+	/* 6F 6E 5E, version 2.2, the INVOKE instruction, 81 and the reference
+	 * with the class name (8.4.1) */
+	REQUIRE(tx("00A4 0400 07 F055494343C001 00") == 0x9000);
+	REQUIRE(rsp_len == 13 + sizeof(pkg_class) - 1 && rsp[0] == 0x6F && rsp[2] == 0x6E && rsp[4] == 0x5E &&
+		rsp[6] == 0x02 && rsp[7] == 0x02 && rsp[9] == 0x81 && rsp[12] == 0x00);
+	ins = rsp[8];
+	CHECK(ins == 0x38);
+	purse = (uint16_t)(rsp[10] << 8 | rsp[11]);
+	CHECK(!memcmp(rsp + 13, pkg_class, sizeof(pkg_class) - 1));
+
+	CHECK_SW(invoke(ins, purse, "ECA8", ""), 0x9000);
+	CHECK(rsp_len == 3 && rsp[0] == 0x81 && rsp[1] == 0 && rsp[2] == 0);
+	CHECK_SW(invoke(ins, purse, "F10F", "0100"), 0x9000);
+	CHECK(rsp_len == 1 && rsp[0] == 0x81);
+	CHECK_SW(invoke(ins, purse, "9357", "0040"), 0x9000);
+	CHECK_SW(invoke(ins, purse, "ECA8", ""), 0x9000);
+	CHECK(rsp_len == 3 && rsp[0] == 0x81 && rsp[1] == 0x00 && rsp[2] == 0xC0);
+	/* UserException 1234 of debit() (8.3.5.2) */
+	CHECK_SW(invoke(ins, purse, "9357", "1000"), 0x9000);
+	CHECK(rsp_len == 4 && rsp[0] == 0x82 && rsp[1] == 0x27 && rsp[2] == 0x12 && rsp[3] == 0x34);
+	/* an array in and out */
+	CHECK_SW(invoke(ins, purse, "1F47", "03AABBCC"), 0x9000);
+	CHECK(rsp_len == 5 && rsp[0] == 0x81 && rsp[1] == 3 && rsp[2] == 0xCC && rsp[3] == 0xBB && rsp[4] == 0xAA);
+	/* a remote reference, then its method */
+	CHECK_SW(invoke(ins, purse, "AEE4", ""), 0x9000);
+	REQUIRE(rsp_len > 3 && rsp[0] == 0x81);
+	counter = (uint16_t)(rsp[1] << 8 | rsp[2]);
+	CHECK_SW(invoke(ins, counter, "7649", ""), 0x9000);
+	CHECK(rsp_len == 3 && rsp[0] == 0x81 && rsp[1] == 0 && rsp[2] == 1);
+	/* a method identifier the object has not: error 2 */
+	CHECK_SW(invoke(ins, counter, "0000", ""), 0x9000);
+	CHECK(rsp_len == 3 && rsp[0] == 0x99 && rsp[1] == 0x00 && rsp[2] == 0x02);
+	/* a new selection: the counter of the earlier one is no longer valid */
+	REQUIRE(tx("00A4 0400 07 F055494343C001 00") == 0x9000);
+	CHECK_SW(invoke(ins, counter, "7649", ""), 0x9000);
+	CHECK(rsp_len == 3 && rsp[0] == 0x99 && rsp[1] == 0x00 && rsp[2] == 0x01);
+
+	REQUIRE(gp_open());
+	CHECK_SW(gp_delete(rmi_pkg, sizeof(rmi_pkg), true), 0x9000);
 }

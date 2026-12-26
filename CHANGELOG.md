@@ -566,3 +566,14 @@ CC BY-SA 4.0.
   capabilities tell extended Lc and Le. An `extended_length()` callback for modules in C.
   Tests: script `ext` of `jcvm_test` (checked on the reference implementation up to the T=0
   steps), the parser in `core_test`, the card test `javacard/javacard_ext`.
+- Java Card RMI (Runtime Environment Specification chapter 8) with `javacard.framework.service`,
+  `java.rmi` and `java.io` in the API tables: BasicService and its Common Service Format,
+  Dispatcher (services by phase in their order, process() sending the Output Ready data),
+  RMIService (the answer to SELECT with the initial reference, INVOKE: the remote method by its
+  hash in the remote_interface_info of the Class Component, primitive and array parameters by
+  the signature pool, global arrays for array parameters, results of every kind, remote
+  references in the class and the interfaces format, API and applet exceptions, the error
+  responses, the identifiers of the current selection only, setInvokeInstructionByte()),
+  CardRemoteObject (export and unexport kept in the heap), ServiceException. Tests: script
+  `rmi` of `jcvm_test` (answers of the specification: the reference implementation has no RMI)
+  with a restart from storage, the card test `javacard/javacard_rmi`.

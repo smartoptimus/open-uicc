@@ -36,7 +36,7 @@ static int parse_header(struct jc_cap *cap)
 {
 	const uint8_t *h = cap->comp[JC_COMP_HEADER].info;
 	uint32_t len = cap->comp[JC_COMP_HEADER].len;
-	uint32_t pos;
+	uint32_t pos, name;
 
 	if (len < 10 || be(h, 4) != 0xDECAFFEDu)
 		return -EINVAL;
@@ -64,6 +64,14 @@ static int parse_header(struct jc_cap *cap)
 	if (cap->aid_len < 5 || cap->aid_len > 16 || pos + 3 + cap->aid_len > len)
 		return -EINVAL;
 	memcpy(cap->aid, h + pos + 3, cap->aid_len);
+	/* package_name_info after the package_info (CAP 2.2) */
+	name = pos + 3 + cap->aid_len;
+	cap->name = NULL;
+	cap->name_len = 0;
+	if (cap->format_minor >= 2 && name < len && name + 1u + h[name] <= len) {
+		cap->name_len = h[name];
+		cap->name = h + name + 1;
+	}
 	return 0;
 }
 

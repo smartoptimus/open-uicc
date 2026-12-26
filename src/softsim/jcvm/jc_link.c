@@ -506,6 +506,8 @@ static int walk_classes(struct jc_vm *vm, struct jc_pkg *p, int mode)
 		if (len < 2 || 2u + u2(d) > len)
 			return -EINVAL;
 		pos = 2 + u2(d);
+		p->sig_pool = d + 2;
+		p->sig_len = u2(d);
 	}
 	while (pos < len) {
 		uint8_t flags = d[pos] >> 4, count = d[pos] & 0x0F;
@@ -532,8 +534,10 @@ static int walk_classes(struct jc_vm *vm, struct jc_pkg *p, int mode)
 			}
 			pos += 2u * count;
 			if (flags & JC_CLASS_REMOTE) {
-				if (pos >= len)
+				if (pos >= len || pos + 1u + d[pos] > len)
 					return -EINVAL;
+				if (c)
+					c->remote = d + pos;
 				pos += 1u + d[pos];
 			}
 		} else {
@@ -587,6 +591,8 @@ static int walk_classes(struct jc_vm *vm, struct jc_pkg *p, int mode)
 
 				if (pos >= len)
 					return -EINVAL;
+				if (c)
+					c->remote = d + pos;
 				rm = d[pos];
 				pos += 1 + 5 * rm;
 				if (pos >= len)

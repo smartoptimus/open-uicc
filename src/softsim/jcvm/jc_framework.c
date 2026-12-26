@@ -100,6 +100,7 @@ THROW_IT(throw_apdu, JC_EXC_APDU)
 THROW_IT(throw_system, JC_EXC_SYSTEM)
 THROW_IT(throw_transaction, JC_EXC_TRANSACTION)
 THROW_IT(throw_pin, JC_EXC_PIN)
+THROW_IT(throw_service, JC_EXC_SERVICE)
 THROW_IT(throw_user, JC_EXC_USER)
 
 /* ------------------------------------------------------------------------
@@ -1211,7 +1212,8 @@ static int sa_is_sensitive(ARGS)
 		return jc_throw(vm, JC_EXC_NULL, 0);
 	if (o->flags & JC_OF_VIEW)
 		o = jc_obj(vm, o->view_of);
-	r[0] = o && (o->flags & JC_OF_SENSITIVE);
+	/* the bit of an instance says exported (RMI) */
+	r[0] = o && o->type != JC_T_INSTANCE && (o->flags & JC_OF_SENSITIVE);
 	return 0;
 }
 
@@ -1328,6 +1330,8 @@ const struct jc_native jc_natives_framework[] = {
 	EXC("SystemException", throw_system),
 	EXC("TransactionException", throw_transaction),
 	EXC("PINException", throw_pin),
+	{ "javacard/framework/service/ServiceException", "<init>(S)V", exc_init, 0, 0, 0 },
+	{ "javacard/framework/service/ServiceException", "throwIt(S)V", throw_service, 0, 0, 0 },
 	N("UserException", "<init>()V", exc_init0),
 	N("UserException", "<init>(S)V", exc_init),
 	N("UserException", "throwIt(S)V", throw_user),

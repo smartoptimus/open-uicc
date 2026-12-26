@@ -25,6 +25,7 @@ tests need no development kit.
 | `org.openuicc.jctest.usat` | `F05549434390` | `F0554943439001` | `uicc.usim.toolkit` of 3GPP TS 31.130: the (U)SAT events with TAR `C00021`, a log of the USATEnvelopeHandler of each (INS '30'); status words `66xx` ToolkitException; `uicc.usim.suci`: the applet as SUCICalculator (INS '32' to '34'), `69xx` SUCIException; `uicc.usim.geolocation`: the parameters (INS '35'), a request on EVENT_DOWNLOAD_USER_ACTIVITY and the listener in the log, `6Axx` GeoLocationException (converted with `-i`) |
 | `org.openuicc.jctest.sim` | `F055494343A0` | `F055494343A001` | The SIM API for Java Card of 3GPP TS 43.019 (`sim.toolkit`, `sim.access`; script `sim_toolkit` in `jcvm_usat`): the registry taken in the constructor before `register()`, the handlers in `processToolkit(byte)` with a log (INS '30'), the registry ('32'), MEProfile ('33'), the handlers outside `processToolkit()` ('34'), the exceptions ('35'), the SIMView with a path per command ('31'); status words `64xx` SIMViewException, `66xx` ToolkitException of `sim.toolkit` |
 | `org.openuicc.jctest.ext` | `F055494343B0` | `F055494343B001`, `F055494343B002` | Extended length APDUs (script `ext`): Ext implements `javacardx.apdu.ExtendedLength` (INS '50' the data received in parts with its length, sum, offset and the header bytes 4 to 6; '20' a long response in parts; '22' Ne; '30' the data back reversed; '40' `javacardx.apdu.util.APDUUtil` for a CLA), Plain does not (INS '50') |
+| `org.openuicc.jctest.rmi` | `F055494343C0` | `F055494343C001` (another instance with INVOKE `3A`: install parameter `C9 01 3A`) | Java Card RMI with the service framework (script `rmi`, converted with `-i`): a Dispatcher with a Logger (BasicService in the input phase, INS '1C'), the RMIService of PurseImpl (remote methods with boolean, byte, short, int, arrays, remote references to a CounterImpl, an unexported one, exceptions of the API and of the applet) and Plain (BasicService helpers, INS '10' to '1A') |
 | `org.openuicc.jctest.crypto` | `F05549434350` | `F0554943435001` | `javacard.security` and `javacardx.crypto` (API 3.2, converted with `-target 3.2.0`): keys, key pairs, Signature, Cipher, AEADCipher, MessageDigest, KeyAgreement, RandomData, Checksum and the one-shot objects in numbered slots, one operation per command; status words `6Axx` CryptoException (`xx` the reason), `6Bxx` another CardRuntimeException, `6F01`..`6FFF` other exceptions |
 
 The expected answers of `tests/jcvm/*.script` (`jcvm_test.ok`) come from the
@@ -35,6 +36,12 @@ cryptography, hashlib) and checked on the simulator too. A ciphertext with rando
 padding (RSA PKCS #1 v1.5 and OAEP encryption) is shown as its length only (a step
 name ending in `~`), a signature with a random nonce (DSA, ECDSA) is checked by a
 verification in the same command.
+
+The simulator has no `java.rmi` and no `javacard.framework.service` (the load
+of the rmi package ends with `6438`), and it takes no extended length APDU over
+T=0: the answers of `rmi.script` and of the T=0 steps of `ext.script` are those
+of the Runtime Environment Specification (chapter 8; 9.4.4 and ISO/IEC 7816-4
+annex A).
 
 Where the answers of this virtual machine differ from the simulator's, the
 simulator does not do what the specifications say, and `jcvm_test.ok` keeps the

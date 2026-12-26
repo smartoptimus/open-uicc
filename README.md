@@ -146,7 +146,12 @@ What the card does
   up to 32767 bytes of data and of response, as they are on the APDU interface, over
   T=0 in ENVELOPE commands and case 2E with P3 `00`, long responses with GET RESPONSE;
   `6700` for an applet without ExtendedLength and for the card's own commands; the ATR
-  tells extended Lc and Le). Test applets in Java (`tests/javacard`) checked against the reference
+  tells extended Lc and Le); Java Card RMI with the service framework
+  (`javacard.framework.service`: BasicService with the Common Service Format, Dispatcher,
+  RMIService with SELECT and INVOKE of chapter 8 of the Runtime Environment Specification,
+  remote methods found by their hash in the Class Component, primitive and array
+  parameters and results, remote references in both formats, exceptions and errors;
+  CardRemoteObject export kept in the heap). Test applets in Java (`tests/javacard`) checked against the reference
   implementation.
 - Access Rule Application of Secure Element Access Control v1.1, built in: the ARA-M
   (`A00000015141434C00`, in the test profile) answers the device's GET DATA ([All],
@@ -163,8 +168,7 @@ What the card does
   RETRIEVE DATA and SET DATA of BER-TLV files.
 
 **Not there (yet)**: of the Java Card platform the other optional packages; of the
-`uicc.usim.*` API of TS 31.130 the SUCI of a calculator in the 5G NSWO context, Java Card
-RMI; SCP81, supplementary security domains, BIP, eUICC (SGP.22/32); COMP128-2
+`uicc.usim.*` API of TS 31.130 the SUCI of a calculator in the 5G NSWO context; SCP81, supplementary security domains, BIP, eUICC (SGP.22/32); COMP128-2
 and COMP128-3 for the SIM's RUN GSM ALGORITHM (described for implementers in
 [docs/comp128-2-3.md](docs/comp128-2-3.md)).
 

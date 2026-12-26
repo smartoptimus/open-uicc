@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+# tests/javacard Rmi: Java Card RMI (Runtime Environment Specification chapter 8)
+# with the service framework. A step name NAME>N takes the remote object
+# identifier of the answer (after SELECT the initial reference) into @N, which
+# later commands use and the output shows; the identifiers of the reference
+# implementation differ. Method identifiers: SHA-1 of name and descriptor (8.3.3).
+load rmi
+install F055494343C0 F055494343C001 F055494343C001
+select>0 00A4040007F055494343C00100
+balance 8038020204@0ECA800
+credit-256 8038020206@0F10F010000
+debit-80 8038020206@09357005000
+balance-176 8038020204@0ECA800
+debit-too-much 8038020206@09357700000
+add 803802020C@0CFED7FFFFFFF0000000200
+not 8038020205@04ED80000
+not-2 8038020205@04ED80200
+neg 8038020205@029E10500
+sum 803802020B@0E5A20300010002000300
+sum-null 8038020205@0E5A2FF00
+sum-short 8038020209@0E5A2030001000200
+reverse 8038020209@01F47040102030400
+reverse-empty 8038020205@01F470000
+pair 8038020208@0287D1234567800
+flags 8038020208@09DF60300010000
+nothing 8038020204@0117B00
+counter>1 8038020204@0AEE400
+next 8038020204@1764900
+next-again 8038020204@1764900
+next-on-purse 8038020204@0764900
+hidden 8038020204@004C300
+self>2 8038020204@0143600
+fail-iso 8038020207@0EF25006A8400
+fail-system 8038020207@0EF2501000300
+fail-own 8038020207@0EF2502432100
+fail-remote 8038020207@0EF2503000000
+fail-index 8038020207@0EF2504000500
+fail-arith 8038020207@0EF2505000000
+bad-object 8038020204FFFEECA800
+bad-method 8038020204@0000000
+too-long 8038020205@0ECA80000
+too-short 8038020203000000
+wrong-p1 8038010204@0ECA800
+plain-data 0010000003AABBCC00
+plain-fail 00126A8000
+plain-warning 0014000000
+plain-iso 0016000000
+plain-seen 0018123400
+plain-257 001A000000
+logger 001C000000
+nobody 0020000000
+select-ifaces>3 00A4041007F055494343C00100
+next-after-select 8038020204@1764900
+counter-ifaces>4 8038020204@3AEE400
+balance-kept 8038020204@3ECA800
+install F055494343C0 F055494343C001 F055494343C002 C9013A
+select-3a>5 00A4040007F055494343C00200
+invoke-38 8038020204@5ECA800
+invoke-3a 803A020204@5ECA800
+# the exported objects and their state after a power loss
+restart
+select-after-restart>6 00A4040007F055494343C00100
+balance-after-restart 8038020204@6ECA800
+counter-after-restart>7 8038020204@6AEE400
+next-after-restart 8038020204@7764900

@@ -50,6 +50,7 @@ static const char *const exc_class[JC_EXC_COUNT] = {
 	[JC_EXC_GEOLOCATION] = "uicc/usim/geolocation/GeoLocationException",
 	[JC_EXC_SIM_TOOLKIT] = "sim/toolkit/ToolkitException",
 	[JC_EXC_SIM_VIEW] = "sim/access/SIMViewException",
+	[JC_EXC_SERVICE] = "javacard/framework/service/ServiceException",
 };
 
 const char *jc_exc_class_name(enum jc_exc e)
