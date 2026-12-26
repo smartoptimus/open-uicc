@@ -12,6 +12,7 @@
 #include <open-uicc/softsim/log.h>
 #include <open-uicc/softsim/mem.h>
 #include <open-uicc/softsim/utils.h>
+#include "bip.h"
 #include "apdu.h"
 #include "cat_re.h"
 #include "context.h"
@@ -431,6 +432,10 @@ int ss_uicc_cat_cmd_term_resp(struct ss_apdu *apdu)
 	}
 	ss_proactive_reset(apdu->ctx);
 	cb(apdu->ctx, apdu->cmd, (uint8_t)apdu->lc);
+#ifndef CONFIG_DISABLE_SMS
+	/* the card's BIP session goes on when the response was another's */
+	ss_bip_poll(apdu->ctx);
+#endif
 	return 0;
 }
 

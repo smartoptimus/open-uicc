@@ -30,6 +30,7 @@
 #include "cat_re.h"
 #include "context.h"
 #include "fcp.h"
+#include "bip.h"
 #include "fs.h"
 #include "proactive.h"
 #include "sw.h"
@@ -1135,11 +1136,36 @@ static unsigned int bits(uint8_t v)
 	return n;
 }
 
+/* A timer for the card itself (bip.c): the highest one no application
+ * has, 0 for none */
+uint8_t ss_cat_re_free_timer(struct ss_context *ctx)
+{
+	struct tk_record rec;
+	uint8_t used = 0;
+	int i, n = rec_count(), t;
+
+	(void)ctx;
+	for (i = 0; i < n; i++) {
+		if (rec_read(i, &rec))
+			used |= rec.timers;
+	}
+	for (t = TK_TIMERS - 1; t >= 0; t--) {
+		if (!(used & (1 << t)))
+			return (uint8_t)(t + 1);
+	}
+	return 0;
+}
+
 int ss_tk_allocate_timer(struct ss_toolkit *tk)
 {
 	uint8_t used = timers_used(tk);
 	unsigned int t;
 
+#ifndef CONFIG_DISABLE_SMS
+	/* not the one the card uses */
+	if (tk->ctx && ss_bip_timer_id(tk->ctx))
+		used |= (uint8_t)(1 << (ss_bip_timer_id(tk->ctx) - 1));
+#endif
 	if (bits(tk->rec.timers) >= tk->rec.max_timers)
 		return -ENOSPC;
 	for (t = 0; t < TK_TIMERS; t++) {
@@ -2076,6 +2102,11 @@ static int trigger_channel_event(struct ss_context *ctx, int event, const uint8_
 	*busy = false;
 	if (a.channel < 1 || a.channel > TK_CHANNELS || !ctx->cat_re.channel_owner[a.channel])
 		return 0;
+#ifndef CONFIG_DISABLE_SMS
+	/* a channel of the card itself */
+	if (ctx->cat_re.channel_owner[a.channel] == SS_BIP_CHANNEL_OWNER)
+		return ss_bip_channel_event(ctx, event, v, len) ? 1 : 0;
+#endif
 	owner = ctx->cat_re.channel_owner[a.channel] - 1;
 	if (!app_get(owner, &inst))
 		return 0;
@@ -2124,6 +2155,13 @@ int ss_cat_re_envelope(struct ss_apdu *apdu, uint8_t tag, const uint8_t *value, 
 		if (!ss_tk_find_tlv(value, value_len, TAG_TIMER_ID, &v, &l) || l != 1)
 			return SS_SW_ERR_DATA;
 		id = v[0];
+#ifndef CONFIG_DISABLE_SMS
+		/* the card's own timer */
+		if (ss_bip_timer(ctx, id)) {
+			n = 1;
+			break;
+		}
+#endif
 		n = trigger(ctx, SS_TK_EVENT_TIMER_EXPIRATION, value, value_len, AV_ENVELOPE | AV_PROACTIVE | AV_BUSY,
 			    owns_timer, &id, apdu, &busy);
 		break;

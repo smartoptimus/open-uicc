@@ -1,0 +1,126 @@
+TERMINAL PROFILE: 9000
+SMS-PP: PUSH open channel, PUSH CAT_TP link (PoR by SMS-SUBMIT): 9124
+OPEN CHANNEL: 9000
+OPEN CHANNEL: TERMINAL RESPONSE, channel 1: 9128
+SYN: SEND DATA: 9000
+SYN: TERMINAL RESPONSE: 9113
+SYN: TIMER MANAGEMENT: 9000
+SYN: TERMINAL RESPONSE: 9000
+SYN/ACK: Data available: 910e
+SYN/ACK: RECEIVE DATA: 9000
+SYN/ACK: TERMINAL RESPONSE: 911f
+ACK: SEND DATA: 9000
+ACK: TERMINAL RESPONSE: 9137
+SEND SHORT MESSAGE: the response packet of the PUSH script: 9000
+SEND SHORT MESSAGE: TERMINAL RESPONSE: 9000
+command packet on CAT_TP: Data available: 910e
+command packet on CAT_TP: RECEIVE DATA: 9000
+command packet on CAT_TP: TERMINAL RESPONSE: 9145
+response packet on CAT_TP: SEND DATA: 9000
+response packet on CAT_TP: TERMINAL RESPONSE: 9113
+response packet: TIMER MANAGEMENT: 9000
+response packet: TERMINAL RESPONSE: 9000
+TIMER EXPIRATION: the PDU again: 9145
+response packet again: SEND DATA: 9000
+response packet again: TERMINAL RESPONSE: 9113
+response packet again: TIMER MANAGEMENT: 9000
+response packet again: TERMINAL RESPONSE: 9000
+ACK of the response packet: Data available: 910e
+ACK of the response packet: RECEIVE DATA: 9000
+ACK of the response packet: TERMINAL RESPONSE: 9000
+NUL PDU: Data available: 910e
+NUL PDU: RECEIVE DATA: 9000
+NUL PDU: TERMINAL RESPONSE: 911f
+ACK of the NUL PDU: SEND DATA: 9000
+ACK of the NUL PDU: TERMINAL RESPONSE: 9000
+the command packet again (a duplicate): Data available: 910e
+the command packet again (a duplicate): RECEIVE DATA: 9000
+the command packet again (a duplicate): TERMINAL RESPONSE: 911f
+ACK of the duplicate: SEND DATA: 9000
+ACK of the duplicate: TERMINAL RESPONSE: 9000
+a PDU with a wrong checksum: Data available: 910e
+a PDU with a wrong checksum: RECEIVE DATA: 9000
+a PDU with a wrong checksum: TERMINAL RESPONSE: 9000
+command packet with AES keys: Data available: 910e
+command packet with AES keys: RECEIVE DATA: 9000
+command packet with AES keys: TERMINAL RESPONSE: 9145
+response packet with AES keys: SEND DATA: 9000
+response packet with AES keys: TERMINAL RESPONSE: 9113
+response packet with AES keys: TIMER MANAGEMENT: 9000
+response packet with AES keys: TERMINAL RESPONSE: 9000
+ACK of it: Data available: 910e
+ACK of it: RECEIVE DATA: 9000
+ACK of it: TERMINAL RESPONSE: 9000
+RST: Data available: 910e
+RST: RECEIVE DATA: 9000
+RST: TERMINAL RESPONSE: 910b
+CLOSE CHANNEL: 9000
+CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+Data available on the closed channel: no owner: 9000
+SMS-PP: PUSH TCP connection, PUSH identification packet (PoR announced): 911a
+OPEN CHANNEL (TCP): 9000
+OPEN CHANNEL: TERMINAL RESPONSE, channel 2: 911b
+identification packet: SEND DATA: 9000
+identification packet: TERMINAL RESPONSE: 9137
+SEND SHORT MESSAGE: the response packet: 9000
+SEND SHORT MESSAGE: TERMINAL RESPONSE: 9000
+command packet on TCP in two RECEIVE DATA: Data available: 910e
+command packet on TCP in two RECEIVE DATA: RECEIVE DATA: 9000
+command packet on TCP in two RECEIVE DATA: TERMINAL RESPONSE: 910e
+command packet on TCP in two RECEIVE DATA: RECEIVE DATA: 9000
+command packet on TCP in two RECEIVE DATA: TERMINAL RESPONSE: 912b
+response packet on TCP: SEND DATA: 9000
+response packet on TCP: TERMINAL RESPONSE: 9000
+two command packets in one RECEIVE DATA: Data available: 910e
+two command packets in one RECEIVE DATA: RECEIVE DATA: 9000
+two command packets in one RECEIVE DATA: TERMINAL RESPONSE: 912b
+first response packet: SEND DATA: 9000
+first response packet: TERMINAL RESPONSE: 912b
+second response packet: SEND DATA: 9000
+second response packet: TERMINAL RESPONSE: 9000
+Channel status: link dropped: 910b
+CLOSE CHANNEL: 9000
+CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+SMS-PP: PUSH open channel, PUSH CAT_TP link without identification: 9124
+OPEN CHANNEL: 9000
+OPEN CHANNEL: TERMINAL RESPONSE, channel 3: 912e
+SYN with the ICCID: SEND DATA: 9000
+SYN with the ICCID: TERMINAL RESPONSE: 9113
+SYN: TIMER MANAGEMENT: 9000
+SYN: TERMINAL RESPONSE: 9000
+TIMER EXPIRATION 1: the SYN again: 912e
+SYN again: SEND DATA: 9000
+SYN again: TERMINAL RESPONSE: 9113
+SYN again: TIMER MANAGEMENT: 9000
+SYN again: TERMINAL RESPONSE: 9000
+TIMER EXPIRATION 2: the SYN again: 912e
+SYN again: SEND DATA: 9000
+SYN again: TERMINAL RESPONSE: 9113
+SYN again: TIMER MANAGEMENT: 9000
+SYN again: TERMINAL RESPONSE: 9000
+TIMER EXPIRATION 3: the SYN again: 912e
+SYN again: SEND DATA: 9000
+SYN again: TERMINAL RESPONSE: 9113
+SYN again: TIMER MANAGEMENT: 9000
+SYN again: TERMINAL RESPONSE: 9000
+TIMER EXPIRATION 4: the retries run out, the PUSH fails: 9137
+SEND SHORT MESSAGE: the response packet ('6F00', '02'): 9000
+SEND SHORT MESSAGE: TERMINAL RESPONSE: 9120
+RST: SEND DATA: 9000
+RST: TERMINAL RESPONSE: 910b
+CLOSE CHANNEL: 9000
+CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+PUSH with a local address: refused: 9000
+PUSH with P2 '05': 9000
+PUSH CAT_TP link without a channel: 9000
+SMS-PP: PUSH open channel, SELECT after it: 9124
+OPEN CHANNEL: 9000
+OPEN CHANNEL fails: the Result TLV in the response packet: 9137
+SEND SHORT MESSAGE: the response packet: 9000
+SEND SHORT MESSAGE: TERMINAL RESPONSE: 9000
+SMS-PP: PUSH open channel again: 9124
+OPEN CHANNEL: 9000
+card reset while the script waits
+TERMINAL PROFILE: 9000
+TERMINAL RESPONSE of the command before the reset: ignored: 9000
+done

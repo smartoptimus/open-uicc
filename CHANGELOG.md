@@ -595,3 +595,20 @@ CC BY-SA 4.0.
   `ssd_test` (vectors of `gen_vectors.py` with the DES, AES and CMAC of Python's
   cryptography), the card test `gp/ssd` (feature `ssd`, `scp03_dek` in the card
   description).
+- The card's own BIP channel for remote management (`bip.c`, `cattp.c`): PUSH (ETSI TS 102
+  226 §9, CLA `80` INS `EC`) in a compact script of an SMS-PP DOWNLOAD opens a channel with
+  OPEN CHANNEL from its data objects ('01': no local address, login and password together),
+  a CAT_TP link on a UDP channel ('02', TS 102 127: active open with the identification of
+  the PUSH or the ICCID, the peer's PDU and SDU sizes, a window of one PDU, segmentation and
+  reassembly, positive acknowledgement, retransmission at TIMER EXPIRATION of a timer the
+  card starts with TIMER MANAGEMENT, three retries, RST, NUL, duplicates, checksums), a TCP
+  connection ('03') or sends the identification packet ('04', TS 102 225 table 6). The
+  script waits for the result ('6F00' with the reason or the Result TLV when it fails) and
+  its response packet goes by SMS-SUBMIT, announced with '0B' in the SMS-DELIVER-REPORT when
+  the PoR was asked for there. Command packets on the link or connection (TS 102 225 §6, §7:
+  CPI '01', BER CPL) run like those of an SM, by TAR, and their response packets (RPI '02')
+  go back with SEND DATA (store mode for more than one command); Data available leads to
+  RECEIVE DATA, a dropped link or RST to CLOSE CHANNEL. The AES checksum now takes headers
+  of no whole blocks. Tests: `bip_test` (vectors of `gen_vectors.py`: the terminal and the
+  server side worked out with Python's cryptography), the card test `ota/bip` (feature
+  `bip`).

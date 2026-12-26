@@ -13,6 +13,9 @@
 #include <stdint.h>
 #include <open-uicc/softsim/utils.h>
 
+struct ss_context;
+struct ss_sms_addr;
+
 /* Verify and run a command packet: the user data (without its header) of
  * an SM whose header has the command packet identifier. The packet is
  * deciphered in place.
@@ -29,7 +32,8 @@
 uint8_t ss_ota_packet_kvn(void);
 
 int ss_uicc_remote_cmd_receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_len, uint8_t *response,
-			       struct ss_buf **sms_response, struct ss_context *main_ctx);
+			       struct ss_buf **sms_response, struct ss_context *main_ctx,
+			       const struct ss_sms_addr *originator);
 /* A command packet in the UM of a USSD string (TS 31.115 6.1: the CPI
  * '03' first, deciphered in place): the answer (PFI and response packet,
  * TS 31.115 6.3) in response as for ss_uicc_remote_cmd_receive(); a
@@ -43,3 +47,15 @@ void ss_uicc_remote_cmd_receive_cb(size_t cmd_packet_len, uint8_t *cmd_packet, s
 /* A command packet of a short message stored by UPDATE RECORD of EF.SMS
  * (TS 31.130 6.2): for toolkit applications only, no response packet */
 void ss_uicc_remote_cmd_receive_upd(size_t cmd_packet_len, uint8_t *cmd_packet, struct ss_context *main_ctx);
+
+/* A command packet on the card's own CAT_TP link or TCP connection (TS 102
+ * 225 6, 7: CPI '01' and CPL as a BER length): the response packet (RPI
+ * '02') in rsp, its length, 0 for none */
+size_t ss_uicc_remote_cmd_receive_bip(struct ss_context *main_ctx, const uint8_t *pkt, size_t len, uint8_t *rsp,
+				      size_t rsp_max);
+/* The result of the PUSH a script waits for (TS 102 226 9.2): its status
+ * word and additional response data. The script goes on; at its end the
+ * response packet goes by SMS-SUBMIT to the originator of the SM. */
+void ss_uicc_remote_cmd_push_done(struct ss_context *main_ctx, uint16_t sw, const uint8_t *data, size_t len);
+/* Drop a script that waits for a PUSH (card reset) */
+void ss_uicc_remote_cmd_push_free(struct ss_context *main_ctx);

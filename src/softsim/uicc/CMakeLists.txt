@@ -37,6 +37,8 @@ set(uicc_collection
 	uicc_sms_rx.c
 	uicc_sms_tx.c
 	uicc_remote_cmd.c
+	bip.c
+	cattp.c
 	ota_keyset.c
 	uicc_file_ops.c
 	uicc_pin.c
@@ -57,7 +59,7 @@ set(uicc_collection
 # Drop the SMS subsystem entirely so its code and data leave the library. OTA
 # only ever arrives over SMS and REFRESH is only fed by OTA, so they go with it.
 if(CONFIG_DISABLE_SMS)
-	list(REMOVE_ITEM uicc_collection sms.c uicc_sms_rx.c uicc_sms_tx.c uicc_remote_cmd.c utils_ota.c
+	list(REMOVE_ITEM uicc_collection sms.c uicc_sms_rx.c uicc_sms_tx.c uicc_remote_cmd.c bip.c cattp.c utils_ota.c
 					 fs_chg.c uicc_refresh.c)
 endif()
 

@@ -30,6 +30,7 @@
 #include "access.h"
 #include "apdu.h"
 #include "applet.h"
+#include "bip.h"
 #include "uicc_csim.h"
 #include "cat_re.h"
 #include "command.h"
@@ -45,6 +46,7 @@
 #include "uicc_ins.h"
 #include "ara.h"
 #include "uicc_lchan.h"
+#include "uicc_remote_cmd.h"
 #include "uicc_suspend.h"
 
 /* ------------------------------------------------------------ contexts */
@@ -108,6 +110,10 @@ static void drop_remote_chain(struct ss_context *ctx)
 
 void ss_free_ctx(struct ss_context *ctx)
 {
+#ifndef CONFIG_DISABLE_SMS
+	ss_uicc_remote_cmd_push_free(ctx);
+	ss_bip_free(ctx);
+#endif
 	drop_remote_chain(ctx);
 	end_session(ctx);
 	ss_uicc_lchan_free(ctx);
@@ -130,6 +136,12 @@ void ss_reset(struct ss_context *ctx)
 		ss_ara_power_up();
 	}
 	drop_remote_chain(ctx);
+#ifndef CONFIG_DISABLE_SMS
+	/* the card's BIP session and a script waiting for it end; the
+	 * terminal closes the channels itself (TS 102 223 7.5.10) */
+	ss_uicc_remote_cmd_push_free(ctx);
+	ss_bip_free(ctx);
+#endif
 #ifndef CONFIG_DISABLE_GP
 	/* applications lose their selection without being deselected */
 	if (!ctx->fs_chg_is_borrowed)

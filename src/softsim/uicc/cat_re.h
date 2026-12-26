@@ -159,6 +159,9 @@ void ss_cat_re_remote_done(struct ss_context *ctx);
 /* Send system proactive commands and trigger PROACTIVE_HANDLER_AVAILABLE
  * when the proactive channel is free */
 void ss_cat_re_poll(struct ss_context *ctx);
+/* A timer for the card itself (bip.c): the highest one no application has,
+ * 0 for none */
+uint8_t ss_cat_re_free_timer(struct ss_context *ctx);
 
 /* The (U)SAT framework (TS 31.130 6.2) */
 

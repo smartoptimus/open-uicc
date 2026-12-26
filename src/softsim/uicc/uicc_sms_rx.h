@@ -39,7 +39,12 @@ struct ss_uicc_sms_rx_state {
 struct ss_buf;
 struct ss_context;
 
+struct ss_sms_addr;
+
 void ss_uicc_sms_rx_clear(struct ss_context *ctx);
+/* Send a response packet (UDH length, UDH, user data) by SMS-SUBMIT to the
+ * originator of a command packet; true when it is queued */
+bool ss_uicc_sms_rx_send_response(struct ss_context *ctx, const struct ss_sms_addr *originator, struct ss_buf *packet);
 
 /* Handle the SMS TPDU of an SMS-PP download envelope. On entry
  * *response_len is the size of response; on return it is the length of the

@@ -75,7 +75,9 @@
 #include "sw.h"
 #include "uicc_lchan.h"
 #include "uicc_pin.h"
+#include "bip.h"
 #include "uicc_remote_cmd.h"
+#include "uicc_sms_rx.h"
 #include "utils.h"
 #include "utils_ota.h"
 
@@ -104,14 +106,8 @@
 /* CHL without the checksum: SPI, KIc, KID, TAR, CNTR, PCNTR */
 #define CHL_BASE 13
 
-/* Response packet offsets */
-#define RSP_RPL 3
-#define RSP_RHL 5
-#define RSP_TAR 6
-#define RSP_CNTR 9
-#define RSP_PCNTR 14
-#define RSP_RSC 15
-/* UDHL to RSC: a whole AES block, as the checksum needs */
+/* Response packet of an SM: UDHL to RSC, a whole AES block, as the
+ * checksum needs; the other transports have a shorter header */
 #define RSP_HDR_LEN 16
 
 /* receive(): a response packet with an error status is in the response
@@ -234,6 +230,13 @@ struct packet {
 	uint8_t pcntr;
 	/* in a USSD string: CPI before CPL, RPI before RPL */
 	bool ussd;
+	/* on CAT_TP or TCP (TS 102 225 6, 7): CPI and the CPL as a BER
+	 * length before CHL, RPI and RPL alike in the response */
+	bool bip;
+	/* the bytes before CHL as received, which the checksum covers (CPL,
+	 * with CPI of USSD, CAT_TP and TCP) */
+	uint8_t pre[4];
+	uint8_t pre_len;
 };
 
 struct keys {
@@ -242,6 +245,45 @@ struct keys {
 	uint8_t kic_len, kid_len;
 	uint8_t kic_alg, kid_alg;
 	/* key version of the keys (KID first, else KIc), 0 for none */
+	uint8_t kvn;
+};
+
+/* How a command packet came: an SMS-PP DOWNLOAD (with a response packet),
+ * an UPDATE RECORD of EF.SMS or a Cell Broadcast message (TS 31.130 6.2,
+ * without a response packet) */
+enum transport {
+	T_SMS_PP,
+	T_SMS_UPD,
+	T_CB,
+	T_USSD,
+	/* CAT_TP or TCP of the card's own BIP channel */
+	T_BIP,
+};
+
+/* The receive() running a script, for a PUSH command that has the script
+ * wait (TS 102 226 9) */
+struct push_env {
+	enum transport t;
+	const struct packet *p;
+	const struct keys *keys;
+	/* the originator of the SM, for the response packet by SMS-SUBMIT */
+	const struct ss_sms_addr *originator;
+};
+static const struct push_env *cur_env;
+
+/* A compact script waiting for the result of a PUSH command (TS 102 226
+ * 9.1): its context, the commands after the PUSH, the commands run so far,
+ * and what its response packet needs */
+struct ss_ota_push {
+	struct ss_context *ctx;
+	uint8_t tar[TAR_LEN];
+	uint8_t *cmds;
+	size_t cmds_len;
+	uint8_t count;
+	struct packet p;
+	struct keys keys;
+	uint8_t cntr[CNTR_LEN];
+	struct ss_sms_addr originator;
 	uint8_t kvn;
 };
 
@@ -316,6 +358,26 @@ static int integrity(enum integrity t, const struct packet *p, const struct keys
 			ss_utils_crc32(out, data1, data1_len, data2, data2_len);
 		return 0;
 	}
+	if (k->kid_alg == ALG_AES && data1_len % AES_BLOCKSIZE) {
+		/* a header of no whole blocks (CAT_TP, TCP): the message in
+		 * one piece, cut after its last whole block */
+		size_t total = data1_len + data2_len, head = total - total % AES_BLOCKSIZE;
+		uint8_t *m = SS_ALLOC_N(total ? total : 1);
+		int rc;
+
+		if (!m)
+			return -ENOMEM;
+		memcpy(m, data1, data1_len);
+		if (data2_len)
+			memcpy(m + data1_len, data2, data2_len);
+		if (head == total && head)
+			head -= AES_BLOCKSIZE;
+		rc = ss_utils_ota_calc_cc(out, len, (uint8_t *)k->kid, k->kid_len, AES_CMAC, m, head, m + head,
+					  total - head);
+		ss_memzero(m, total);
+		SS_FREE(m);
+		return rc;
+	}
 	if (k->kid_alg == ALG_AES)
 		return ss_utils_ota_calc_cc(out, len, (uint8_t *)k->kid, k->kid_len, AES_CMAC, data1, data1_len, data2,
 					    data2_len);
@@ -337,10 +399,15 @@ static int parse_clear_header(struct packet *p, const uint8_t *pkt, size_t len)
 		pkt[CMD_KIC], pkt[CMD_KID], ss_hexdump(pkt + CMD_TAR, TAR_LEN));
 
 	{
-		bool ussd = p->ussd;
+		bool ussd = p->ussd, bip = p->bip;
+		uint8_t pre[sizeof(p->pre)], pre_len = p->pre_len;
 
+		memcpy(pre, p->pre, sizeof(pre));
 		memset(p, 0, sizeof(*p));
 		p->ussd = ussd;
+		p->bip = bip;
+		memcpy(p->pre, pre, sizeof(pre));
+		p->pre_len = pre_len;
 	}
 	p->spi1 = spi1;
 	p->in_int = (enum integrity)(spi1 & SPI1_INTEGRITY);
@@ -1098,7 +1165,156 @@ struct script_result {
 	size_t len;
 	/* the script stopped at an error */
 	bool error;
+	/* the script waits for a PUSH command (main_ctx->ota_push) */
+	bool push;
 };
+
+/* PUSH (TS 102 226 9.2): to the card's BIP agent, which answers later
+ * (0) or refuses at once (a status word). Only a script of an SMS-PP
+ * DOWNLOAD waits for it; one at a time. */
+#define CLA_PUSH 0x80
+#define INS_PUSH 0xEC
+static uint16_t push_start(struct ss_context *main_ctx, const uint8_t *cmd, size_t len, uint8_t *rsp, size_t *rsp_len)
+{
+	*rsp_len = 0;
+	if (len < 5 || (size_t)cmd[4] + 5 > len)
+		return SS_SW_ERR_LENGTH;
+	if (!main_ctx || !cur_env || cur_env->t != T_SMS_PP || !cur_env->originator || main_ctx->ota_push)
+		return SS_SW_ERR_CONDITIONS;
+	if (cmd[2] != 0x01 || cmd[3] < 0x01 || cmd[3] > 0x04)
+		return SS_SW_ERR_P1P2_INCORRECT;
+	return ss_bip_push(main_ctx, cmd[3], cmd + 5, cmd[4], rsp, rsp_len);
+}
+
+/* The commands of a compact script from cmds on: T=0 TPDUs one after the
+ * other until the end, the first error or a PUSH that waits (*push).
+ * out[0] counts the commands, out[1..2] has the SW of the last one and its
+ * data follows; *rsp_len counts data and SW. */
+static void compact_run(struct ss_context *main_ctx, struct ss_context *ctx, const uint8_t *tar, uint8_t **cmds,
+			size_t *cmds_len, uint8_t *out, size_t out_size, size_t *rsp_len, bool *error, bool *push)
+{
+	size_t used;
+	uint16_t sw;
+
+	*push = false;
+	/* shorter than a command header: leftover, not a command */
+	while (*cmds_len >= 5) {
+		out[0]++;
+		/* SELECT would leave the ISD, which receives every command of
+		 * remote application management (TS 102 226 8.1) */
+		if (tar_is_ram(tar) && (*cmds)[1] == 0xA4) {
+			*rsp_len = 2;
+			out[1] = SS_SW_ERR_INS >> 8;
+			out[2] = SS_SW_ERR_INS & 0xFF;
+			*cmds_len = 0;
+			*error = true;
+			break;
+		}
+		if ((*cmds)[0] == CLA_PUSH && (*cmds)[1] == INS_PUSH) {
+			size_t n;
+
+			sw = push_start(main_ctx, *cmds, *cmds_len, out + 3, &n);
+			used = *cmds_len >= 5 && (size_t)(*cmds)[4] + 5 <= *cmds_len ? (size_t)(*cmds)[4] + 5 :
+										       *cmds_len;
+			*cmds += used;
+			*cmds_len -= used;
+			if (!sw) {
+				*push = true;
+				return;
+			}
+			*rsp_len = 2 + n;
+			out[1] = (uint8_t)(sw >> 8);
+			out[2] = (uint8_t)sw;
+			*error = true;
+			break;
+		}
+		used = *cmds_len;
+		/* the data goes behind count and SW, ss_transact() puts the
+		 * SW at its end */
+		*rsp_len = ss_transact(ctx, out + 3, out_size - 3, *cmds, &used);
+		if (*rsp_len < 2) {
+			/* no R-APDU at all: report a technical problem */
+			*rsp_len = 2;
+			out[1 + *rsp_len] = SS_SW_ERR_UNKNOWN >> 8;
+			out[2 + *rsp_len] = SS_SW_ERR_UNKNOWN & 0xFF;
+		}
+		out[1] = out[1 + *rsp_len];
+		out[2] = out[2 + *rsp_len];
+		*cmds += used;
+		*cmds_len -= used;
+		sw = (uint16_t)(out[1] << 8 | out[2]);
+		SS_LOGP(SREMOTECMD, LDEBUG, "remote command %u: %04x\n", out[0], sw);
+		/* '9FXX' of the GSM interface: success, the response to fetch
+		 * (TS 51.011 9.4.1, remote file management of the SIM) */
+		if (!ss_sw_is_successful(sw) && (sw >> 8) != 0x9F) {
+			*error = true;
+			break;
+		}
+	}
+	if (*cmds_len)
+		SS_LOGP(SREMOTECMD, LINFO, "%zu bytes after the last remote command not run\n", *cmds_len);
+}
+
+/* The end of a compact script: its context goes, or waits for the next
+ * script of a LOAD sequence */
+static void compact_end(struct ss_context *main_ctx, struct ss_context *ctx, const uint8_t *tar)
+{
+	if (load_goes_on(ctx, tar))
+		chain_keep(main_ctx, tar, ctx, false);
+	else
+		ss_free_ctx(ctx);
+}
+
+/* Keep a script that waits for a PUSH in main_ctx; false without memory */
+static bool push_wait(struct ss_context *main_ctx, struct ss_context *ctx, const uint8_t *tar, const uint8_t *cmds,
+		      size_t cmds_len, uint8_t count, const struct packet *p, const struct keys *keys,
+		      const uint8_t *cntr, const struct ss_sms_addr *originator, uint8_t kvn)
+{
+	struct ss_ota_push *w = SS_ALLOC(*w);
+
+	if (!w)
+		return false;
+	memset(w, 0, sizeof(*w));
+	w->cmds = cmds_len ? SS_ALLOC_N(cmds_len) : NULL;
+	if (cmds_len && !w->cmds) {
+		SS_FREE(w);
+		return false;
+	}
+	if (cmds_len)
+		memcpy(w->cmds, cmds, cmds_len);
+	w->cmds_len = cmds_len;
+	w->ctx = ctx;
+	memcpy(w->tar, tar, TAR_LEN);
+	w->count = count;
+	w->p = *p;
+	w->keys = *keys;
+	memcpy(w->cntr, cntr, CNTR_LEN);
+	w->p.cntr_raw = w->cntr;
+	w->originator = *originator;
+	w->kvn = kvn;
+	main_ctx->ota_push = w;
+	return true;
+}
+
+static void push_free(struct ss_ota_push *w)
+{
+	if (w->ctx)
+		ss_free_ctx(w->ctx);
+	if (w->cmds) {
+		ss_memzero(w->cmds, w->cmds_len);
+		SS_FREE(w->cmds);
+	}
+	ss_memzero(w, sizeof(*w));
+	SS_FREE(w);
+}
+
+void ss_uicc_remote_cmd_push_free(struct ss_context *main_ctx)
+{
+	if (main_ctx->ota_push) {
+		push_free(main_ctx->ota_push);
+		main_ctx->ota_push = NULL;
+	}
+}
 
 /* Compact format (TS 102 226 5.1): T=0 TPDUs one after the other until the
  * end or the first error; the response is the number of commands, the SW
@@ -1108,8 +1324,8 @@ static struct script_result run_compact(struct ss_context *main_ctx, const uint8
 {
 	struct script_result res = { 0 };
 	struct ss_context *ctx;
-	size_t used, rsp_len = 0;
-	uint16_t sw;
+	size_t rsp_len = 0;
+	bool push;
 
 	/* a LOAD sequence of remote application management goes on from
 	 * the script before (TS 102 226 8.2.1.4); otherwise not part of a
@@ -1126,48 +1342,22 @@ static struct script_result run_compact(struct ss_context *main_ctx, const uint8
 	out[1] = SS_SW_OK >> 8;
 	out[2] = SS_SW_OK & 0xFF;
 	rsp_len = 2;
-	/* shorter than a command header: leftover, not a command */
-	while (cmds_len >= 5) {
-		out[0]++;
-		/* SELECT would leave the ISD, which receives every command of
-		 * remote application management (TS 102 226 8.1) */
-		if (tar_is_ram(tar) && cmds[1] == 0xA4) {
-			rsp_len = 2;
-			out[1] = SS_SW_ERR_INS >> 8;
-			out[2] = SS_SW_ERR_INS & 0xFF;
-			cmds_len = 0;
-			res.error = true;
-			break;
+	compact_run(main_ctx, ctx, tar, &cmds, &cmds_len, out, out_size, &rsp_len, &res.error, &push);
+	if (push) {
+		if (push_wait(main_ctx, ctx, tar, cmds, cmds_len, out[0], cur_env->p, cur_env->keys,
+			      cur_env->p->cntr_raw, cur_env->originator, packet_kvn)) {
+			res.push = true;
+			res.len = 1;
+			return res;
 		}
-		used = cmds_len;
-		/* the data goes behind count and SW, ss_transact() puts the
-		 * SW at its end */
-		rsp_len = ss_transact(ctx, out + 3, out_size - 3, cmds, &used);
-		if (rsp_len < 2) {
-			/* no R-APDU at all: report a technical problem */
-			rsp_len = 2;
-			out[1 + rsp_len] = SS_SW_ERR_UNKNOWN >> 8;
-			out[2 + rsp_len] = SS_SW_ERR_UNKNOWN & 0xFF;
-		}
-		out[1] = out[1 + rsp_len];
-		out[2] = out[2 + rsp_len];
-		cmds += used;
-		cmds_len -= used;
-		sw = (uint16_t)(out[1] << 8 | out[2]);
-		SS_LOGP(SREMOTECMD, LDEBUG, "remote command %u: %04x\n", out[0], sw);
-		/* '9FXX' of the GSM interface: success, the response to fetch
-		 * (TS 51.011 9.4.1, remote file management of the SIM) */
-		if (!ss_sw_is_successful(sw) && (sw >> 8) != 0x9F) {
-			res.error = true;
-			break;
-		}
+		/* without memory the PUSH has no answer to wait for */
+		ss_bip_cancel(main_ctx);
+		out[1] = SS_SW_ERR_MEMORY >> 8;
+		out[2] = SS_SW_ERR_MEMORY & 0xFF;
+		rsp_len = 2;
+		res.error = true;
 	}
-	if (cmds_len)
-		SS_LOGP(SREMOTECMD, LINFO, "%zu bytes after the last remote command not run\n", cmds_len);
-	if (load_goes_on(ctx, tar))
-		chain_keep(main_ctx, tar, ctx, false);
-	else
-		ss_free_ctx(ctx);
+	compact_end(main_ctx, ctx, tar);
 	/* count, SW and data (rsp_len counts data and SW) */
 	res.len = rsp_len + 1;
 	return res;
@@ -1715,20 +1905,35 @@ static struct script_result run_script(struct ss_context *main_ctx, const uint8_
  * of 160 bytes (6) */
 #define USSD_PFI 0x01
 #define USSD_RSP_MAX 160
+/* The command and response packet identifiers on CAT_TP and TCP (TS 102
+ * 225 6, 7) */
+#define BIP_CPI 0x01
+#define BIP_RPI 0x02
 
 static size_t build_response(uint8_t *buf, size_t buf_size, size_t data_len, uint8_t rsc, const struct packet *p,
 			     const struct keys *keys)
 {
-	/* a USSD response has the RPI in place of UDHL, IEIa and IEIDLa */
-	size_t d = p->ussd ? 2 : 0, hdr = RSP_HDR_LEN - d;
-	size_t cc_len = out_cc_len(p), data_at = hdr + cc_len, len;
+	/* where RPL and RHL are: UDHL, IEIa and IEIDLa, then RPL on two
+	 * bytes (SMS); RPI and RPL on two (USSD); RPI and RPL as a BER length
+	 * (CAT_TP, TCP). The data is at RSP_HDR_LEN + the checksum as the
+	 * caller put it, moved d bytes down for a shorter header. */
+	size_t cc_len = out_cc_len(p), rpl_at = p->ussd || p->bip ? 1 : 3, rpl_size = 2, rhl_at, hdr, d, data_at, len;
+	size_t rpl;
 	uint8_t pcntr = 0, cc[OTA_INTEGRITY_LEN];
 
 	if (p->out_cipher)
 		pcntr = ss_utils_ota_calc_pcnt(keys->kic_alg == ALG_AES ? AES_CBC : DES_CBC,
 					       CNTR_LEN + 2 + cc_len + data_len);
+	/* RHL, TAR, CNTR, PCNTR, RSC, checksum, data, padding */
+	rpl = 1 + TAR_LEN + CNTR_LEN + 2 + cc_len + data_len + pcntr;
+	if (p->bip)
+		rpl_size = rpl < 0x80 ? 1 : rpl < 0x100 ? 2 : 3;
+	rhl_at = rpl_at + rpl_size;
+	hdr = rhl_at + 1 + TAR_LEN + CNTR_LEN + 2;
+	d = RSP_HDR_LEN - hdr;
+	data_at = hdr + cc_len;
 	len = data_at + data_len + pcntr;
-	assert(len <= buf_size);
+	assert(len <= buf_size && hdr <= RSP_HDR_LEN);
 	if (data_len && d)
 		memmove(buf + data_at, buf + data_at + d, data_len);
 	/* padding octets of any value (TS 102 225 5.1.4): '00', as the
@@ -1738,18 +1943,24 @@ static size_t build_response(uint8_t *buf, size_t buf_size, size_t data_len, uin
 
 	if (p->ussd) {
 		buf[0] = USSD_RPI;
+	} else if (p->bip) {
+		buf[0] = BIP_RPI;
 	} else {
 		buf[0] = 0x02;
 		buf[1] = IEI_RPI;
 		buf[2] = 0x00;
 	}
-	buf[RSP_RPL - d] = (uint8_t)((len - (RSP_RPL - d) - 2) >> 8);
-	buf[RSP_RPL - d + 1] = (uint8_t)(len - (RSP_RPL - d) - 2);
-	buf[RSP_RHL - d] = (uint8_t)(CHL_BASE - 3 + cc_len);
-	memcpy(buf + RSP_TAR - d, p->tar, TAR_LEN);
-	memcpy(buf + RSP_CNTR - d, p->cntr_raw, CNTR_LEN);
-	buf[RSP_PCNTR - d] = pcntr;
-	buf[RSP_RSC - d] = rsc;
+	if (rpl_size == 2 && !p->bip) {
+		buf[rpl_at] = (uint8_t)(rpl >> 8);
+		buf[rpl_at + 1] = (uint8_t)rpl;
+	} else {
+		ber_len_put(buf + rpl_at, rpl);
+	}
+	buf[rhl_at] = (uint8_t)(CHL_BASE - 3 + cc_len);
+	memcpy(buf + rhl_at + 1, p->tar, TAR_LEN);
+	memcpy(buf + rhl_at + 1 + TAR_LEN, p->cntr_raw, CNTR_LEN);
+	buf[rhl_at + 1 + TAR_LEN + CNTR_LEN] = pcntr;
+	buf[rhl_at + 2 + TAR_LEN + CNTR_LEN] = rsc;
 
 	if (p->out_int != INT_NONE) {
 		if (integrity(p->out_int, p, keys, cc, buf, hdr, buf + data_at, data_len + pcntr) < 0)
@@ -1757,7 +1968,7 @@ static size_t build_response(uint8_t *buf, size_t buf_size, size_t data_len, uin
 		memcpy(buf + hdr, cc, cc_len);
 	}
 	/* CNTR to the end */
-	if (p->out_cipher && cipher(keys, buf + RSP_CNTR - d, len - (RSP_CNTR - d), false) < 0)
+	if (p->out_cipher && cipher(keys, buf + rhl_at + 1 + TAR_LEN, len - (rhl_at + 1 + TAR_LEN), false) < 0)
 		goto fail;
 	return len;
 
@@ -1777,6 +1988,18 @@ static int deliver_response(struct ss_buf *msg, const struct packet *p, const st
 	uint8_t notice[RSP_HDR_LEN + OTA_INTEGRITY_LEN + AES_BLOCKSIZE];
 	size_t len;
 
+	/* on CAT_TP or TCP the response packet goes back the same way */
+	if (p->bip) {
+		if (msg->len > *response_len) {
+			ss_buf_free(msg);
+			*response_len = 0;
+			return SS_SW_ERR_MEMORY;
+		}
+		memcpy(response, msg->data, msg->len);
+		*response_len = msg->len;
+		ss_buf_free(msg);
+		return 0;
+	}
 	if (p->ussd) {
 		/* the USSD string of the answer: PFI, the response packet of
 		 * up to 159 bytes (TS 31.115 6.3, 6.4, annex A) */
@@ -1890,12 +2113,14 @@ static int open_packet(struct packet *p, struct keys *keys, uint8_t *pkt, size_t
 	*script_len = sec_len - CMD_SECURED_HDR_LEN - cc_len;
 
 	if (p->in_int != INT_NONE) {
-		/* CPL to PCNTR (16 bytes, now in clear), then data and padding */
-		size_t cpi = p->ussd ? 1 : 0;
+		/* CPL to PCNTR (now in clear) as received, then data and
+		 * padding */
+		uint8_t hdr[sizeof(p->pre) + CMD_CLEAR_LEN + CMD_SECURED_HDR_LEN];
+		size_t hl = p->pre_len + CMD_CLEAR_LEN - 2 + CMD_SECURED_HDR_LEN;
 
-		/* (the CPI of a USSD string before CPL) */
-		if (integrity(p->in_int, p, keys, cc, pkt - cpi, cpi + CMD_CLEAR_LEN + CMD_SECURED_HDR_LEN, *script,
-			      *script_len) < 0 ||
+		memcpy(hdr, p->pre, p->pre_len);
+		memcpy(hdr + p->pre_len, pkt + 2, CMD_CLEAR_LEN - 2 + CMD_SECURED_HDR_LEN);
+		if (integrity(p->in_int, p, keys, cc, hdr, hl, *script, *script_len) < 0 ||
 		    ss_ct_memcmp(cc, sec + CMD_SECURED_HDR_LEN, cc_len) != 0) {
 			SS_LOGP(SREMOTECMD, LERROR, "%s wrong\n",
 				p->in_int == INT_CC ? "cryptographic checksum" : "redundancy check");
@@ -1911,20 +2136,10 @@ static int open_packet(struct packet *p, struct keys *keys, uint8_t *pkt, size_t
 	return 0;
 }
 
-/* How a command packet came: an SMS-PP DOWNLOAD (with a response packet),
- * an UPDATE RECORD of EF.SMS or a Cell Broadcast message (TS 31.130 6.2,
- * without a response packet) */
-enum transport {
-	T_SMS_PP,
-	T_SMS_UPD,
-	T_CB,
-	T_USSD,
-};
-
 /* a response packet goes back */
 static bool answered(enum transport t)
 {
-	return t == T_SMS_PP || t == T_USSD;
+	return t == T_SMS_PP || t == T_USSD || t == T_BIP;
 }
 
 /* The ENVELOPE of a formatted event (TS 31.130 6.2): the one being
@@ -2039,7 +2254,8 @@ static struct script_result run_app(struct ss_context *main_ctx, enum transport 
 }
 
 static int receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_len, uint8_t *response,
-		   struct ss_buf **sms_response, struct ss_context *main_ctx, enum transport t)
+		   struct ss_buf **sms_response, struct ss_context *main_ctx, enum transport t, const uint8_t *pre,
+		   uint8_t pre_len, const struct ss_sms_addr *originator)
 {
 	struct packet p;
 	struct keys keys;
@@ -2053,9 +2269,22 @@ static int receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_
 	int rc;
 
 	memset(&keys, 0, sizeof(keys));
+	memset(&p, 0, sizeof(p));
 	ss_fs_init(&cntr_path);
 
 	p.ussd = t == T_USSD;
+	p.bip = t == T_BIP;
+	/* what the checksum covers before CHL: the CPL, after the CPI of a
+	 * USSD string, or as the caller had it (CAT_TP, TCP) */
+	if (pre) {
+		memcpy(p.pre, pre, pre_len);
+		p.pre_len = pre_len;
+	} else if (cmd_packet_len >= 2) {
+		if (p.ussd)
+			p.pre[p.pre_len++] = USSD_CPI;
+		p.pre[p.pre_len++] = cmd_packet[0];
+		p.pre[p.pre_len++] = cmd_packet[1];
+	}
 	rc = open_packet(&p, &keys, cmd_packet, cmd_packet_len, &script, &script_len, &rsc);
 	if (rc)
 		goto out;
@@ -2098,7 +2327,7 @@ static int receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_
 		goto out;
 	}
 	data_at = RSP_HDR_LEN + out_cc_len(&p);
-	if (!tar_is_ram(p.tar) && ss_cat_re_tar_msl(p.tar, &app_msl)) {
+	if (t != T_BIP && !tar_is_ram(p.tar) && ss_cat_re_tar_msl(p.tar, &app_msl)) {
 		/* a toolkit application (TS 31.130 6.2) */
 		res = run_app(main_ctx, t, cmd_packet, cmd_packet_len, p.tar, script, script_len, msg->data + data_at,
 			      SCRIPT_RSP_MAX);
@@ -2107,8 +2336,12 @@ static int receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_
 		/* by EF.SMS only for toolkit applications */
 		SS_LOGP(SREMOTECMD, LERROR, "TAR %s by EF.SMS: no application\n", ss_hexdump(p.tar, TAR_LEN));
 	} else {
+		struct push_env env = { .t = t, .p = &p, .keys = &keys, .originator = originator };
+
 		packet_kvn = keys.kvn;
+		cur_env = &env;
 		res = run_script(main_ctx, p.tar, script, script_len, msg->data + data_at, SCRIPT_RSP_MAX + 16);
+		cur_env = NULL;
 		packet_kvn = 0;
 		/* EVENT_REMOTE_FILE_UPDATE for the files the command string
 		 * updated */
@@ -2121,6 +2354,30 @@ static int receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_
 		ss_buf_free(msg);
 		*response_len = 0;
 		rc = 0;
+		goto out;
+	}
+	/* a script waiting for a PUSH: its response packet goes by
+	 * SMS-SUBMIT when it is done; the SMS-DELIVER-REPORT announces it
+	 * with '0B' if no SMS-SUBMIT was asked for */
+	if (res.push) {
+		size_t room = *response_len;
+
+		ss_buf_free(msg);
+		*response_len = 0;
+		rc = 0;
+		if (p.por != POR_NONE && !p.por_by_submit) {
+			msg = ss_buf_alloc(RSP_HDR_LEN + OTA_INTEGRITY_LEN + AES_BLOCKSIZE);
+			if (!msg) {
+				rc = SS_SW_ERR_MEMORY;
+				goto out;
+			}
+			msg->len = build_response(msg->data, msg->len, 0, RSC_WILL_SMS_SUBMIT, &p, &keys);
+			if (msg->len && msg->len <= room) {
+				memcpy(response, msg->data, msg->len);
+				*response_len = msg->len;
+			}
+			ss_buf_free(msg);
+		}
 		goto out;
 	}
 	if (!res.len && !app) {
@@ -2157,9 +2414,11 @@ out:
 }
 
 int ss_uicc_remote_cmd_receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_len, uint8_t *response,
-			       struct ss_buf **sms_response, struct ss_context *main_ctx)
+			       struct ss_buf **sms_response, struct ss_context *main_ctx,
+			       const struct ss_sms_addr *originator)
 {
-	int rc = receive(cmd_packet_len, cmd_packet, response_len, response, sms_response, main_ctx, T_SMS_PP);
+	int rc = receive(cmd_packet_len, cmd_packet, response_len, response, sms_response, main_ctx, T_SMS_PP, NULL, 0,
+			 originator);
 
 	/* a packet discarded without a response packet: no further action
 	 * (TS 102 225 4.1, rules 2, 4 and 5; TS 31.048 5.2) */
@@ -2176,7 +2435,7 @@ int ss_uicc_remote_cmd_receive_ussd(size_t um_len, uint8_t *um, size_t *response
 		*response_len = 0;
 		return SS_SW_ERR_DATA;
 	}
-	return receive(um_len - 1, um + 1, response_len, response, ussd_response, main_ctx, T_USSD);
+	return receive(um_len - 1, um + 1, response_len, response, ussd_response, main_ctx, T_USSD, NULL, 0, NULL);
 }
 
 void ss_uicc_remote_cmd_receive_cb(size_t cmd_packet_len, uint8_t *cmd_packet, struct ss_context *main_ctx)
@@ -2184,7 +2443,7 @@ void ss_uicc_remote_cmd_receive_cb(size_t cmd_packet_len, uint8_t *cmd_packet, s
 	uint8_t response[1];
 	size_t response_len = 0;
 
-	receive(cmd_packet_len, cmd_packet, &response_len, response, NULL, main_ctx, T_CB);
+	receive(cmd_packet_len, cmd_packet, &response_len, response, NULL, main_ctx, T_CB, NULL, 0, NULL);
 }
 
 void ss_uicc_remote_cmd_receive_upd(size_t cmd_packet_len, uint8_t *cmd_packet, struct ss_context *main_ctx)
@@ -2192,5 +2451,96 @@ void ss_uicc_remote_cmd_receive_upd(size_t cmd_packet_len, uint8_t *cmd_packet, 
 	uint8_t response[1];
 	size_t response_len = 0;
 
-	receive(cmd_packet_len, cmd_packet, &response_len, response, NULL, main_ctx, T_SMS_UPD);
+	receive(cmd_packet_len, cmd_packet, &response_len, response, NULL, main_ctx, T_SMS_UPD, NULL, 0, NULL);
+}
+
+void ss_uicc_remote_cmd_push_done(struct ss_context *main_ctx, uint16_t sw, const uint8_t *data, size_t len)
+{
+	struct ss_ota_push *w = main_ctx->ota_push;
+	struct ss_buf *msg;
+	uint8_t *out, *cmds;
+	size_t rsp_len, cmds_len;
+	bool error = false, push = false;
+
+	if (!w)
+		return;
+	main_ctx->ota_push = NULL;
+	msg = ss_buf_alloc(RSP_PACKET_MAX);
+	if (!msg) {
+		push_free(w);
+		return;
+	}
+	/* the PUSH's status word and additional response data (9.2) */
+	out = msg->data + RSP_HDR_LEN + out_cc_len(&w->p);
+	out[0] = w->count;
+	out[1] = (uint8_t)(sw >> 8);
+	out[2] = (uint8_t)sw;
+	if (len > SCRIPT_RSP_MAX - 3 - 2)
+		len = SCRIPT_RSP_MAX - 3 - 2;
+	if (len)
+		memcpy(out + 3, data, len);
+	rsp_len = len + 2;
+	cmds = w->cmds;
+	cmds_len = w->cmds_len;
+	if (ss_sw_is_successful(sw)) {
+		/* the commands after it */
+		struct push_env env = { .t = T_SMS_PP, .p = &w->p, .keys = &w->keys, .originator = &w->originator };
+
+		packet_kvn = w->kvn;
+		cur_env = &env;
+		compact_run(main_ctx, w->ctx, w->tar, &cmds, &cmds_len, out, SCRIPT_RSP_MAX, &rsp_len, &error, &push);
+		cur_env = NULL;
+		packet_kvn = 0;
+		ss_cat_re_remote_done(main_ctx);
+		if (push) {
+			if (push_wait(main_ctx, w->ctx, w->tar, cmds, cmds_len, out[0], &w->p, &w->keys, w->cntr,
+				      &w->originator, w->kvn)) {
+				w->ctx = NULL;
+				push_free(w);
+				ss_buf_free(msg);
+				return;
+			}
+			ss_bip_cancel(main_ctx);
+			out[1] = SS_SW_ERR_MEMORY >> 8;
+			out[2] = SS_SW_ERR_MEMORY & 0xFF;
+			rsp_len = 2;
+			error = true;
+		}
+	} else {
+		error = true;
+	}
+	compact_end(main_ctx, w->ctx, w->tar);
+	w->ctx = NULL;
+	/* the response packet by SMS-SUBMIT, if the PoR is wanted */
+	if (w->p.por == POR_ALWAYS || (w->p.por == POR_ON_ERROR && error)) {
+		msg->len = build_response(msg->data, msg->len, rsp_len + 1, RSC_POR_OK, &w->p, &w->keys);
+		if (msg->len)
+			ss_uicc_sms_rx_send_response(main_ctx, &w->originator, msg);
+	}
+	ss_buf_free(msg);
+	push_free(w);
+}
+
+size_t ss_uicc_remote_cmd_receive_bip(struct ss_context *main_ctx, const uint8_t *pkt, size_t len, uint8_t *rsp,
+				      size_t rsp_max)
+{
+	size_t pos = 1, cpl = 0, rsp_len = rsp_max;
+	uint8_t *buf;
+
+	/* CPI '01', CPL as a BER length, then CHL to the end (TS 102 225 6) */
+	if (len < 2 || pkt[0] != BIP_CPI || !ber_len(pkt, len, &pos, &cpl) || pos + cpl != len || cpl > 0xFFFF) {
+		SS_LOGP(SREMOTECMD, LERROR, "no command packet on the BIP channel\n");
+		return 0;
+	}
+	/* as an SM has it: CPL on two bytes */
+	buf = SS_ALLOC_N(2 + cpl);
+	if (!buf)
+		return 0;
+	buf[0] = (uint8_t)(cpl >> 8);
+	buf[1] = (uint8_t)cpl;
+	memcpy(buf + 2, pkt + pos, cpl);
+	receive(2 + cpl, buf, &rsp_len, rsp, NULL, main_ctx, T_BIP, pkt, (uint8_t)pos, NULL);
+	ss_memzero(buf, 2 + cpl);
+	SS_FREE(buf);
+	return rsp_len;
 }

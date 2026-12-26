@@ -80,6 +80,12 @@ struct ss_context {
 
 	/* CSIM (uicc_csim.c): temporary state, NULL until used */
 	struct ss_csim *csim;
+
+	/* the card's own BIP channel (bip.c), NULL while there is none, and
+	 * a script of remote commands waiting for the result of a PUSH
+	 * (uicc_remote_cmd.c) */
+	struct ss_bip *bip;
+	struct ss_ota_push *ota_push;
 };
 
 struct ss_context *ss_new_reporting_ctx(uint8_t *fs_chg_filelist);

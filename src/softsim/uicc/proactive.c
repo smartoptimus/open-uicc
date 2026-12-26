@@ -10,6 +10,7 @@
 #include <open-uicc/softsim/log.h>
 #include <open-uicc/softsim/utils.h>
 #include "context.h"
+#include "bip.h"
 #include "cat_re.h"
 #include "ctlv.h"
 #include "proactive.h"
@@ -23,6 +24,7 @@ static const struct ss_proactive_task tasks[] = {
 	{ .name = "SM QUEUE", .handler = ss_uicc_sms_tx_poll },
 	{ .name = "USSD", .handler = ss_uicc_ussd_tx_poll },
 	{ .name = "REFRESH", .handler = ss_uicc_refresh_poll },
+	{ .name = "BIP", .handler = ss_bip_poll },
 };
 #endif
 

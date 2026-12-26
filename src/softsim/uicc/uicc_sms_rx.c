@@ -287,7 +287,7 @@ static void refresh_after_response(struct ss_context *ctx, int rc)
 
 /* Send the response packet (UDH length, UDH, user data) by SMS-SUBMIT to
  * the originator; true when it is queued */
-static bool send_response(struct ss_context *ctx, const struct ss_sms_addr *originator, struct ss_buf *packet)
+bool ss_uicc_sms_rx_send_response(struct ss_context *ctx, const struct ss_sms_addr *originator, struct ss_buf *packet)
 {
 	struct ss_sm_hdr hdr = { .tp_mti = SMS_MTI_SUBMIT };
 	size_t udh_len;
@@ -312,9 +312,10 @@ static int handle_packet(struct ss_context *ctx, const struct ss_sms_deliver *de
 	bool refresh_later = false;
 	int rc;
 
-	rc = ss_uicc_remote_cmd_receive(packet_len, packet, response_len, response, &sms_response, ctx);
+	rc = ss_uicc_remote_cmd_receive(packet_len, packet, response_len, response, &sms_response, ctx,
+					&deliver->tp_oa);
 	if (sms_response) {
-		refresh_later = send_response(ctx, &deliver->tp_oa, sms_response);
+		refresh_later = ss_uicc_sms_rx_send_response(ctx, &deliver->tp_oa, sms_response);
 		ss_buf_free(sms_response);
 	}
 	/* without a response SMS the terminal learns about changed files now */
