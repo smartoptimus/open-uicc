@@ -256,7 +256,19 @@ the ARA-M in record 1 of `a007` (selectable, no privileges). Install parameters 
 contents of tag `C9`): none, or one byte of options; bit 1 lets STORE DATA that
 changes rules come directly on a logical channel of the instance. Without it rules
 come only through the ISD: INSTALL [for personalization] and STORE DATA in a secure
-channel session (SCP02, SCP03) or by remote application management.
+channel session (SCP02, SCP03) or by remote application management. Bit 2 (ARA-M):
+the ARA-M does not read the Access Rule Files.
+
+The ARA-M answers GET DATA [All] and [Specific] also with the rules of the Access Rule
+Files (GP SEAC chapter 7), read at each command: the PKCS#15 DF of the record of EF.DIR
+with the PKCS#15 AID `A000000063504B43532D3135` (its path `51`, from the MF), else the DF
+of the MF with that DF name; in it EF.ODF `5031`, the DODF it names (`A7`), the `oidDO`
+entry with the OID 1.2.840.114283.200.1.1 and its path to the ACMF (with or without index
+and length), the ACRF and the ACCFs, all transparent, paths relative to the PKCS#15 DF
+(or from the MF with `3F00`), padding `FF` allowed. Its refresh tag is then the first
+8 bytes of SHA-256 over the refresh tag of `a015` and that of the ACMF, so a new
+refresh tag in the ACMF tells the device to read the rules again. The CREATE FILE of
+these EFs should give `88 00` (no SFI): their FIDs do not make good SFIs.
 
 #### `3f00/a016`: interface bytes of the ATR (optional)
 

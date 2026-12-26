@@ -18,6 +18,7 @@ n0 n1 n2 ... The card asks for one value at each INITIALIZE UPDATE (card
 challenge) and each new refresh tag.
 """
 
+import hashlib
 import warnings
 
 warnings.filterwarnings("ignore")
@@ -143,8 +144,37 @@ def new_tag():
     tag = rand(8)
 
 
+arf_rules = []
+arf_tag = None
+
+
+def merge(rules):
+    """the rules of the same REF-DO combined into the first (3.4.1)"""
+    out = {}
+    for ref, v in rules:
+        if ref not in out:
+            out[ref] = list(v)
+            continue
+        r = out[ref]
+        a, n, p = v
+        if a is not None and r[0] != b"\0":
+            if r[0] is None or a == b"\0" or (len(r[0]) == 1 and len(a) > 1):
+                r[0] = a
+            elif len(r[0]) > 1 and len(a) > 1:
+                r[0] = r[0] + a
+        if n is not None and (r[1] is None or n == 0):
+            r[1] = n
+        if p is not None and r[2] is None:
+            r[2] = p
+    return b"".join(tlv(0xE2, tlv(0xE1, r) + ar_do(*v)) for r, v in out.items())
+
+
 def all_rules():
-    return aram.coded() + b"".join(clients[c].coded() for c in registered if c in clients)
+    own = list(aram.rules.items())
+    for c in registered:
+        if c in clients:
+            own += list(clients[c].rules.items())
+    return merge(own + arf_rules)
 
 
 def get_all(name):
@@ -465,6 +495,148 @@ get_all("GET DATA [All] without ARA-C 1")
 perso(ARA_M)
 store("STORE DATA (Get-Client-AIDs) after DELETE", 0x91, 0x00, tlv(0xF6, b""),
       tlv(0xFF70, aid_ref(ARA_C2)).hex() + "9000")
+
+# ------------------------------------------------------------- ARF
+# access rules in the file system (chapter 7) that the ARA-M adds to its
+# answers: a PKCS#15 DF made with ADM, found by its DF name or through
+# EF.DIR; the rules of the same REF-DO combined (3.4.1), the attributes
+# left out filled in as table G-2 says, the refresh tag of the ARA-M and
+# that of the ACMF hashed together
+PKCS15 = bytes.fromhex("a000000063504b43532d3135")
+OID = bytes.fromhex("2a864886fc6b81480101")
+RULE_ADM_ALL = "80017fa40683010a9501088401d4a40683010a950108" + "ff" * 18
+F1 = bytes.fromhex("00b00000ff000000")
+F2 = bytes.fromhex("00b20000ff000000")
+F3 = bytes.fromhex("80ca9f7fffffffff")
+F4 = bytes.fromhex("80ca9f7effffffff")
+def shown_tag():
+    return tag if arf_tag is None else hashlib.sha256(tag + arf_tag).digest()[:8]
+
+
+def path(fid, index=None, length=None):
+    v = tlv(0x04, fid.to_bytes(2, "big"))
+    if index is not None:
+        v += tlv(0x02, bytes([index])) + tlv(0x80, bytes([length]))
+    return tlv(0x30, v)
+
+
+def create_ef(fid, data, size=None):
+    size = size or len(data)
+    fcp = tlv(0x62, bytes.fromhex("82024121") + tlv(0x83, fid.to_bytes(2, "big")) + bytes.fromhex("8a01058b032f0608")
+              + tlv(0x80, size.to_bytes(2, "big")) + bytes.fromhex("8800"))
+    step(f"CREATE FILE {fid:04x}", "00e00000" + "%02x" % len(fcp) + fcp.hex())
+    step(f"UPDATE BINARY {fid:04x}", "00d60000" + "%02x" % len(data) + data.hex())
+
+
+def specific(name, ref, rsp):
+    step(name, ch(1, "80caff50" + "%02x" % len(tlv(0xE1, ref)) + tlv(0xE1, ref).hex() + "00"), rsp)
+
+
+def acmf(t):
+    return tlv(0x30, tlv(0x04, t) + path(0x4310))
+
+
+step("SELECT MF", "00a4000c023f00")
+step("VERIFY ADM", "0020000a0831323334ffffffff")
+step("SELECT EF.ARR", "00a4000c022f06")
+step("UPDATE RECORD 15: administration of the MF with ADM", "00dc0f0428" + RULE_ADM_ALL)
+step("UPDATE RECORD 8: new EFs with ADM", "00dc080428" + RULE_ADM_ALL)
+step("SELECT MF", "00a4000c023f00")
+fcp = tlv(0x62, bytes.fromhex("8202782183027f50") + tlv(0x84, PKCS15) + bytes.fromhex("8a01058b032f060f")
+          + bytes.fromhex("c60990012083010183010a"))
+step("CREATE FILE: DF 7F50 with the PKCS#15 AID as its DF name", "00e00000" + "%02x" % len(fcp) + fcp.hex())
+get_all("GET DATA [All], a PKCS#15 DF without ODF")
+
+accf1 = (tlv(0x30, tlv(0x04, HASH1) + tlv(0xA0, tlv(0xA0, tlv(0xA1, tlv(0x04, F1)))))
+         + tlv(0x30, tlv(0x04, HASH2) + tlv(0xA0, tlv(0xA1, tlv(0x80, b"\x00"))))
+         + tlv(0x30, b""))
+create_ef(0x4311, accf1 + b"\xff\xff")
+create_ef(0x4312, b"\xff" * 4)
+accf3 = tlv(0x30, tlv(0x04, HASH1) + tlv(0xA0, tlv(0xA0, tlv(0xA1, tlv(0x04, F2) + tlv(0x04, F3)))))
+create_ef(0x4313, accf3)
+acrf = (tlv(0x30, tlv(0xA0, tlv(0x04, APP1)) + path(0x4311))
+        + tlv(0x30, tlv(0x82, b"") + path(0x4312))
+        + tlv(0x30, tlv(0x81, b"") + path(0x4313)))
+create_ef(0x4310, acrf + b"\xff" * 3)
+ARF_TAG = bytes.fromhex("0102030405060708")
+create_ef(0x4300, acmf(ARF_TAG) + b"\x55\x55\x55\x55")
+dodf = (tlv(0x30, tlv(0x30, b"") + tlv(0x30, b"") + tlv(0xA1, tlv(0x30, tlv(0x04, b"\x40\x00"))))
+        + tlv(0xA1, tlv(0x30, b"") + tlv(0x30, tlv(0x0C, b"GP SE Acc Ctl"))
+              + tlv(0xA1, tlv(0x30, tlv(0x06, OID) + path(0x4300, 0, len(acmf(ARF_TAG)))))))
+create_ef(0x5207, dodf + b"\xff" * 2)
+get_all("GET DATA [All], ODF missing")
+create_ef(0x5031, tlv(0xA5, path(0x4400)) + tlv(0xA7, path(0x5207)))
+arf_tag = ARF_TAG
+arf_rules = [
+    (aid_ref(APP1) + dev_ref(HASH1), (F1, 1, None)),
+    (aid_ref(APP1) + dev_ref(HASH2), (b"\x00", 0, None)),
+    (aid_ref(APP1) + dev_ref(b""), (b"\x01", 1, None)),
+    (aid_ref(b"") + dev_ref(b""), (b"\x00", 0, None)),
+    (tlv(0xC0, b"") + dev_ref(HASH1), (F2 + F3, 1, None)),
+]
+step("GET DATA [Refresh tag] with the ARF", ch(1, "80cadf2000"), tlv(0xDF20, shown_tag()).hex() + "9000")
+get_all("GET DATA [All] with the ARF")
+specific("GET DATA [Specific] APP1 HASH1: ALWAYS and the filter of the ARF", aid_ref(APP1) + dev_ref(HASH1),
+         tlv(0xFF50, ar_do(F1, 1)).hex() + "9000")
+specific("GET DATA [Specific] APP1 for all device applications", aid_ref(APP1) + dev_ref(b""),
+         tlv(0xFF50, ar_do(b"\x01", 1)).hex() + "9000")
+specific("GET DATA [Specific] others, an empty ACCF", aid_ref(b"") + dev_ref(b""),
+         tlv(0xFF50, ar_do(b"\x00", 0)).hex() + "9000")
+specific("GET DATA [Specific] default HASH1: the filters of both", tlv(0xC0, b"") + dev_ref(HASH1),
+         tlv(0xFF50, ar_do(FILTERS + F2 + F3, 1)).hex() + "9000")
+
+step("SELECT ACMF", "00a4000c024300")
+ARF_TAG2 = bytes.fromhex("1112131415161718")
+step("UPDATE BINARY: new refresh tag of the ACMF", "00d6000408" + ARF_TAG2.hex())
+arf_tag = ARF_TAG2
+step("GET DATA [Refresh tag] after the change of the ACMF", ch(1, "80cadf2000"),
+     tlv(0xDF20, shown_tag()).hex() + "9000")
+whole = tlv(0xFF40, all_rules())
+step("GET DATA [All], Le 16", ch(1, "80caff4010"), whole[:16].hex() + "9000")
+step("SELECT ACCF 4313", "00a4000c024313")
+step("UPDATE BINARY: other filter, the refresh tag kept", "00d6002a08" + F4.hex())
+arf_rules[4] = (tlv(0xC0, b"") + dev_ref(HASH1), (F2 + F4, 1, None))
+step("GET DATA [Next]: the ARF changed", ch(1, "80caff6010"), "6984")
+get_all("GET DATA [All] after the change of the ACCF")
+
+step("SELECT ACCF 4312", "00a4000c024312")
+step("UPDATE BINARY: DeviceAppID of no bytes", "00d600000430020400")
+step("GET DATA [All], wrong coding of the ARF", ch(1, "80caff4000"), "6f00")
+specific("GET DATA [Specific], wrong coding of the ARF", aid_ref(APP1) + dev_ref(HASH1), "6f00")
+step("GET DATA [Refresh tag], wrong coding of the ARF: that of the ARA-M", ch(1, "80cadf2000"),
+     tlv(0xDF20, tag).hex() + "9000")
+step("UPDATE BINARY: the empty ACCF back", "00d6000004ffffffff")
+
+step("SELECT MF", "00a4000c023f00")
+step("SELECT EF.DIR", "00a4000c022f00")
+rec = lambda p: (tlv(0x61, tlv(0x4F, PKCS15) + tlv(0x50, b"P15") + tlv(0x51, p)) + b"\xff" * 50)[:50]  # noqa: E731
+step("UPDATE RECORD 3: PKCS#15 at a path that is not there", "00dc030432" + rec(bytes.fromhex("3f007f5f")).hex())
+step("GET DATA [All], EF.DIR names a PKCS#15 DF that is not there", ch(1, "80caff4000"), "6f00")
+step("UPDATE RECORD 3: PKCS#15 at 7F50", "00dc030432" + rec(bytes.fromhex("7f50")).hex())
+get_all("GET DATA [All], PKCS#15 DF from EF.DIR")
+step("UPDATE RECORD 3: the CSIM back", "00dc030432" + "61194f10a0000003431002ffffffff890709000050054353696d31"
+     + "ff" * 23)
+
+# an ARA-M installed with parameter '02' does not read the ARF
+step("MANAGE CHANNEL close 1", "00708001")
+step("SELECT ISD", "00a4040c08" + ISD.hex())
+s = Scp02(b"\0\x02", bytes.fromhex("2122232425262728"))
+step("INITIALIZE UPDATE", "8050200008" + s.host_ch.hex(),
+     (b"\0" * 10 + bytes([0x20, 0x02]) + s.seq + s.card_ch
+      + tdes(s.s_enc, pad(s.host_ch + s.seq + s.card_ch))[-8:]).hex() + "9000")
+step("EXTERNAL AUTHENTICATE (SL 01)", s.wrap(0x82, 0x01, 0x00, tdes(s.s_enc, pad(s.seq + s.card_ch + s.host_ch))[-8:],
+                                             first=True))
+step("DELETE ARA-M", s.wrap(0xE4, 0x00, 0x00, aid_ref(ARA_M)), "009000")
+aram = Ara()
+registered = []
+new_tag()
+step("INSTALL ARA-M, the ARF not read", s.wrap(0xE6, 0x0C, 0x00, inst(ARA_M, b"\x02")), "009000")
+arf_tag = None
+arf_rules = []
+step("MANAGE CHANNEL open 1", "0070000001", "019000")
+step("SELECT ARA-M on channel 1 again", ch(1, "00a4040009" + ARA_M.hex() + "00"))
+step("GET DATA [Refresh tag], the ARF not read", ch(1, "80cadf2000"), tlv(0xDF20, shown_tag()).hex() + "9000")
+step("GET DATA [All], the ARF not read", ch(1, "80caff4000"), "6a88")
 
 print("/* SPDX-License-Identifier: CC-BY-SA-4.0 */")
 print("/* made by gen_vectors.py: name, command ('reset': a card reset), response (data and SW) */")

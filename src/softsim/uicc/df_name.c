@@ -3,6 +3,7 @@
  */
 
 #include <errno.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 #include <open-uicc/softsim/file.h>
@@ -66,7 +67,9 @@ out:
 	return rc;
 }
 
-int ss_df_name_resolve(struct ss_list *path, const uint8_t *df_name, size_t df_name_len)
+/* FID of the first DF whose name starts with df_name, -EINVAL if none;
+ * errors are logged unless quiet */
+static int lookup(struct ss_list *path, const uint8_t *df_name, size_t df_name_len, bool quiet)
 {
 	uint8_t template[RECORD_LEN], mask[RECORD_LEN];
 	struct ss_list table;
@@ -79,7 +82,8 @@ int ss_df_name_resolve(struct ss_list *path, const uint8_t *df_name, size_t df_n
 	if (ss_fs_utils_path_clone(&table, path) < 0)
 		return -EINVAL;
 	if (ss_fs_select(&table, DF_NAME_TABLE_FID) < 0) {
-		SS_LOGP(SDFNAME, LERROR, "%s: no DF name table\n", ss_fs_utils_dump_path(&table));
+		if (!quiet)
+			SS_LOGP(SDFNAME, LERROR, "%s: no DF name table\n", ss_fs_utils_dump_path(&table));
 		goto out;
 	}
 
@@ -91,8 +95,9 @@ int ss_df_name_resolve(struct ss_list *path, const uint8_t *df_name, size_t df_n
 	n = ss_fs_utils_find_record(&table, template, mask, sizeof(template));
 	rec = n ? ss_fs_read_file_record(&table, n) : NULL;
 	if (!rec) {
-		SS_LOGP(SDFNAME, LERROR, "%s: DF name %s unknown\n", ss_fs_utils_dump_path(&table),
-			ss_hexdump(df_name, df_name_len));
+		if (!quiet)
+			SS_LOGP(SDFNAME, LERROR, "%s: DF name %s unknown\n", ss_fs_utils_dump_path(&table),
+				ss_hexdump(df_name, df_name_len));
 		goto out;
 	}
 	fid = (int)ss_uint32_from_array(rec->data + NAME_MAX_LEN, FID_LEN);
@@ -101,4 +106,14 @@ int ss_df_name_resolve(struct ss_list *path, const uint8_t *df_name, size_t df_n
 out:
 	ss_path_reset(&table);
 	return fid;
+}
+
+int ss_df_name_resolve(struct ss_list *path, const uint8_t *df_name, size_t df_name_len)
+{
+	return lookup(path, df_name, df_name_len, false);
+}
+
+int ss_df_name_lookup(struct ss_list *path, const uint8_t *df_name, size_t df_name_len)
+{
+	return lookup(path, df_name, df_name_len, true);
 }

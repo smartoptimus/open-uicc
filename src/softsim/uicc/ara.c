@@ -30,8 +30,14 @@
  * (source.android.com/docs/core/connect/uicc): a REF-DO without AID-REF-DO,
  * a DeviceAppID of 32 bytes (SHA-256), PKG-REF-DO 'CA' and PERM-AR-DO 'DB'.
  *
- * Access rules in the file system (ARF, chapter 7) are not added to the
- * answers of the ARA-M; whether it reads them is the issuer's choice (2.3).
+ * The ARA-M also reads the access rules in the file system (ARF, chapter
+ * 7; whether it does is the issuer's choice, 2.3): the PKCS#15 DF named in
+ * EF.DIR or by its DF name, the ODF, the DODF entry with the OID of the
+ * ACMF, the ACRF and the ACCFs. Their rules come after those of the ARAs,
+ * with the attributes left out filled in as table G-2 says; the rules of
+ * one REF-DO are combined as 3.4.1 says. A wrong coding of the ARF (7.3)
+ * makes GET DATA [All] and [Specific] answer '6F00', so that the device
+ * denies access to the SE. Install parameter '02' turns this off.
  */
 
 #include <stdbool.h>
@@ -43,8 +49,11 @@
 #include <open-uicc/softsim/mem.h>
 #include <open-uicc/softsim/storage.h>
 #include <open-uicc/softsim/utils.h>
+#include "crypto/ss_sha256.h"
 #include "applet.h"
 #include "ara.h"
+#include "df_name.h"
+#include "fs_utils.h"
 #include "fs.h"
 #include "sw.h"
 #include "utils.h"
@@ -61,6 +70,8 @@
 /* install parameter (contents of 'C9'), bit 1: STORE DATA that changes rules
  * is accepted directly on a logical channel, without the ISD */
 #define ARA_OPT_DIRECT 0x01
+/* bit 2 (ARA-M): the access rules in the file system are not read */
+#define ARA_OPT_NO_ARF 0x02
 
 /* largest REF-AR-DO or Command-Register-Client-AIDs-DO being received */
 #define ARA_RECV_MAX 1024
@@ -724,6 +735,573 @@ void ss_ara_power_up(void)
 	ram.iface = IFACE_NONE;
 }
 
+/* ------------------------------------------------------------------------
+ * Access rules in the file system (ARF, chapter 7)
+ * ---------------------------------------------------------------------- */
+
+/* PKCS#15 application (7.1.3), its ODF (PKCS #15 v1.1 5.4.1) */
+static const uint8_t pkcs15_aid[12] = { 0xA0, 0x00, 0x00, 0x00, 0x63, 0x50, 0x4B, 0x43, 0x53, 0x2D, 0x31, 0x35 };
+#define FID_EF_DIR 0x2F00
+#define FID_ODF 0x5031
+/* {iso(1) member-body(2) us(840) GlobalPlatform(114283) device(200)
+ * seAccessControl(1) accessControlMainFile(1)} (7.1.4) */
+static const uint8_t acmf_oid[10] = { 0x2A, 0x86, 0x48, 0x86, 0xFC, 0x6B, 0x81, 0x48, 0x01, 0x01 };
+
+/* largest file of the ARF that is read, and largest set of rules made of
+ * it */
+#define ARF_FILE_MAX 4096
+#define ARF_RULES_MAX 8192
+/* largest path (PKCS #15: concatenated file IDs) */
+#define ARF_PATH_MAX 8
+
+struct arf_path {
+	const uint8_t *fids;
+	size_t len;
+	bool part;
+	size_t index, length;
+};
+
+/* The rules of the ARF in the form put_rule() writes */
+struct arf {
+	/* the DODF names an ACMF (the ARF is present) */
+	bool present;
+	uint8_t tag[TAG_LEN];
+	uint8_t *rules;
+	size_t len;
+};
+
+static void arf_free(struct arf *a)
+{
+	if (a->rules)
+		SS_FREE(a->rules);
+	memset(a, 0, sizeof(*a));
+}
+
+/* Next element of a DER list of n bytes from *pos; false at the end of the
+ * list or at padding ('FF' or '00', 7.1.2); *bad on a wrong coding */
+static bool der_next(const uint8_t *p, size_t n, size_t *pos, struct tlv *t, bool *bad)
+{
+	size_t used;
+
+	if (*pos >= n || p[*pos] == 0xFF || p[*pos] == 0x00)
+		return false;
+	used = tlv_get(p + *pos, n - *pos, t, false);
+	if (!used) {
+		*bad = true;
+		return false;
+	}
+	*pos += used;
+	return true;
+}
+
+/* An integer of at most 2 bytes */
+static bool der_uint16(const struct tlv *t, size_t *v)
+{
+	if (t->len < 1 || t->len > 3 || (t->len == 3 && t->val[0]) || (t->val[0] & 0x80 && t->len < 3))
+		return false;
+	*v = 0;
+	for (size_t i = 0; i < t->len; i++)
+		*v = (*v << 8) | t->val[i];
+	return *v <= 0xFFFF;
+}
+
+/* Value of a Path (PKCS #15): path OCTET STRING, then index and length
+ * [0] both or none */
+static bool parse_path(const uint8_t *v, size_t n, struct arf_path *p)
+{
+	struct tlv t;
+	size_t pos = 0;
+	bool bad = false;
+
+	memset(p, 0, sizeof(*p));
+	if (!der_next(v, n, &pos, &t, &bad) || t.tag != 0x04 || !t.len || t.len % 2 || t.len > ARF_PATH_MAX)
+		return false;
+	p->fids = t.val;
+	p->len = t.len;
+	if (pos == n)
+		return true;
+	if (!der_next(v, n, &pos, &t, &bad) || t.tag != 0x02 || !der_uint16(&t, &p->index))
+		return false;
+	if (!der_next(v, n, &pos, &t, &bad) || t.tag != 0x80 || !der_uint16(&t, &p->length))
+		return false;
+	p->part = true;
+	return pos == n;
+}
+
+/* Select the path of a PKCS#15 file: relative to the PKCS#15 DF (7.1.1),
+ * or from the MF when it starts with '3F00' or df is NULL */
+static int select_rel(struct ss_list *out, const struct ss_list *df, const uint8_t *fids, size_t len)
+{
+	size_t i = 0;
+
+	if (!df || (len >= 2 && fids[0] == 0x3F && fids[1] == 0x00)) {
+		ss_fs_init(out);
+		i = len >= 2 && fids[0] == 0x3F && fids[1] == 0x00 ? 2 : 0;
+	} else if (ss_fs_utils_path_clone(out, df) < 0) {
+		return -1;
+	}
+	for (; i + 1 < len; i += 2) {
+		if (ss_fs_select(out, (uint32_t)fids[i] << 8 | fids[i + 1]) < 0) {
+			ss_path_reset(out);
+			return -1;
+		}
+	}
+	return 0;
+}
+
+/* Contents of a transparent EF of the ARF; NULL if it is not there */
+static struct ss_buf *arf_file(const struct ss_list *df, const struct arf_path *p)
+{
+	struct ss_list path;
+	struct ss_buf *data;
+	size_t len, off = 0;
+
+	if (select_rel(&path, df, p->fids, p->len) < 0)
+		return NULL;
+	len = ss_storage_get_file_len(&path);
+	if (p->part) {
+		if (p->index > len || p->length > len - p->index) {
+			ss_path_reset(&path);
+			return NULL;
+		}
+		off = p->index;
+		len = p->length;
+	}
+	data = len && len <= ARF_FILE_MAX ? ss_storage_read_file(&path, off, len) : NULL;
+	ss_path_reset(&path);
+	if (data && data->len != len) {
+		ss_buf_free(data);
+		data = NULL;
+	}
+	return data;
+}
+
+/* Select the PKCS#15 DF (7.1.3, 7.3): the application of EF.DIR with the
+ * PKCS#15 AID at its path '51' or by its DF name, or a DF of the MF with
+ * that name. Returns 1 when found, 0 without one, -1 when EF.DIR names one
+ * that is not there. */
+static int pkcs15_df(struct ss_list *path)
+{
+	struct ss_buf *rec;
+	struct tlv t, u;
+	size_t i, pos;
+	bool bad, named = false;
+	int fid;
+
+	ss_fs_init(path);
+	if (ss_fs_select(path, FID_EF_DIR) == 0) {
+		for (i = 1; (rec = ss_fs_read_file_record(path, i)) != NULL; i++) {
+			const uint8_t *dir_path = NULL;
+			size_t dir_len = 0;
+			bool match = false;
+
+			pos = 0;
+			bad = false;
+			if (der_next(rec->data, rec->len, &pos, &t, &bad) && t.tag == 0x61) {
+				size_t q = 0;
+
+				while (der_next(t.val, t.len, &q, &u, &bad)) {
+					if (u.tag == 0x4F && u.len == sizeof(pkcs15_aid) &&
+					    !memcmp(u.val, pkcs15_aid, sizeof(pkcs15_aid)))
+						match = true;
+					else if (u.tag == 0x51 && u.len && u.len % 2 == 0 && u.len <= ARF_PATH_MAX)
+						dir_path = u.val, dir_len = u.len;
+				}
+			}
+			if (match && dir_path) {
+				uint8_t fids[ARF_PATH_MAX];
+
+				memcpy(fids, dir_path, dir_len);
+				ss_buf_free(rec);
+				ss_path_reset(path);
+				return select_rel(path, NULL, fids, dir_len) < 0 ? -1 : 1;
+			}
+			named |= match;
+			ss_buf_free(rec);
+		}
+		ss_path_reset(path);
+		ss_fs_init(path);
+	}
+	fid = ss_df_name_lookup(path, pkcs15_aid, sizeof(pkcs15_aid));
+	if (fid >= 0 && ss_fs_select(path, (uint32_t)fid) == 0)
+		return 1;
+	return named ? -1 : 0;
+}
+
+/* The path of the ACMF from the DODFs that the ODF names: the oidDO entry
+ * with the OID of 7.1.4. Returns 1 with p and the file it points into kept
+ * in *dodf, 0 without one, -1 on a wrong coding or two of them. */
+static int find_acmf(const struct ss_list *df, struct arf_path *p, struct ss_buf **dodf)
+{
+	static const uint8_t odf_fid[2] = { FID_ODF >> 8, FID_ODF & 0xFF };
+	struct arf_path odf_path = { .fids = odf_fid, .len = 2 }, dp;
+	struct ss_buf *odf, *d;
+	struct tlv t, u, w;
+	size_t pos = 0, q, r;
+	bool bad = false;
+	int found = 0;
+
+	*dodf = NULL;
+	odf = arf_file(df, &odf_path);
+	if (!odf)
+		return 0;
+	while (found >= 0 && der_next(odf->data, odf->len, &pos, &t, &bad)) {
+		/* dataObjects [7] PathOrObjects: a Path */
+		if (t.tag != 0xA7)
+			continue;
+		q = 0;
+		if (!der_next(t.val, t.len, &q, &u, &bad) || u.tag != 0x30 || !parse_path(u.val, u.len, &dp)) {
+			found = -1;
+			break;
+		}
+		d = arf_file(df, &dp);
+		if (!d)
+			continue;
+		q = 0;
+		while (found >= 0 && der_next(d->data, d->len, &q, &u, &bad)) {
+			/* oidDO [1]: CommonObjectAttributes,
+			 * CommonDataObjectAttributes, [0] subclass
+			 * attributes, [1] the OidDO */
+			bool is_acmf = false;
+			struct arf_path ap;
+
+			if (u.tag != 0xA1)
+				continue;
+			r = 0;
+			while (der_next(u.val, u.len, &r, &w, &bad)) {
+				const uint8_t *v = w.val;
+				size_t n = w.len, s = 0;
+				struct tlv x;
+
+				if (w.tag != 0xA1)
+					continue;
+				/* the OidDO SEQUENCE, with or without its own
+				 * tag */
+				if (n && v[0] == 0x30) {
+					if (!der_next(v, n, &s, &x, &bad))
+						break;
+					v = x.val;
+					n = x.len;
+					s = 0;
+				}
+				if (!der_next(v, n, &s, &x, &bad) || x.tag != 0x06 || x.len != sizeof(acmf_oid) ||
+				    memcmp(x.val, acmf_oid, sizeof(acmf_oid)))
+					break;
+				if (!der_next(v, n, &s, &x, &bad) || x.tag != 0x30 || !parse_path(x.val, x.len, &ap)) {
+					found = -1;
+					break;
+				}
+				is_acmf = true;
+			}
+			if (found < 0 || !is_acmf)
+				continue;
+			if (found) {
+				/* one ACMF per SE (7.1.5) */
+				found = -1;
+				break;
+			}
+			found = 1;
+			*p = ap;
+			*dodf = d;
+		}
+		if (*dodf != d)
+			ss_buf_free(d);
+	}
+	ss_buf_free(odf);
+	if (bad)
+		found = -1;
+	if (found < 0 && *dodf) {
+		ss_buf_free(*dodf);
+		*dodf = NULL;
+	}
+	return found;
+}
+
+/* Append a rule to the set of a */
+static bool arf_put(struct arf *a, const struct rule *r)
+{
+	size_t n = put_rule(NULL, r);
+
+	if (a->len + n > ARF_RULES_MAX)
+		return false;
+	put_rule(a->rules + a->len, r);
+	a->len += n;
+	return true;
+}
+
+/* The REF-DO of a rule: the AID-REF-DO of the target and a
+ * DeviceAppID-REF-DO (empty: all device applications) */
+static bool arf_ref(struct rule *r, const uint8_t *target, size_t target_len, const uint8_t *hash, size_t hash_len)
+{
+	memset(r, 0, sizeof(*r));
+	memcpy(r->ref, target, target_len);
+	r->aid_ref_len = target_len;
+	r->ref[target_len] = 0xC1;
+	r->ref[target_len + 1] = (uint8_t)hash_len;
+	if (hash_len)
+		memcpy(r->ref + target_len + 2, hash, hash_len);
+	r->ref_len = target_len + 2 + hash_len;
+	return true;
+}
+
+/* The rules of the conditions of an ACCF (7.1.7) for one target, with the
+ * attributes it leaves out as table 7-4 and table G-2 interpret them; false
+ * on a wrong coding */
+static bool arf_conditions(struct arf *a, const uint8_t *target, size_t target_len, uint8_t *v, size_t n)
+{
+	static const uint8_t never = 0x00, always = 0x01;
+	struct tlv t, u, w, x;
+	size_t pos = 0, q, s, k;
+	bool bad = false, any = false;
+	struct rule r;
+
+	while (der_next(v, n, &pos, &t, &bad)) {
+		const uint8_t *hash = NULL;
+		size_t hash_len = 0;
+		bool apdu = false, nfc = false, nfc_on = true;
+		const uint8_t *apdu_v = &always;
+		size_t apdu_len = 1;
+
+		if (t.tag != 0x30)
+			return false;
+		any = true;
+		q = 0;
+		while (der_next(t.val, t.len, &q, &u, &bad)) {
+			if (u.tag == 0x04 && !hash && !apdu && (u.len == 20 || u.len == 32)) {
+				hash = u.val;
+				hash_len = u.len;
+				continue;
+			}
+			if (u.tag != 0xA0)
+				return false;
+			/* AccessRules: [0] APDUAccessRule, [1] NFCAccessRule */
+			s = 0;
+			while (der_next(u.val, u.len, &s, &w, &bad)) {
+				k = 0;
+				if (!der_next(w.val, w.len, &k, &x, &bad) || k != w.len)
+					return false;
+				if (w.tag == 0xA0 && !apdu && x.tag == 0x80 && x.len == 1) {
+					apdu_v = x.val[0] ? &always : &never;
+					apdu_len = 1;
+				} else if (w.tag == 0xA0 && !apdu && x.tag == 0x81 && x.len && x.len % 8 == 0) {
+					/* APDU filters, their bytes in a row */
+					apdu_v = x.val;
+					apdu_len = x.len;
+				} else if (w.tag == 0xA0 && !apdu && x.tag == 0xA1) {
+					/* APDU filters: OCTET STRINGs of 8 bytes,
+					 * moved together in the file read */
+					uint8_t *dst = (uint8_t *)x.val;
+					size_t m = 0, z = 0;
+					struct tlv y;
+
+					while (der_next(x.val, x.len, &z, &y, &bad)) {
+						if (y.tag != 0x04 || y.len != 8)
+							return false;
+						memmove(dst + m, y.val, 8);
+						m += 8;
+					}
+					if (!m || bad)
+						return false;
+					apdu_v = dst;
+					apdu_len = m;
+				} else if (w.tag == 0xA1 && !nfc && x.tag == 0x80 && x.len == 1) {
+					nfc_on = x.val[0] != 0;
+					nfc = true;
+					continue;
+				} else {
+					return false;
+				}
+				apdu = true;
+			}
+			if (bad)
+				return false;
+		}
+		if (bad)
+			return false;
+		/* table G-2: without an APDU rule beside an NFC rule APDU
+		 * access is never allowed; without an NFC rule NFC follows
+		 * the APDU rule */
+		if (nfc && !apdu) {
+			apdu_v = &never;
+			apdu_len = 1;
+		}
+		if (!nfc)
+			nfc_on = !(apdu_len == 1 && apdu_v[0] == 0x00);
+		arf_ref(&r, target, target_len, hash, hash_len);
+		r.has_apdu = true;
+		r.apdu = apdu_v;
+		r.apdu_len = apdu_len;
+		r.has_nfc = true;
+		r.nfc = nfc_on ? 0x01 : 0x00;
+		if (!arf_put(a, &r))
+			return false;
+	}
+	if (bad)
+		return false;
+	if (!any) {
+		/* an empty ACCF denies all device applications (7.1.7) */
+		arf_ref(&r, target, target_len, NULL, 0);
+		r.has_apdu = r.has_nfc = true;
+		r.apdu = &never;
+		r.apdu_len = 1;
+		r.nfc = 0x00;
+		return arf_put(a, &r);
+	}
+	return true;
+}
+
+/* Read the ARF into a; returns false on a parsing error (7.3), which
+ * should deny access to the whole SE */
+static bool arf_load(struct arf *a)
+{
+	struct ss_list df;
+	struct ss_buf *dodf = NULL, *acmf = NULL, *acrf = NULL, *accf;
+	struct arf_path p;
+	struct tlv t, u, w;
+	size_t pos = 0, q;
+	bool bad = false, ok = false;
+	int rc;
+
+	memset(a, 0, sizeof(*a));
+	rc = pkcs15_df(&df);
+	if (rc <= 0) {
+		ss_path_reset(&df);
+		return rc == 0;
+	}
+	rc = find_acmf(&df, &p, &dodf);
+	if (rc <= 0) {
+		ss_path_reset(&df);
+		return rc == 0;
+	}
+	a->present = true;
+	a->rules = SS_ALLOC_N(ARF_RULES_MAX);
+	acmf = a->rules ? arf_file(&df, &p) : NULL;
+	/* AccessControlMainFile: refreshTag, rulesFile */
+	if (!acmf || !der_next(acmf->data, acmf->len, &pos, &t, &bad) || t.tag != 0x30)
+		goto out;
+	q = 0;
+	if (!der_next(t.val, t.len, &q, &u, &bad) || u.tag != 0x04 || u.len != TAG_LEN)
+		goto out;
+	memcpy(a->tag, u.val, TAG_LEN);
+	if (!der_next(t.val, t.len, &q, &u, &bad) || u.tag != 0x30 || !parse_path(u.val, u.len, &p))
+		goto out;
+	acrf = arf_file(&df, &p);
+	if (!acrf)
+		goto out;
+	/* Rule: target, conditionsFile */
+	for (pos = 0; der_next(acrf->data, acrf->len, &pos, &t, &bad);) {
+		uint8_t target[2 + 16];
+		size_t target_len;
+
+		q = 0;
+		if (t.tag != 0x30 || !der_next(t.val, t.len, &q, &u, &bad))
+			goto out;
+		if (u.tag == 0xA0) {
+			/* aid [0] EXPLICIT: the AID-REF-DO of the AID */
+			size_t s = 0;
+
+			if (!der_next(u.val, u.len, &s, &w, &bad) || s != u.len || w.tag != 0x04 || w.len < 5 ||
+			    w.len > 16)
+				goto out;
+			target[0] = 0x4F;
+			target[1] = (uint8_t)w.len;
+			memcpy(target + 2, w.val, w.len);
+			target_len = 2 + w.len;
+		} else if ((u.tag == 0x81 || u.tag == 0x82) && !u.len) {
+			/* default: the implicitly selected application;
+			 * others: an empty AID-REF-DO */
+			target[0] = u.tag == 0x81 ? 0xC0 : 0x4F;
+			target[1] = 0;
+			target_len = 2;
+		} else {
+			goto out;
+		}
+		if (!der_next(t.val, t.len, &q, &u, &bad) || u.tag != 0x30 || q != t.len ||
+		    !parse_path(u.val, u.len, &p))
+			goto out;
+		accf = arf_file(&df, &p);
+		if (!accf)
+			goto out;
+		if (!arf_conditions(a, target, target_len, accf->data, accf->len)) {
+			ss_buf_free(accf);
+			goto out;
+		}
+		ss_buf_free(accf);
+	}
+	ok = !bad;
+out:
+	if (dodf)
+		ss_buf_free(dodf);
+	if (acmf)
+		ss_buf_free(acmf);
+	if (acrf)
+		ss_buf_free(acrf);
+	ss_path_reset(&df);
+	if (!ok) {
+		SS_LOGP(SADMIN, LERROR, "ARA: the access rule files are not valid\n");
+		arf_free(a);
+	}
+	return ok;
+}
+
+/* Combine rule o into r, both for the same REF-DO (3.4.1): NEVER before
+ * APDU filters before ALWAYS, the filters of both joined (an APDU passes
+ * if one of them matches), NEVER before ALWAYS for NFC, a rule of one type
+ * only taken over. The joined filters go to filters (*f bytes used). */
+static void combine(struct rule *r, const struct rule *o, uint8_t *filters, size_t *f)
+{
+	bool r_never = r->has_apdu && r->apdu_len == 1 && r->apdu[0] == 0x00;
+	bool o_never = o->has_apdu && o->apdu_len == 1 && o->apdu[0] == 0x00;
+
+	if (o->has_apdu && !r_never) {
+		if (!r->has_apdu || o_never || (r->apdu_len == 1 && o->apdu_len > 1)) {
+			r->has_apdu = true;
+			r->apdu = o->apdu;
+			r->apdu_len = o->apdu_len;
+		} else if (r->apdu_len > 1 && o->apdu_len > 1) {
+			if (r->apdu != filters) {
+				memmove(filters, r->apdu, r->apdu_len);
+				*f = r->apdu_len;
+			}
+			memcpy(filters + *f, o->apdu, o->apdu_len);
+			*f += o->apdu_len;
+			r->apdu = filters;
+			r->apdu_len = *f;
+		}
+	}
+	if (o->has_nfc && (!r->has_nfc || !o->nfc)) {
+		r->has_nfc = true;
+		r->nfc = o->nfc;
+	}
+	if (o->has_perm && !r->has_perm) {
+		r->has_perm = true;
+		memcpy(r->perm, o->perm, PERM_LEN);
+	}
+}
+
+/* The rules of list (n bytes) with those of the same REF-DO combined into
+ * the first one, written to out (NULL: only count); filters has room for n
+ * bytes. Returns the length. */
+static size_t merge_rules(const uint8_t *list, size_t n, uint8_t *out, uint8_t *filters)
+{
+	size_t pos = 0, start = 0, len = 0, q, f;
+	struct rule r, o;
+	bool seen;
+
+	for (; rule_next(list, n, &pos, &r); start = pos) {
+		for (q = 0, seen = false; !seen && rule_next(list, start, &q, &o);)
+			seen = ref_equal(&o, &r);
+		if (seen)
+			continue;
+		for (q = pos, f = 0; rule_next(list, n, &q, &o);) {
+			if (ref_equal(&o, &r))
+				combine(&r, &o, filters, &f);
+		}
+		len += put_rule(out ? out + len : NULL, &r);
+	}
+	return len;
+}
+
 /* Append the rules of the consolidated set (ARA-M, then the registered
  * ARA-Cs) or of one ARA to out (NULL: only count); returns the length */
 static size_t put_rules(const struct store *st, const uint8_t *aid, size_t aid_len, bool all, uint8_t *out)
@@ -750,24 +1328,61 @@ static size_t put_rules(const struct store *st, const uint8_t *aid, size_t aid_l
 	return n;
 }
 
-/* The rule of the consolidated set with the REF-DO of ref */
-static bool find_specific(const struct store *st, const struct rule *ref, struct rule *found, uint8_t **copy)
+/* The rules the ARA-M answers with: its own, those of the registered
+ * ARA-Cs and, unless install parameter '02' leaves them out, those of the
+ * ARF (2.3), with the rules of the same REF-DO combined (3.4); NULL with
+ * *sw set on error */
+static uint8_t *consolidated(const struct store *st, size_t *len, uint16_t *sw)
 {
-	size_t len = put_rules(st, ss_ara_m_aid, sizeof(ss_ara_m_aid), true, NULL), pos = 0;
-	uint8_t *all = SS_ALLOC_N(len ? len : 1);
+	size_t own = put_rules(st, ss_ara_m_aid, sizeof(ss_ara_m_aid), true, NULL), n;
+	uint8_t *raw, *filters, *out = NULL;
+	struct arf a;
+
+	memset(&a, 0, sizeof(a));
+	if (!(options_of(st, ss_ara_m_aid, sizeof(ss_ara_m_aid)) & ARA_OPT_NO_ARF) && !arf_load(&a)) {
+		*sw = SS_SW_ERR_UNKNOWN;
+		return NULL;
+	}
+	n = own + a.len;
+	raw = SS_ALLOC_N(n + 1);
+	filters = SS_ALLOC_N(n + 1);
+	if (raw && filters) {
+		put_rules(st, ss_ara_m_aid, sizeof(ss_ara_m_aid), true, raw);
+		if (a.len)
+			memcpy(raw + own, a.rules, a.len);
+		*len = merge_rules(raw, n, NULL, filters);
+		out = SS_ALLOC_N(*len + 1);
+		if (out)
+			merge_rules(raw, n, out, filters);
+	}
+	if (raw)
+		SS_FREE(raw);
+	if (filters)
+		SS_FREE(filters);
+	arf_free(&a);
+	if (!out)
+		*sw = SS_SW_ERR_MEMORY;
+	return out;
+}
+
+/* The rule of the consolidated set with the REF-DO of ref; the set stays
+ * in *copy */
+static uint16_t find_specific(const struct store *st, const struct rule *ref, struct rule *found, uint8_t **copy)
+{
+	size_t len = 0, pos = 0;
+	uint16_t sw = SS_SW_OK;
 	struct rule r;
 
-	*copy = all;
-	if (!all)
-		return false;
-	put_rules(st, ss_ara_m_aid, sizeof(ss_ara_m_aid), true, all);
-	while (rule_next(all, len, &pos, &r)) {
+	*copy = consolidated(st, &len, &sw);
+	if (!*copy)
+		return sw;
+	while (rule_next(*copy, len, &pos, &r)) {
 		if (ref_equal(&r, ref)) {
 			*found = r;
-			return true;
+			return SS_SW_OK;
 		}
 	}
-	return false;
+	return SS_SW_ERR_REF_NOT_FOUND;
 }
 
 /* The whole answer of a retrieval, allocated; NULL with *sw set on error */
@@ -785,6 +1400,20 @@ static uint8_t *build(const struct retr *rt, size_t *len, uint16_t *sw)
 		return NULL;
 	switch (rt->kind) {
 	case RETR_ALL:
+		if (is_ara_m(rt->aid, rt->aid_len)) {
+			copy = consolidated(&st, &v, sw);
+			if (!copy)
+				break;
+			out = SS_ALLOC_N(3 + len_size(v) + v);
+			if (!out)
+				break;
+			n = put_tag(out, 0xFF40);
+			n += put_len(out + n, v);
+			memcpy(out + n, copy, v);
+			n += v;
+			break;
+		}
+		/* fall through */
 	case RETR_GET:
 		v = put_rules(&st, rt->aid, rt->aid_len, rt->kind == RETR_ALL, NULL);
 		out = SS_ALLOC_N(3 + len_size(v) + v);
@@ -795,10 +1424,9 @@ static uint8_t *build(const struct retr *rt, size_t *len, uint16_t *sw)
 		n += put_rules(&st, rt->aid, rt->aid_len, rt->kind == RETR_ALL, out + n);
 		break;
 	case RETR_SPECIFIC:
-		if (!find_specific(&st, &rt->ref, &r, &copy)) {
-			*sw = copy ? SS_SW_ERR_REF_NOT_FOUND : SS_SW_ERR_MEMORY;
+		*sw = find_specific(&st, &rt->ref, &r, &copy);
+		if (*sw != SS_SW_OK)
 			break;
-		}
 		v = put_ar(NULL, &r);
 		out = SS_ALLOC_N(3 + len_size(v) + v);
 		if (!out)
@@ -857,15 +1485,28 @@ static uint8_t *build(const struct retr *rt, size_t *len, uint16_t *sw)
 	return out;
 }
 
+/* The refresh tag the ARA-M shows: that of EF A015 and, with an ARF, the
+ * first bytes of SHA-256 of it and the refresh tag of the ACMF, so that a
+ * change of either changes it (4.1.2.1) */
 static void current_tag(uint8_t *tag)
 {
+	uint8_t both[2 * TAG_LEN], hash[SS_SHA256_LEN];
 	struct store st;
+	struct arf a;
 
 	memset(tag, 0, TAG_LEN);
-	if (store_load(&st) == SS_SW_OK) {
-		memcpy(tag, st.buf, TAG_LEN);
-		store_free(&st);
+	if (store_load(&st) != SS_SW_OK)
+		return;
+	memcpy(tag, st.buf, TAG_LEN);
+	memset(&a, 0, sizeof(a));
+	if (!(options_of(&st, ss_ara_m_aid, sizeof(ss_ara_m_aid)) & ARA_OPT_NO_ARF) && arf_load(&a) && a.present) {
+		memcpy(both, tag, TAG_LEN);
+		memcpy(both + TAG_LEN, a.tag, TAG_LEN);
+		ss_sha256(hash, both, sizeof(both));
+		memcpy(tag, hash, TAG_LEN);
 	}
+	arf_free(&a);
+	store_free(&st);
 }
 
 /* Start a retrieval: the answer from its beginning, at most max bytes */

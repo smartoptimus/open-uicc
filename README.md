@@ -149,8 +149,10 @@ What the card does
   [Next], [Specific], [Refresh tag], [Config]); rules come by STORE DATA through the
   ISD (secure channel or OTA) or, if allowed at INSTALL, on a logical channel, also in
   blocks, also in the form of Android's UICC carrier privileges (package name,
-  SHA-256 hash, PERM-AR-DO); ARA-Cs register to the ARA-M, whose answers combine their rules. The rules
-  live in EF `a015`.
+  SHA-256 hash, PERM-AR-DO); ARA-Cs register to the ARA-M, whose answers combine their rules
+  with those of the Access Rule Files of a PKCS#15 DF (ARF, chapter 7; the attributes
+  left out as table G-2 says, the rules of one REF-DO combined as 3.4.1 says; '6F00'
+  for a wrong coding, so that the device denies access). The rules live in EF `a015`.
 - File access of applications (FileView and AdminFileView of TS 102 241) under the
   access domains given at INSTALL (full, UICC access mechanism with PINs, ADMs and
   ALWAYS, no access), independent of the PIN states at the terminal interface; also
@@ -158,9 +160,7 @@ What the card does
 
 **Not there (yet)**: of the Java Card platform the other optional packages; of the
 `uicc.usim.*` API of TS 31.130 the SUCI of a calculator in the 5G NSWO context, Java Card
-RMI and extended length APDUs; access
-rules from the file system (ARF) in the ARA-M's answers,
-SCP81, supplementary security domains, BIP, eUICC (SGP.22/32); COMP128-2
+RMI and extended length APDUs; SCP81, supplementary security domains, BIP, eUICC (SGP.22/32); COMP128-2
 and COMP128-3 for the SIM's RUN GSM ALGORITHM (described for implementers in
 [docs/comp128-2-3.md](docs/comp128-2-3.md)).
 

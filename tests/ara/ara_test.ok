@@ -137,4 +137,67 @@ GET DATA [Refresh tag] after DELETE: 9000
 GET DATA [All] without ARA-C 1: 9000
 INSTALL [for personalization]: 9000
 STORE DATA (Get-Client-AIDs) after DELETE: 9000
+SELECT MF: 9000
+VERIFY ADM: 9000
+SELECT EF.ARR: 9000
+UPDATE RECORD 15: administration of the MF with ADM: 9000
+UPDATE RECORD 8: new EFs with ADM: 9000
+SELECT MF: 9000
+CREATE FILE: DF 7F50 with the PKCS#15 AID as its DF name: 9000
+GET DATA [All], a PKCS#15 DF without ODF: 9000
+CREATE FILE 4311: 9000
+UPDATE BINARY 4311: 9000
+CREATE FILE 4312: 9000
+UPDATE BINARY 4312: 9000
+CREATE FILE 4313: 9000
+UPDATE BINARY 4313: 9000
+CREATE FILE 4310: 9000
+UPDATE BINARY 4310: 9000
+CREATE FILE 4300: 9000
+UPDATE BINARY 4300: 9000
+CREATE FILE 5207: 9000
+UPDATE BINARY 5207: 9000
+GET DATA [All], ODF missing: 9000
+CREATE FILE 5031: 9000
+UPDATE BINARY 5031: 9000
+GET DATA [Refresh tag] with the ARF: 9000
+GET DATA [All] with the ARF: 9000
+GET DATA [All] with the ARF, [Next]: 9000
+GET DATA [Specific] APP1 HASH1: ALWAYS and the filter of the ARF: 9000
+GET DATA [Specific] APP1 for all device applications: 9000
+GET DATA [Specific] others, an empty ACCF: 9000
+GET DATA [Specific] default HASH1: the filters of both: 9000
+SELECT ACMF: 9000
+UPDATE BINARY: new refresh tag of the ACMF: 9000
+GET DATA [Refresh tag] after the change of the ACMF: 9000
+GET DATA [All], Le 16: 9000
+SELECT ACCF 4313: 9000
+UPDATE BINARY: other filter, the refresh tag kept: 9000
+GET DATA [Next]: the ARF changed: 6984
+GET DATA [All] after the change of the ACCF: 9000
+GET DATA [All] after the change of the ACCF, [Next]: 9000
+SELECT ACCF 4312: 9000
+UPDATE BINARY: DeviceAppID of no bytes: 9000
+GET DATA [All], wrong coding of the ARF: 6f00
+GET DATA [Specific], wrong coding of the ARF: 6f00
+GET DATA [Refresh tag], wrong coding of the ARF: that of the ARA-M: 9000
+UPDATE BINARY: the empty ACCF back: 9000
+SELECT MF: 9000
+SELECT EF.DIR: 9000
+UPDATE RECORD 3: PKCS#15 at a path that is not there: 9000
+GET DATA [All], EF.DIR names a PKCS#15 DF that is not there: 6f00
+UPDATE RECORD 3: PKCS#15 at 7F50: 9000
+GET DATA [All], PKCS#15 DF from EF.DIR: 9000
+GET DATA [All], PKCS#15 DF from EF.DIR, [Next]: 9000
+UPDATE RECORD 3: the CSIM back: 9000
+MANAGE CHANNEL close 1: 9000
+SELECT ISD: 9000
+INITIALIZE UPDATE: 9000
+EXTERNAL AUTHENTICATE (SL 01): 9000
+DELETE ARA-M: 9000
+INSTALL ARA-M, the ARF not read: 9000
+MANAGE CHANNEL open 1: 9000
+SELECT ARA-M on channel 1 again: 9000
+GET DATA [Refresh tag], the ARF not read: 9000
+GET DATA [All], the ARF not read: 6a88
 done

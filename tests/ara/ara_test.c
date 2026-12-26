@@ -18,7 +18,13 @@
  *   AIDs, Get-Client-AIDs, conflict of the same REF-DO in two ARAs ('6A89'),
  *   the consolidated rules of GET DATA [All], STORE DATA on the channel of
  *   an ARA-C installed with parameter '01', DELETE of an ARA-C,
- * - the rules and the refresh tag after a card reset.
+ * - the rules and the refresh tag after a card reset,
+ * - Access Rule Files in a PKCS#15 DF made with ADM: found by DF name and
+ *   through EF.DIR, their rules combined with those of the ARAs, the
+ *   attributes left out filled in (table G-2), the refresh tag of the ACMF,
+ *   '6984' when an ACCF changes during a retrieval, '6F00' for a wrong
+ *   coding or a PKCS#15 DF that EF.DIR names and is not there, an ARA-M
+ *   installed with parameter '02' that does not read them.
  *
  * The commands and the answers come from gen_vectors.py; the card's random
  * values from the ss_utils_random() below, which gen_vectors.py knows.

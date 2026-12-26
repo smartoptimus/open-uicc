@@ -548,3 +548,10 @@ CC BY-SA 4.0.
   R-MAC (no data field). Also for the SecureChannel of applications: setSecurityLevel()
   with R-MAC, BEGIN and END R-MAC SESSION through processSecurity(). Host side in
   `tests/scp02/gen_vectors.py`.
+- Access Rule Files in the ARA-M's answers (GP SEAC v1.1 2.3, chapter 7, annex G): the
+  ARA-M reads the PKCS#15 DF (EF.DIR or DF name), ODF, DODF, ACMF, ACRF and ACCFs and adds
+  their rules to GET DATA [All] and [Specific], with what they leave out filled in as
+  table G-2 says and the rules of one REF-DO combined as 3.4.1 says (NEVER before APDU
+  filters before ALWAYS, filters joined); the refresh tag covers the ACMF's; '6F00' for
+  a wrong coding (7.3); install parameter '02' turns it off. Tests in `tests/ara`, the
+  handset card (`profile_handset`) and the card test `gp/aram_arf`.

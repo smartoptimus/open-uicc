@@ -178,8 +178,8 @@ card datasheet), on the files of 3GPP Release 17:
   A00000015141435C00 registered to the ARA-M of perso.apdu, holding the rules
   of the datasheet (section 7.2), and the same rules as Access Rule Files in
   a PKCS#15 DF (7F50, DF name = the PKCS#15 AID, chapter 7, the layout of
-  annex C); the ARA-M answers for the ARA-C, and an enforcer reads the ARF
-  only on a card without ARA-M (2.3).
+  annex C); the ARA-M answers with the rules of the ARA-C and of the ARF
+  combined (2.3, 3.4.1).
 
 Not taken from the datasheet: the AIDs of USIM and ISIM (those of
 perso.apdu), the keys (those of perso.apdu, the datasheet gives none), the

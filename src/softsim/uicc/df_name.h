@@ -22,3 +22,6 @@ int ss_df_name_update(struct ss_list *path);
  *  partial DF name), from the table of the current DF of path.
  *  \returns the FID, -EINVAL if none. */
 int ss_df_name_resolve(struct ss_list *path, const uint8_t *df_name, size_t df_name_len);
+
+/*! As ss_df_name_resolve(), without logging a name that is not there. */
+int ss_df_name_lookup(struct ss_list *path, const uint8_t *df_name, size_t df_name_len);
