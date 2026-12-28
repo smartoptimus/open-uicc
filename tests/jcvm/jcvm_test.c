@@ -91,8 +91,9 @@ static const struct {
 /* jcvm_suspend: without CONFIG_DISABLE_SUSPEND only */
 static const char *const scripts[] = { "uicc_suspend" };
 #elif defined(JCVM_TEST_USAT)
-/* jcvm_usat: secured packets, sim.toolkit; without CONFIG_DISABLE_SMS only */
-static const char *const scripts[] = { "usat_toolkit", "sim_toolkit" };
+/* jcvm_usat: secured packets, sim.toolkit, the administration sessions of
+ * GP Amendment B 4; without CONFIG_DISABLE_SMS only */
+static const char *const scripts[] = { "gp_admin", "usat_toolkit", "sim_toolkit" };
 #else
 static const char *const scripts[] = { "basic",
 				       "shared",

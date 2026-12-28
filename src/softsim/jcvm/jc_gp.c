@@ -34,6 +34,8 @@
 #include "jcvm_i.h"
 #include "uicc/applet.h"
 #include "uicc/context.h"
+#include "uicc/scp81.h"
+#include "uicc/sw.h"
 #include "uicc/uicc_pin.h"
 
 #define ARGS struct jc_vm *vm, jc_word *a, jc_word *r
@@ -671,6 +673,9 @@ static int gs_secure_channel(ARGS)
 
 #define GLOBAL_SERVICE_IDENTIFIER 0x80
 #define FAMILY_CVM 0x82
+/* GPSystem.FAMILY_HTTP_ADMINISTRATION: the administration sessions of GP
+ * Amendment B 4 (HTTPAdministration, AdministrationSession) */
+#define FAMILY_HTTP_ADMINISTRATION 0x84
 #define SERVICE_HIGH_UPDATE_ARRAY_BUILDER 0xA101
 /* HighUpdateArrayBuilder.HIGH_UPDATE_ARRAY_MIN_UPDATE_JC: the arrays are
  * those of the heap, which has no limit of updates */
@@ -787,6 +792,9 @@ static int open_names(uint16_t *out)
 	int n = 0, i;
 
 	out[n++] = SERVICE_HIGH_UPDATE_ARRAY_BUILDER;
+#ifndef CONFIG_DISABLE_SMS
+	out[n++] = FAMILY_HTTP_ADMINISTRATION << 8;
+#endif
 	for (i = 0; i < JC_GP_CVMS; i++)
 		if (open_cvm(cvm_ref(i)))
 			out[n++] = (uint16_t)(FAMILY_CVM << 8 | cvm_ref(i));
@@ -800,7 +808,7 @@ enum { PROVIDER_NONE, PROVIDER_OPEN, PROVIDER_APPLET };
  * family; *applet set for an applet */
 static int provider_unique(struct jc_vm *vm, uint16_t name, int *applet)
 {
-	uint16_t open[1 + JC_GP_CVMS];
+	uint16_t open[2 + JC_GP_CVMS];
 	struct svc t[SVC_MAX];
 	int no = open_names(open), nt = svc_load(t), pass, i;
 
@@ -823,7 +831,7 @@ static int provider_unique(struct jc_vm *vm, uint16_t name, int *applet)
  * Card Specification 8.1.2) */
 static int provider_at(struct jc_vm *vm, const uint8_t *aid, size_t len, uint16_t name, int *applet)
 {
-	uint16_t open[1 + JC_GP_CVMS];
+	uint16_t open[2 + JC_GP_CVMS];
 	struct svc t[SVC_MAX];
 	struct entry e;
 	bool recorded = false, ok = false;
@@ -1002,7 +1010,7 @@ static int gs_cvm(ARGS)
  * not one of another unique registration (8.1.1) */
 static int re_register(ARGS)
 {
-	uint16_t open[1 + JC_GP_CVMS];
+	uint16_t open[2 + JC_GP_CVMS];
 	struct svc t[SVC_MAX];
 	struct entry e, self;
 	uint16_t name = (uint16_t)a[1];
@@ -1155,6 +1163,14 @@ static int op_interface(ARGS)
 		r[0] = a[0];
 		return 0;
 	}
+#ifndef CONFIG_DISABLE_SMS
+	if (name == FAMILY_HTTP_ADMINISTRATION << 8) {
+		if (!jc_obj(vm, vm->gp_http) && jcre_object(vm, "jcre/GpHttp", &vm->gp_http) < 0)
+			return -1;
+		r[0] = (jc_word)vm->gp_http;
+		return 0;
+	}
+#endif
 	if ((name >> 8) != FAMILY_CVM)
 		return 0;
 	if (name & 0xFF)
@@ -1164,6 +1180,46 @@ static int op_interface(ARGS)
 			return cvm_object(vm, cvm_ref(i), r);
 	return 0;
 }
+
+#ifndef CONFIG_DISABLE_SMS
+/* requestHTTPAdministrationSession / requestAdministrationSession(byte[]
+ * triggeringParameters, short offset, short length) (GP Amendment B 4):
+ * an SCP81 session of the caller's security domain, the outcome to its
+ * listener of kind */
+static int admin_request(struct jc_vm *vm, jc_word *a, uint8_t kind)
+{
+	struct entry self;
+	uint8_t *d;
+	uint16_t l, sw;
+	int16_t len = (int16_t)a[3];
+
+	if (!jc_obj(vm, jc_arg_ref(a, 1)))
+		return jc_throw(vm, JC_EXC_NULL, 0);
+	if (jc_byte_array(vm, jc_arg_ref(a, 1), JC_ACC_READ, &d, &l, NULL) < 0 ||
+	    jc_check_range(vm, a[2], len < 0 ? 0 : len, l) < 0)
+		return -1;
+	if (len < 0)
+		return jc_throw(vm, JC_EXC_ARRAY_INDEX, 0);
+	if (!caller_entry(vm, &self))
+		return iso(vm, SW_CONDITIONS);
+	sw = ss_scp81_request(self.inst.aid, self.inst.aid_len, kind, d + a[2], (size_t)len);
+	if (sw == SS_SW_ERR_DATA)
+		return iso(vm, SW_WRONG_DATA);
+	return sw ? iso(vm, SW_CONDITIONS) : 0;
+}
+
+static int http_request(ARGS)
+{
+	(void)r;
+	return admin_request(vm, a, SS_SCP81_REPORT_HTTP);
+}
+
+static int session_request(ARGS)
+{
+	(void)r;
+	return admin_request(vm, a, SS_SCP81_REPORT_ADMIN);
+}
+#endif
 
 static int hua_make(struct jc_vm *vm, jc_word *a, jc_word *r, uint8_t type)
 {
@@ -1489,6 +1545,14 @@ const struct jc_hidden_def jc_hidden_gpopen = {
 	m_open
 };
 
+static const struct jc_api_method m_http[] = {
+	{ 1, 0, "requestHTTPAdministrationSession([BSS)V" },
+	{ 2, 0, "requestAdministrationSession([BSS)V" },
+};
+const struct jc_hidden_def jc_hidden_gphttp = {
+	"jcre/GpHttp", "java/lang/Object", { GP "HTTPAdministration", GP "AdministrationSession" }, 3, 2, m_http
+};
+
 const struct jc_hidden_def jc_hidden_gpsc = {
 	"jcre/GpSc", "java/lang/Object", { GP "SecureChannel", GP "SecureChannelx", GP "SecureChannelx2" }, 10, 9, m_sc
 };
@@ -1551,5 +1615,10 @@ const struct jc_native jc_natives_gp[] = {
 	N("jcre/GpOpen", "makeHighUpdateObjectArray(S)[Ljava/lang/Object;", hua_object),
 	N("jcre/GpOpen", "makeHighUpdateShortArray(S)[S", hua_short),
 	N("jcre/GpOpen", "getHighUpdateMinimumUpdateProperty()S", hua_property),
+	{ "jcre/GpHttp", NULL, jc_no_new, 0, 0, 0 },
+#ifndef CONFIG_DISABLE_SMS
+	N("jcre/GpHttp", "requestHTTPAdministrationSession([BSS)V", http_request),
+	N("jcre/GpHttp", "requestAdministrationSession([BSS)V", session_request),
+#endif
 	{ NULL, NULL, NULL, 0, 0, 0 },
 };

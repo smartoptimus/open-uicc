@@ -649,21 +649,27 @@ K-MAC `101112…1f`, K-DEK `202122…2f`; KVN `20`, DES, the GlobalPlatform test
 `404142…4f` for all three; KVN `40`, a PSK TLS key set: the PSK `505152…5f` (16 bytes),
 an AES-128 DEK `606162…6f`.
 
-#### `3f00/a022`: administration session parameters of the ISD (SCP81)
+#### `3f00/a022`: administration session parameters of the security domains (SCP81)
 
-Linear fixed, 1 record of 200 bytes: the TLV `85` of GlobalPlatform Amendment B 3.7.1
-(`84` connection parameters, `85` security parameters, `86` retry policy parameters,
-`89` HTTP POST parameters), `FF` after it; all `FF` for none. Written by STORE DATA of
-the ISD with the TLV `85` (a sub-TLV replaces the stored one, an empty one removes it,
-an empty `85` removes all; the TLV may span consecutive STORE DATA commands, block
-numbers in P2 one after the other, stored when whole), read by GET DATA `0085` (with a
-tag list `5C` for one of them). A trigger takes from it the parameters it does not carry.
+Linear fixed, records of 200 bytes (4 in the profile). Record 1 is the ISD's: the TLV `85`
+of GlobalPlatform Amendment B 3.7.1 (`84` connection parameters, `85` security
+parameters, `86` retry policy parameters, `89` HTTP POST parameters), `FF` after it; all
+`FF` for none. The other records belong to Supplementary Security Domains: the length of
+the AID and the AID (16 bytes), then the TLV `85`; free with the length `FF`, freed when
+the TLV is removed or the security domain deleted. Written by STORE DATA of the security
+domain with the TLV `85` (a sub-TLV replaces the stored one, an empty one removes it, an
+empty `85` removes all; the TLV may span consecutive STORE DATA commands, block numbers in
+P2 one after the other, stored when whole), also by its parent after INSTALL [for
+personalization] and by the `85` in the `C9` of the INSTALL that makes it; read by GET
+DATA `0085` (with a tag list `5C` for one of them). A trigger takes from the triggered
+security domain's record, then from the ISD's, the parameters it does not carry; with
+every record taken, STORE DATA for a further Supplementary Security Domain gets `6A84`.
 
 Default: none (all `FF`).
 
 #### `3f00/a020`: key sets of the Supplementary Security Domains
 
-Linear fixed, 4 records of 118 bytes (`struct sd_keyset_rec` in `gp_isd.c`), shared by
+Linear fixed, 8 records of 118 bytes in the profile (`struct sd_keyset_rec` in `gp_isd.c`), shared by
 all Supplementary Security Domains. Written by STORE DATA (DGI `00B9` and `8113`) of the
 parent after INSTALL [for personalization] or of the security domain itself, and by its
 PUT KEY; freed when the security domain is deleted. Secret like `a008` (EF.ARR record 7).

@@ -1,3 +1,19 @@
+== gp_admin
+load gp: 9000
+install f0554943438002: 9000
+select-app: 9000
+terminal-profile: 9000
+app-admin-wrong: 6a80
+app-admin-none: 6a80
+app-admin-http: 911e
+app-admin-fetch: d01c810301400182028182350103390205783c030201bb3e05217f0000019000
+app-admin-open-failed: 9000
+app-admin-reports: 0180010000009000
+app-session: 911e
+app-session-fetch: d01c810301400182028182350103390205783c030201bb3e05217f0000019000
+app-session-open-failed: 9000
+app-session-reports: 0180010180019000
+delete f05549434380: 9000
 == usat_toolkit
 load usat: 9000
 install f0554943439001: 9000

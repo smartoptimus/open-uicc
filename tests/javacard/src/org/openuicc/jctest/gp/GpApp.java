@@ -8,11 +8,15 @@ import javacard.framework.ISO7816;
 import javacard.framework.ISOException;
 import javacard.framework.Shareable;
 import javacard.framework.Util;
+import org.globalplatform.AdminSessionListener;
+import org.globalplatform.AdministrationSession;
 import org.globalplatform.Application;
 import org.globalplatform.CVM;
 import org.globalplatform.GPRegistryEntry;
 import org.globalplatform.GPSystem;
 import org.globalplatform.GlobalService;
+import org.globalplatform.HTTPAdministration;
+import org.globalplatform.HTTPReportListener;
 
 /**
  * Personalization data through Application.processData() (no response
@@ -26,11 +30,19 @@ import org.globalplatform.GlobalService;
  *   49 P1P2: registerService(P1P2), 4A P1P2: deregisterService(P1P2)
  *   4B P1: update() of GPSystem.getCVM(P1) with "1111" (no CVM Management
  *      privilege)
+ *
+ * The administration sessions of GP Amendment B 4: '4C' P1 1 asks for an
+ * HTTP administration session (HTTPAdministration), P1 2 for one through
+ * AdministrationSession, with the data as the triggering parameters; '4D'
+ * answers the number of reports to its HTTPReportListener and its
+ * AdminSessionListener and the last status (each 1 + 2 bytes).
  */
-public class GpApp extends Applet implements Application, GlobalService, Echo {
+public class GpApp extends Applet
+		implements Application, GlobalService, Echo, HTTPReportListener, AdminSessionListener {
 	private final byte[] perso = new byte[64];
 	private short persoLen;
 	private final GpCvm cvm = new GpCvm();
+	private final byte[] reports = new byte[6];
 
 	public static void install(byte[] b, short o, byte l) {
 		new GpApp().register();
@@ -46,7 +58,20 @@ public class GpApp extends Applet implements Application, GlobalService, Echo {
 	}
 
 	public Shareable getShareableInterfaceObject(AID client, byte parameter) {
-		return parameter == GPSystem.GLOBAL_SERVICE_IDENTIFIER ? this : null;
+		if (parameter == GPSystem.GLOBAL_SERVICE_IDENTIFIER || parameter == GPSystem.FAMILY_HTTP_REPORT ||
+				parameter == AdminSessionListener.SERVICE_ADMIN_SESSION_REPORT)
+			return this;
+		return null;
+	}
+
+	public void httpAdministationSessionReport(short status) {
+		reports[0]++;
+		Util.setShort(reports, (short) 1, status);
+	}
+
+	public void administrationSessionReport(short status) {
+		reports[3]++;
+		Util.setShort(reports, (short) 4, status);
 	}
 
 	public Shareable getServiceInterface(GPRegistryEntry client, short name, byte[] buf, short off, short len) {
@@ -88,6 +113,21 @@ public class GpApp extends Applet implements Application, GlobalService, Echo {
 			n = 1;
 			break;
 		}
+		case 0x4C: {
+			short len = apdu.setIncomingAndReceive();
+			short http = (short) (GPSystem.FAMILY_HTTP_ADMINISTRATION << 8);
+			Shareable s = GPSystem.getService(null, http).getServiceInterface(GPSystem.getRegistryEntry(null),
+					http, null, (short) 0, (short) 0);
+			if (buf[ISO7816.OFFSET_P1] == 1)
+				((HTTPAdministration) s).requestHTTPAdministrationSession(buf, ISO7816.OFFSET_CDATA, len);
+			else
+				((AdministrationSession) s).requestAdministrationSession(buf, ISO7816.OFFSET_CDATA, len);
+			break;
+		}
+		case 0x4D:
+			Util.arrayCopyNonAtomic(reports, (short) 0, buf, (short) 0, (short) reports.length);
+			n = (short) reports.length;
+			break;
 		default:
 			ISOException.throwIt(ISO7816.SW_INS_NOT_SUPPORTED);
 		}

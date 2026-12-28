@@ -131,15 +131,24 @@ What the card does
   the ISD trusted (no secure channel in it); a Supplementary Security Domain without key
   sets trusted when associated with the ISD, else through the secure channel of its
   associated security domain; one with SCP02 or SCP03 key sets through its own secure
-  channel, opened in the strings; one with SCP81 key sets only `security-error`. Missing
-  parameters come from the ISD's own (TLV `85`: STORE DATA, GET DATA `0085`); one session
-  at a time, a further trigger waits; the retry policy (retry counter, retry waiting
+  channel, opened in the strings; one with SCP81 key sets only `security-error`. A
+  Supplementary Security Domain has sessions of its own too (§3.2, §3.7): triggered by a
+  command packet to its TAR (from `C9`/`EA` of INSTALL, or bytes 13 to 15 of its AID) or by
+  an application associated with it, unwrapped with its own PSK TLS key set, its strings
+  trusted and the others' judged from it. Missing parameters come from the triggered
+  security domain's own and then the ISD's (TLV `85`: STORE DATA, GET DATA `0085`, in
+  `C9` of INSTALL); one session at a time, a further trigger waits; the retry policy (retry counter, retry waiting
   delay on the card's timer) with resume after a communication breakdown; the TLV `85` also
   across two STORE DATA commands. PSK TLS key sets (key type `85`, KVN `40`–`4F`, with a
   DEK) by PUT KEY or by STORE DATA (DGI `00B9`, `8113`): in an SCP03 or SCP02 session under
   its DEK, in an SCP81 session under the DEK of its key set (Triple DES or AES, CBC), by RAM
   over SMS under the DEK of TS 102 226 §8.2.1.5 (the key set's own, or for a new key set the
-  one of the packet's key version); in the key information template.
+  one of the packet's key version); in the key information template. Applications ask for
+  sessions through the OPEN (chapter 4 of Amendment B: `HTTPAdministration` and
+  `AdministrationSession` of `org.globalplatform`, service name `8400`), the outcome goes
+  to their `HTTPReportListener` or `AdminSessionListener`. RAM over SMS to a
+  Supplementary Security Domain's TAR (TS 102 226 §10.2): its own SCP02/SCP03 secure
+  channel, without such keys trusted (the ISD processes the packet's security, §6.1).
 
 **GlobalPlatform**
 - Issuer Security Domain (Card Specification v2.3): GET DATA, GET STATUS, INSTALL
@@ -176,7 +185,9 @@ What the card does
   (`org.globalplatform`: GPSystem, GPRegistryEntry with the privileges, the SecureChannel
   of the ISD with SCP03 and SCP02 sessions for applets, personalization data through
   Application and Personalization, the PINs of the card as CVMs, Global Services of applets
-  and of the runtime with the High Update Array Builder of `uicc.services.highupdatearray`);
+  and of the runtime with the High Update Array Builder of `uicc.services.highupdatearray`
+  and the administration sessions of Amendment B, HTTPAdministration and
+  AdministrationSession with their listeners);
   the byte code interpreter
   with the int type; the firewall of contexts with shareable interfaces, entry point
   objects, global arrays and array views; transient memory, transactions, object
@@ -208,10 +219,8 @@ What the card does
   RETRIEVE DATA and SET DATA of BER-TLV files.
 
 **Not there (yet)**: of the Java Card platform the other optional packages; of the
-`uicc.usim.*` API of TS 31.130 the SUCI of a calculator in the 5G NSWO context; SCP81 sessions
-that a Supplementary Security Domain unwraps itself (triggered for it, with its own PSK and
-parameters; its strings go through the ISD's sessions), TLS session resumption (optional in
-RFC 5246); more than one card-owned BIP channel at a time, eUICC (SGP.22/32); COMP128-2
+`uicc.usim.*` API of TS 31.130 the SUCI of a calculator in the 5G NSWO context; TLS session
+resumption (optional in RFC 5246); more than one card-owned BIP channel at a time, eUICC (SGP.22/32); COMP128-2
 and COMP128-3 for the SIM's RUN GSM ALGORITHM (described for implementers in
 [docs/comp128-2-3.md](docs/comp128-2-3.md)).
 

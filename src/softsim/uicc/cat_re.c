@@ -2256,6 +2256,21 @@ bool ss_cat_re_registered(int event)
 	return false;
 }
 
+int ss_cat_re_tar_owner(const uint8_t *tar, uint8_t *msl)
+{
+	struct tk_record rec;
+	int i, n = rec_count();
+
+	for (i = 0; i < n; i++) {
+		if (!rec_read(i, &rec) || !rec_has_tar(&rec, tar))
+			continue;
+		if (msl)
+			*msl = rec.msl;
+		return i;
+	}
+	return -1;
+}
+
 bool ss_cat_re_tar_msl(const uint8_t *tar, uint8_t *msl)
 {
 	struct ss_applet_instance inst;

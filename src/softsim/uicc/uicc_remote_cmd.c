@@ -469,6 +469,11 @@ static bool msl_met(uint8_t spi1, uint8_t msl)
 	return (spi1 & 0x03) >= (msl & 0x03) && (spi1 & 0x04) >= (msl & 0x04) && (spi1 & 0x18) >= (msl & 0x18);
 }
 
+/* an MSL of a cryptographic checksum */
+#define MSL_CC 0x02
+
+static int tar_sd(const uint8_t *tar, uint8_t *msl);
+
 static bool indication_matches(uint8_t record, uint8_t packet)
 {
 	return record != 0xFF && (packet == 0 || record == packet);
@@ -576,6 +581,12 @@ static bool find_keys(const struct packet *p, struct keys *keys, bool *msl_ok)
 		if (!*msl_ok)
 			SS_LOGP(SREMOTECMD, LERROR, "SPI1 %02x below the MSL %02x of the application\n", p->spi1,
 				app_msl);
+	}
+	/* the TAR of a Supplementary Security Domain's AID: a cryptographic
+	 * checksum at least (TS 102 226 8) */
+	if (!have_msl && tar_sd(p->tar, &app_msl) >= 0) {
+		*msl_ok = msl_met(p->spi1, MSL_CC);
+		have_msl = true;
 	}
 
 	if (!have_msl || need_kic || need_kid) {
@@ -827,6 +838,29 @@ static bool tar_is_ram(const uint8_t *tar)
 #endif
 }
 
+/* The Supplementary Security Domain whose TAR it is (TS 102 226 10.2:
+ * remote application management of it, the packet unwrapped by the ISD):
+ * its registry record, -1 for none; its MSL to msl */
+static int tar_sd(const uint8_t *tar, uint8_t *msl)
+{
+#ifdef CONFIG_DISABLE_GP
+	(void)tar;
+	*msl = 0;
+	return -1;
+#else
+	return tar_is_ram(tar) ? -1 : ss_gp_sd_of_tar(tar, msl);
+#endif
+}
+
+/* A TAR of remote application management: the ISD's or a Supplementary
+ * Security Domain's */
+static bool tar_is_admin(const uint8_t *tar)
+{
+	uint8_t msl;
+
+	return tar_is_ram(tar) || tar_sd(tar, &msl) >= 0;
+}
+
 /* One TPDU on the context of the script: response data and SW to rsp
  * (RAPDU_MAX bytes); returns their length, at least the 2 of the SW */
 static size_t tpdu(struct ss_context *ctx, const uint8_t *cmd, size_t cmd_len, uint8_t *rsp)
@@ -864,6 +898,22 @@ static struct ss_context *script_ctx_new(struct ss_context *main_ctx, const uint
 	 * 7.3) */
 	ss_fs_select(&ctx->lchan.fs_path, 0x3F00);
 	ss_uicc_lchan_pin_set(&ctx->lchan, SS_PIN_ADM1);
+#ifndef CONFIG_DISABLE_GP
+	{
+		/* a Supplementary Security Domain: its command session, the
+		 * ISD having unwrapped the packet */
+		struct ss_applet_instance inst;
+		uint8_t msl;
+		int sd = tar_sd(tar, &msl);
+
+		if (sd >= 0) {
+			ss_free_ctx(ctx);
+			if (ss_applet_registry_read((unsigned int)sd, &inst) != 1)
+				return NULL;
+			return ss_uicc_remote_cmd_sd_ctx(main_ctx, -1, inst.aid, inst.aid_len, true);
+		}
+	}
+#endif
 	if (!tar_is_ram(tar)) {
 		uint8_t aid[16], cmd[5 + 16], rsp[RAPDU_MAX];
 		size_t aid_len, n;
@@ -1163,7 +1213,7 @@ static bool load_goes_on(struct ss_context *ctx, const uint8_t *tar)
 	(void)tar;
 	return false;
 #else
-	return tar_is_ram(tar) && ss_gp_load_pending(ctx);
+	return tar_is_admin(tar) && ss_gp_load_pending(ctx);
 #endif
 }
 
@@ -1212,7 +1262,7 @@ static void compact_run(struct ss_context *main_ctx, struct ss_context *ctx, con
 		out[0]++;
 		/* SELECT would leave the ISD, which receives every command of
 		 * remote application management (TS 102 226 8.1) */
-		if (tar_is_ram(tar) && (*cmds)[1] == 0xA4) {
+		if (tar_is_admin(tar) && (*cmds)[1] == 0xA4) {
 			*rsp_len = 2;
 			out[1] = SS_SW_ERR_INS >> 8;
 			out[2] = SS_SW_ERR_INS & 0xFF;
@@ -1348,7 +1398,7 @@ static struct script_result run_compact(struct ss_context *main_ctx, const uint8
 	/* a LOAD sequence of remote application management goes on from
 	 * the script before (TS 102 226 8.2.1.4); otherwise not part of a
 	 * chain, the script starts afresh */
-	ctx = tar_is_ram(tar) ? chain_take(main_ctx, tar, NULL) : NULL;
+	ctx = tar_is_admin(tar) ? chain_take(main_ctx, tar, NULL) : NULL;
 	if (!ctx) {
 		chain_drop(main_ctx, tar);
 		ctx = script_ctx_new(main_ctx, tar);
@@ -1575,7 +1625,7 @@ static bool exp_chaining(struct exp_run *r, uint8_t value)
 	case CHAIN_LAST:
 		r->ctx = chain_take(r->main_ctx, r->tar, &r->keep_reset);
 		/* after a reset: the context of a chain that began with '11' */
-		if (!r->ctx && !tar_is_ram(r->tar)) {
+		if (!r->ctx && !tar_is_admin(r->tar)) {
 			r->ctx = chain_load(r->main_ctx, r->tar);
 			r->keep_reset = r->ctx != NULL;
 		}
@@ -1589,7 +1639,7 @@ static bool exp_chaining(struct exp_run *r, uint8_t value)
 		/* keeping the context across a reset is for RFM only, and
 		 * needs EF A010 */
 		chain_drop(r->main_ctx, r->tar);
-		if (tar_is_ram(r->tar)) {
+		if (tar_is_admin(r->tar)) {
 			body_only(r, TAG_CHAINING_RSP, CHAIN_NOT_SUPPORTED);
 			return false;
 		}
@@ -1668,7 +1718,7 @@ static bool exp_capdu(struct exp_run *r, const uint8_t *v, size_t len, uint8_t *
 		rsp[k + 1] = (uint8_t)sw;
 		return exp_rapdu(r, rsp, k + 2, false, 0);
 	}
-	if ((tar_is_ram(r->tar) || r->fixed) && v[1] == 0xA4) {
+	if ((tar_is_admin(r->tar) || r->fixed) && v[1] == 0xA4) {
 		/* SELECT would leave the ISD (TS 102 226 8.1), or the targeted
 		 * security domain */
 		rsp[0] = SS_SW_ERR_INS >> 8;
@@ -2031,23 +2081,27 @@ static struct script_result run_expanded(struct ss_context *main_ctx, const uint
 	return run_expanded_ctx(main_ctx, tar, NULL, s, s_len, out, out_size);
 }
 
-/* The administration session triggering parameters (tag '81') of the
- * ISD (GP Amendment B 3.7): an SCP81 session on the BIP channel; the
+/* The administration session triggering parameters (tag '81', GP
+ * Amendment B 3.7) to the TAR of the ISD or of a Supplementary Security
+ * Domain: an SCP81 session of that security domain on the BIP channel; the
  * response packet has no data, with an error for a trigger that was not
  * taken */
-static struct script_result run_trigger(struct ss_context *main_ctx, const uint8_t *s, size_t s_len)
+static struct script_result run_trigger(struct ss_context *main_ctx, const uint8_t *tar, const uint8_t *s, size_t s_len)
 {
 	struct script_result res = { .empty = true };
 	size_t pos = 1, len;
 	uint16_t sw = SS_SW_ERR_DATA;
+	uint8_t msl;
 
 #ifndef CONFIG_DISABLE_GP
 	if (!main_ctx)
 		sw = SS_SW_ERR_CONDITIONS;
 	else if (ber_len(s, s_len, &pos, &len) && len == s_len - pos)
-		sw = ss_scp81_trigger(main_ctx, s + pos, len);
+		sw = ss_scp81_trigger(main_ctx, tar_sd(tar, &msl), s + pos, len, NULL);
 #else
 	(void)main_ctx;
+	(void)tar;
+	(void)msl;
 	(void)s;
 	(void)s_len;
 	(void)pos;
@@ -2069,8 +2123,8 @@ static struct script_result run_script(struct ss_context *main_ctx, const uint8_
 {
 	if (script_len && (script[0] == TAG_CMD_SCRIPT_DEF || script[0] == TAG_CMD_SCRIPT_INDEF))
 		return run_expanded(main_ctx, tar, script, script_len, out, out_size);
-	if (script_len && script[0] == TAG_ADMIN_TRIGGER && tar_is_ram(tar))
-		return run_trigger(main_ctx, script, script_len);
+	if (script_len && script[0] == TAG_ADMIN_TRIGGER && tar_is_admin(tar))
+		return run_trigger(main_ctx, tar, script, script_len);
 	return run_compact(main_ctx, tar, script, script_len, out, out_size);
 }
 
@@ -2078,14 +2132,19 @@ static struct script_result run_script(struct ss_context *main_ctx, const uint8_
 static const uint8_t isd_tar_expanded[TAR_LEN] = { 0xB2, 0x01, 0x00 };
 
 #ifndef CONFIG_DISABLE_GP
-struct ss_context *ss_uicc_remote_cmd_sd_ctx(struct ss_context *main_ctx, const uint8_t *aid, size_t aid_len,
-					     bool trusted, int sc_rec)
+struct ss_context *ss_uicc_remote_cmd_sd_ctx(struct ss_context *main_ctx, int unwrap_rec, const uint8_t *aid,
+					     size_t aid_len, bool sms)
 {
 	struct ss_context *ctx;
 	uint8_t cmd[5 + 16], rsp[RAPDU_MAX];
 	size_t n;
+	int sc_rec, target;
 
 	if (!aid_len || aid_len > 16)
+		return NULL;
+	target = ss_gp_scp81_target(unwrap_rec, aid, aid_len, sms, &sc_rec);
+	if (target != SS_GP_TARGET_SELF && target != SS_GP_TARGET_TRUSTED && target != SS_GP_TARGET_ASSOCIATED_SC &&
+	    target != SS_GP_TARGET_OWN_SC)
 		return NULL;
 	ctx = ss_new_reporting_ctx(main_ctx ? main_ctx->fs_chg_filelist : NULL);
 	if (!ctx)
@@ -2093,9 +2152,11 @@ struct ss_context *ss_uicc_remote_cmd_sd_ctx(struct ss_context *main_ctx, const 
 	ss_reset(ctx);
 	ctx->remote_parent = main_ctx;
 	ss_fs_select(&ctx->lchan.fs_path, 0x3F00);
-	ctx->remote_admin = trusted;
-	ctx->remote_sc = sc_rec >= 0;
+	ctx->remote_admin = target == SS_GP_TARGET_SELF || target == SS_GP_TARGET_TRUSTED;
+	ctx->remote_sc = target == SS_GP_TARGET_ASSOCIATED_SC;
 	ctx->remote_sc_rec = sc_rec;
+	ctx->remote_unwrap = true;
+	ctx->remote_unwrap_rec = unwrap_rec;
 	cmd[0] = 0x00;
 	cmd[1] = 0xA4;
 	cmd[2] = 0x04;
@@ -2529,7 +2590,7 @@ static int receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_
 		goto out;
 	/* remote application management needs a cryptographic checksum
 	 * whatever the MSL says (TS 102 226 8) */
-	if (rsc == RSC_POR_OK && tar_is_ram(p.tar) && p.in_int != INT_CC)
+	if (rsc == RSC_POR_OK && tar_is_admin(p.tar) && p.in_int != INT_CC)
 		rsc = RSC_INSUFFICIENT_SECURITY;
 	if (rsc != RSC_POR_OK) {
 		rc = !answered(t) ? 0 : answer_error(rsc, &p, &keys, response_len, response, sms_response);
@@ -2566,7 +2627,7 @@ static int receive(size_t cmd_packet_len, uint8_t *cmd_packet, size_t *response_
 		goto out;
 	}
 	data_at = RSP_HDR_LEN + out_cc_len(&p);
-	if (t != T_BIP && !tar_is_ram(p.tar) && ss_cat_re_tar_msl(p.tar, &app_msl)) {
+	if (t != T_BIP && !tar_is_admin(p.tar) && ss_cat_re_tar_msl(p.tar, &app_msl)) {
 		/* a toolkit application (TS 31.130 6.2) */
 		res = run_app(main_ctx, t, cmd_packet, cmd_packet_len, p.tar, script, script_len, msg->data + data_at,
 			      SCRIPT_RSP_MAX);

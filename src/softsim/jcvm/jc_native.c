@@ -72,6 +72,7 @@ static const struct jc_hidden_def *const hidden[] = {
 	&jc_hidden_geoloc,
 	&jc_hidden_geoinfo,
 	&jc_hidden_simview,
+	&jc_hidden_gphttp,
 };
 
 #define N_HIDDEN (sizeof(hidden) / sizeof(hidden[0]))

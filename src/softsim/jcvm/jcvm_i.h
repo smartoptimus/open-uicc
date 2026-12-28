@@ -550,7 +550,7 @@ extern const struct jc_hidden_def jc_hidden_fileview, jc_hidden_adminfileview, j
 void jc_uicc_sim_activate(struct jc_vm *vm, int applet);
 extern const struct jc_hidden_def jc_hidden_tkedit, jc_hidden_tkberedit, jc_hidden_tkpro, jc_hidden_tkprsp,
 	jc_hidden_tkenv, jc_hidden_tkenvrsp, jc_hidden_tkreg, jc_hidden_tktcap, jc_hidden_gpreg, jc_hidden_gpsc,
-	jc_hidden_gpcvm, jc_hidden_gpopen, jc_hidden_geoloc, jc_hidden_geoinfo;
+	jc_hidden_gpcvm, jc_hidden_gpopen, jc_hidden_geoloc, jc_hidden_geoinfo, jc_hidden_gphttp;
 extern const struct jc_native jc_natives_uicc[];
 extern const struct jc_native jc_natives_toolkit[];
 extern const struct jc_native jc_natives_gp[];
@@ -766,6 +766,9 @@ struct jc_vm {
 	/* the Global Service of the OPEN and the CVM objects of the PINs, by
 	 * jc_gp_cvm_slot() (jc_gp.c) */
 	jc_ref gp_open;
+	/* the HTTPAdministration and AdministrationSession object of the
+	 * OPEN (GP Amendment B 4) */
+	jc_ref gp_http;
 	jc_ref gp_cvm[JC_GP_CVMS];
 	/* the PINs as they were before a change through a CVM in the open
 	 * transaction (jc_gp.c) */

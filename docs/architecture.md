@@ -99,7 +99,7 @@ record 6, or record 7 for the secret files `a001`/`a003`/`a004`/`a008`; only `5f
 | `a008` | Key sets of the ISD, 101-byte records: `KVN keys seq-counter(3) K-ENC(32) K-MAC(32) K-DEK(32)`; keys 16/24/32 for AES (SCP03), `90` for DES (SCP02), `40` + PSK length for a PSK TLS key set of SCP81 (PSK, DEK type and length, DEK) | `struct keyset_rec` in `gp_isd.c` |
 | `a020` | Key sets of the Supplementary Security Domains, 118-byte records: `AID-len AID(16)` and a key set as in `a008` | `struct sd_keyset_rec` in `gp_isd.c` |
 | `a021` | Security domains of load files, 34-byte records: `ELF-AID-len ELF-AID(16) SD-AID-len SD-AID(16)`; without a record the ISD | `struct elf_sd_rec` in `gp_isd.c` |
-| `a022` | Administration session parameters of the ISD (SCP81): one 200-byte record, the TLV `85` of GP Amendment B 3.7.1, `FF` after it | `admin_params_read()` in `gp_isd.c` |
+| `a022` | Administration session parameters of the security domains (SCP81), 200-byte records: the ISD's TLV `85` of GP Amendment B 3.7.1 in the first, `AID-len AID(16)` and the TLV of a Supplementary Security Domain in the others, `FF` after it | `admin_rec()`, `admin_params_read()` in `gp_isd.c` |
 | `a009` | optional, transparent: the state stored by SUSPEND UICC (channels, PIN status, applications, resume token) | `uicc_suspend.c` |
 | `a100`–`a11f`, `a120` | 32 SEQ buckets (8 B big-endian each) + delta | `get_seq_data()` in `uicc_auth.c` |
 | `a1df1d01` | DF name (AID) → FID table, 18-byte records | [`df_name.c`](../src/softsim/uicc/df_name.c) |
@@ -155,6 +155,19 @@ own DEK. In a secure channel session the keys come under the DEK of the session.
 INITIALIZE UPDATE with the KVN of an OTA key set of three two-key Triple DES keys (and
 no `a008` key set of that KVN) opens SCP02 with them (`initialize_update_ota()`); the
 key set's own sequence counter counts its sessions.
+
+The TAR of a Supplementary Security Domain (its TAR values from INSTALL, else bytes 13
+to 15 of its 16-byte AID: `ss_gp_sd_of_tar()`) gets an inner context from
+`ss_uicc_remote_cmd_sd_ctx()` that selects that security domain: with SCP02/SCP03 key sets
+its own secure channel verifies the commands (`remote_sc`, TS 102 226 §10.2), without
+them they are trusted (`remote_admin`; the ISD processed the packet, §6.1). The same
+function makes the command sessions of SCP81 (`scp81.c`), classified by
+`ss_gp_scp81_target()` from the security domain that unwraps the session: the ISD, or a
+Supplementary Security Domain whose own session it is (`remote_unwrap_rec`). A trigger
+to such a TAR, or `ss_scp81_request()` from an application (the OPEN service `8400` of the
+Java Card VM, `jcre/GpHttp`), starts a session owned by that security domain: its PSK
+TLS key set (`ss_gp_psk()`), its parameters before the ISD's (`ss_gp_admin_params()`),
+the outcome to the application through the applet operation `admin_report`.
 
 The inner context normally ends with the script. It is kept in the outer context
 (`remote_chain`, with its TAR) in two cases: a Script Chaining TLV `01` or `02`, until

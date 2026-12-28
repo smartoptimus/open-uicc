@@ -434,6 +434,8 @@ static void gc_roots(struct gc *g)
 		gc_root(g, vm->gp_sc);
 	if (vm->gp_open)
 		gc_root(g, vm->gp_open);
+	if (vm->gp_http)
+		gc_root(g, vm->gp_http);
 	for (i = 0; i < JC_GP_CVMS; i++)
 		if (vm->gp_cvm[i])
 			gc_root(g, vm->gp_cvm[i]);

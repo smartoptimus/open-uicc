@@ -729,10 +729,50 @@ static uint16_t jc_process_data(const uint8_t *aid, size_t aid_len, struct ss_ap
 	return sw;
 }
 
+/* The outcome of an administration session the applet asked for (GP
+ * Amendment B 4): to the HTTPReportListener (getShareableInterfaceObject
+ * with GPSystem.FAMILY_HTTP_REPORT) or the AdminSessionListener
+ * (AdminSessionListener.SERVICE_ADMIN_SESSION_REPORT) of the applet; its
+ * exceptions are ignored */
+#define FAMILY_HTTP_REPORT ((int8_t)0x85)
+#define SERVICE_ADMIN_SESSION_REPORT 1
+#define SESSION_NO_ERROR 1
+#define SESSION_ERROR ((int16_t)0x8001)
+static void jc_admin_report(const uint8_t *aid, size_t aid_len, uint8_t kind, bool ok)
+{
+	struct jc_vm *vm = &jc_vm;
+	int i = jc_applet_find(vm, aid, aid_len);
+	struct jc_class *c, *ic;
+	struct jc_target t;
+	struct jc_obj *o;
+	jc_word sh[1], args[2];
+
+	if (!vm->ready || i < 0 || (kind != 1 && kind != 2))
+		return;
+	vm->current_applet = (int8_t)i;
+	vm->ctx = JC_CTX_JCRE;
+	if (jc_applet_shareable_at(vm, i, kind == 1 ? FAMILY_HTTP_REPORT : SERVICE_ADMIN_SESSION_REPORT, sh) == 0 &&
+	    (o = jc_obj(vm, (jc_ref)sh[0]))) {
+		c = jc_obj_class(vm, o);
+		ic = api(vm, kind == 1 ? "org/globalplatform/HTTPReportListener" :
+					 "org/globalplatform/AdminSessionListener");
+		if (c && ic && jc_class_implements(c, ic) && jc_resolve_interface(vm, c, ic, 0, &t) == 0) {
+			args[0] = sh[0];
+			args[1] = (jc_word)(ok ? SESSION_NO_ERROR : SESSION_ERROR);
+			jc_invoke(vm, &t, args, 2, NULL, o->ctx);
+		}
+	}
+	vm->thrown = 0;
+	end_tx(vm);
+	vm->current_applet = -1;
+	done(vm);
+}
+
 static const struct ss_applet_ops jc_ops = {
 	.process = jc_process,
 	.process_data = jc_process_data,
 	.process_toolkit = jc_process_toolkit,
+	.admin_report = jc_admin_report,
 	.deselect = jc_deselect,
 	.uninstall = jc_uninstall,
 	.select_cmd = jc_select,

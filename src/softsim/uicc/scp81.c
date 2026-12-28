@@ -104,15 +104,24 @@ struct params {
 
 struct ss_scp81 {
 	enum state state;
+	/* the security domain whose session it is: registry record, -1 the
+	 * ISD; the application that asked for it (GP Amendment B 4) */
+	int owner;
+	struct ss_scp81_req req;
+	/* the session ended as the server asked (its final response) */
+	bool success;
 	struct params p;
 	struct ss_tls tls;
 	/* the HTTP response so far */
 	uint8_t rx[HTTP_MAX];
 	size_t rx_len;
-	/* a trigger waiting for the end of this session */
+	/* a trigger waiting for the end of this session: its parameters,
+	 * security domain, requester */
 	uint8_t next[TRIGGER_MAX];
 	size_t next_len;
 	bool has_next;
+	int next_owner;
+	struct ss_scp81_req next_req;
 	uint8_t out[2 * SS_TLS_RECORD_MAX];
 	uint8_t body[HTTP_MAX];
 	uint8_t rsp[1024];
@@ -210,13 +219,14 @@ static void params_take(struct params *p, const uint8_t *v, size_t len)
 	}
 }
 
-/* the ISD's parameters: the value of tag '85' in EF A022 */
-static void params_isd(struct params *p)
+/* the parameters of a security domain (record sd_rec, -1 the ISD): the
+ * value of its TLV '85' (3.7.1) */
+static void params_sd(struct params *p, int sd_rec)
 {
 	uint8_t v[256];
 	size_t len = sizeof(v);
 
-	if (ss_gp_admin_params(v, &len) == 0)
+	if (ss_gp_admin_params(sd_rec, v, &len) == 0)
 		params_take(p, v, len);
 	ss_memzero(v, sizeof(v));
 }
@@ -232,11 +242,30 @@ static void cmd_session_end(struct ss_scp81 *s)
 	s->cmd_on = false;
 }
 
+/* the outcome to the application that asked for the session (GP Card API
+ * HTTPReportListener, AdminSessionListener) */
+static void report(struct ss_context *ctx, const struct ss_scp81_req *req, bool ok)
+{
+	const struct ss_applet_module *m;
+	struct ss_applet_instance inst;
+	struct ss_context *prev;
+
+	if (!req || !req->kind || ss_applet_registry_find(req->aid, req->aid_len, &inst) < 0 ||
+	    !(m = ss_applet_module_find(NULL, 0, inst.module_aid, inst.module_aid_len)) || !m->ops->admin_report)
+		return;
+	prev = ss_applet_ctx_set(ctx);
+	m->ops->admin_report(req->aid, req->aid_len, req->kind, ok);
+	ss_applet_ctx_set(prev);
+}
+
 static void session_end(struct ss_context *ctx)
 {
 	struct ss_scp81 *s = ctx->scp81;
+	struct ss_scp81_req req, next_req;
 	uint8_t next[TRIGGER_MAX];
 	size_t next_len = 0;
+	int next_owner = -1;
+	bool ok;
 
 	if (!s)
 		return;
@@ -244,14 +273,19 @@ static void session_end(struct ss_context *ctx)
 	if (s->has_next) {
 		next_len = s->next_len;
 		memcpy(next, s->next, next_len);
+		next_owner = s->next_owner;
+		next_req = s->next_req;
 	}
+	req = s->req;
+	ok = s->success;
 	ctx->scp81 = NULL;
 	ss_memzero(s, sizeof(*s));
 	SS_FREE(s);
 	SS_LOGP(SREMOTECMD, LINFO, "SCP81: administration session ended\n");
+	report(ctx, &req, ok);
 	/* the trigger that waited (3.3.1) */
-	if (next_len)
-		ss_scp81_trigger(ctx, next, next_len);
+	if (next_len && ss_scp81_trigger(ctx, next_owner, next, next_len, &next_req))
+		report(ctx, &next_req, false);
 }
 
 static void send_out(struct ss_context *ctx, const uint8_t *data, size_t len)
@@ -504,11 +538,11 @@ static size_t run_targeted(struct ss_context *ctx, struct http_rsp *r, const cha
 	struct ss_scp81 *s = ctx->scp81;
 	uint8_t aid[16];
 	size_t aid_len = 0, n;
-	int target = SS_GP_TARGET_ISD, sc_rec = -1;
+	int target = SS_GP_TARGET_SELF, sc_rec = -1;
 
 	if (r->target) {
 		aid_len = aid_of(r->target_aid, aid);
-		target = aid_len ? ss_gp_scp81_target(aid, aid_len, &sc_rec) : SS_GP_TARGET_UNKNOWN;
+		target = aid_len ? ss_gp_scp81_target(s->owner, aid, aid_len, false, &sc_rec) : SS_GP_TARGET_UNKNOWN;
 	}
 	/* a new command session for another target or content type (3.6) */
 	if (s->cmd_on && (s->cmd_target != r->target || s->cmd_etsi != r->etsi || s->cmd_aid_len != aid_len ||
@@ -531,14 +565,24 @@ static size_t run_targeted(struct ss_context *ctx, struct http_rsp *r, const cha
 	case SS_GP_TARGET_SECURITY_ERROR:
 		*status = "security-error";
 		return 0;
-	case SS_GP_TARGET_ISD:
-		n = ss_uicc_remote_cmd_run_http(ctx, s->p.kvn, NULL, s->rx + r->body_at, r->body_len, s->rsp,
-						sizeof(s->rsp));
-		break;
 	default:
-		if (!s->cmd_ctx)
-			s->cmd_ctx = ss_uicc_remote_cmd_sd_ctx(ctx, aid, aid_len, target == SS_GP_TARGET_TRUSTED,
-							       target == SS_GP_TARGET_ASSOCIATED_SC ? sc_rec : -1);
+		/* the ISD's own strings as remote application management on
+		 * its TAR */
+		if (target == SS_GP_TARGET_SELF && s->owner < 0) {
+			n = ss_uicc_remote_cmd_run_http(ctx, s->p.kvn, NULL, s->rx + r->body_at, r->body_len, s->rsp,
+							sizeof(s->rsp));
+			break;
+		}
+		if (!s->cmd_ctx) {
+			struct ss_applet_instance inst;
+
+			/* the security domain of the session itself */
+			if (!r->target && ss_applet_registry_read((unsigned int)s->owner, &inst) == 1) {
+				aid_len = inst.aid_len;
+				memcpy(aid, inst.aid, aid_len);
+			}
+			s->cmd_ctx = ss_uicc_remote_cmd_sd_ctx(ctx, s->owner, aid, aid_len, false);
+		}
 		n = s->cmd_ctx ? ss_uicc_remote_cmd_run_http(ctx, s->p.kvn, s->cmd_ctx, s->rx + r->body_at, r->body_len,
 							     s->rsp, sizeof(s->rsp)) :
 				 0;
@@ -567,6 +611,7 @@ static void http_response(struct ss_context *ctx, struct http_rsp *r)
 		n = run_targeted(ctx, r, &status);
 	if (!r->next) {
 		/* the final response, or a script without a response */
+		s->success = true;
 		session_close(ctx);
 		return;
 	}
@@ -589,7 +634,7 @@ void ss_scp81_opened(struct ss_context *ctx, bool ok)
 		session_end(ctx);
 		return;
 	}
-	if (ss_gp_psk(s->p.kvn, s->p.kid, psk, &psk_len) < 0) {
+	if (ss_gp_psk(s->owner, s->p.kvn, s->p.kid, psk, &psk_len) < 0) {
 		SS_LOGP(SREMOTECMD, LERROR, "SCP81: no PSK TLS key %02x/%02x\n", s->p.kvn, s->p.kid);
 		s->state = S_CLOSING;
 		ss_bip_agent_close(ctx);
@@ -666,7 +711,8 @@ void ss_scp81_closed(struct ss_context *ctx)
 	session_end(ctx);
 }
 
-uint16_t ss_scp81_trigger(struct ss_context *ctx, const uint8_t *v, size_t len)
+uint16_t ss_scp81_trigger(struct ss_context *ctx, int sd_rec, const uint8_t *v, size_t len,
+			  const struct ss_scp81_req *req)
 {
 	struct ss_scp81 *s = ctx->scp81;
 	const uint8_t *x;
@@ -680,16 +726,26 @@ uint16_t ss_scp81_trigger(struct ss_context *ctx, const uint8_t *v, size_t len)
 		memcpy(s->next, v, len);
 		s->next_len = len;
 		s->has_next = true;
+		s->next_owner = sd_rec;
+		memset(&s->next_req, 0, sizeof(s->next_req));
+		if (req)
+			s->next_req = *req;
 		return 0;
 	}
 	s = SS_ALLOC(*s);
 	if (!s)
 		return SS_SW_ERR_MEMORY;
 	memset(s, 0, sizeof(*s));
-	/* the trigger's parameters ('83' or directly), then the ISD's */
+	s->owner = sd_rec;
+	if (req)
+		s->req = *req;
+	/* the trigger's parameters ('83' or directly), then those of the
+	 * triggered security domain, then the ISD's (3.7) */
 	x = find(v, len, TAG_SD_PARAMS, &l);
 	params_take(&s->p, x ? x : v, x ? l : len);
-	params_isd(&s->p);
+	if (sd_rec >= 0)
+		params_sd(&s->p, sd_rec);
+	params_sd(&s->p, -1);
 	if (!s->p.conn_len || !s->p.security || !s->p.uri[0] || !s->p.host[0]) {
 		SS_LOGP(SREMOTECMD, LERROR, "SCP81: administration session parameters missing\n");
 		ss_memzero(s, sizeof(*s));
@@ -719,4 +775,45 @@ void ss_scp81_free(struct ss_context *ctx)
 	cmd_session_end(s);
 	ss_memzero(s, sizeof(*s));
 	SS_FREE(s);
+}
+
+uint16_t ss_scp81_request(const uint8_t *aid, size_t aid_len, uint8_t kind, const uint8_t *params, size_t len)
+{
+	struct ss_context *ctx = ss_applet_ctx();
+	struct ss_applet_instance inst;
+	struct ss_scp81_req req;
+	size_t pos = 1, l;
+	int rec, sd;
+
+	while (ctx && ctx->remote_parent)
+		ctx = ctx->remote_parent;
+	rec = ss_applet_registry_find(aid, aid_len, &inst);
+	if (!ctx || rec < 0 || aid_len > sizeof(req.aid))
+		return SS_SW_ERR_CONDITIONS;
+	/* the parameters in their tag '81' (3.7, table 3-3), or its value */
+	if (len && params[0] == TAG_TRIGGER) {
+		if (len < 2)
+			return SS_SW_ERR_DATA;
+		l = params[1];
+		if (l == 0x81 && len >= 3) {
+			l = params[2];
+			pos = 3;
+		} else if (l > 0x80) {
+			return SS_SW_ERR_DATA;
+		} else {
+			pos = 2;
+		}
+		if (pos + l != len)
+			return SS_SW_ERR_DATA;
+		params += pos;
+		len = l;
+	}
+	/* the security domain of the application handles the session; a
+	 * security domain's own one for itself */
+	sd = (inst.privileges[0] & SS_GP_PRIV_SD) ? rec : (inst.sd == 0 || inst.sd == 0xFF ? -1 : inst.sd - 1);
+	memset(&req, 0, sizeof(req));
+	memcpy(req.aid, aid, aid_len);
+	req.aid_len = (uint8_t)aid_len;
+	req.kind = kind;
+	return ss_scp81_trigger(ctx, sd, params, len, &req);
 }

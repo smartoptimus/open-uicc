@@ -169,6 +169,9 @@ uint8_t ss_cat_re_free_timer(struct ss_context *ctx);
 bool ss_cat_re_registered(int event);
 /* An application owns the TAR: its MSL (TS 102 226 8.2.1.3.2.2.1) */
 bool ss_cat_re_tar_msl(const uint8_t *tar, uint8_t *msl);
+/* the registry record of the application with the TAR in its toolkit
+ * record (its MSL to msl, if not NULL), -1 for none */
+int ss_cat_re_tar_owner(const uint8_t *tar, uint8_t *msl);
 /* A secured packet for the TAR of an application (event
  * SS_TK_EVENT_FORMATTED_SMS_PP_ENV or _FORMATTED_SMS_CB): env the ENVELOPE
  * with the data deciphered, secured the application data. The data the

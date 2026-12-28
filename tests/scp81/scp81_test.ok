@@ -631,4 +631,112 @@ targets: close_notify: SEND DATA: 9000
 targets: close_notify: TERMINAL RESPONSE: 910b
 targets: CLOSE CHANNEL: 9000
 targets: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+SSDE made: SMS-PP with the triggering parameters: 911e
+SSDE made: OPEN CHANNEL: 9000
+SSDE made: OPEN CHANNEL: TERMINAL RESPONSE: 914d
+SSDE made: ClientHello: SEND DATA: 9000
+SSDE made: ClientHello: TERMINAL RESPONSE: 9000
+SSDE made: ServerHello, ServerHelloDone: Data available: 910e
+SSDE made: ServerHello, ServerHelloDone: RECEIVE DATA: 9000
+SSDE made: ServerHello, ServerHelloDone: TERMINAL RESPONSE: 917f
+SSDE made: ClientKeyExchange, ChangeCipherSpec, Finished: SEND DATA: 9000
+SSDE made: ClientKeyExchange, ChangeCipherSpec, Finished: TERMINAL RESPONSE: 9000
+SSDE made: server ChangeCipherSpec, Finished: Data available: 910e
+SSDE made: server ChangeCipherSpec, Finished: RECEIVE DATA: 9000
+SSDE made: server ChangeCipherSpec, Finished: TERMINAL RESPONSE: 91d4
+SSDE made: request: SEND DATA: 9000
+SSDE made: request: TERMINAL RESPONSE: 9000
+SSDE made: INSTALL with 'C9' '85': a string: Data available: 910e
+SSDE made: INSTALL with 'C9' '85': a string: RECEIVE DATA: 9000
+SSDE made: INSTALL with 'C9' '85': a string: TERMINAL RESPONSE: 910e
+SSDE made: INSTALL with 'C9' '85': a string: RECEIVE DATA: 9000
+SSDE made: INSTALL with 'C9' '85': a string: TERMINAL RESPONSE: 91d7
+SSDE made: INSTALL with 'C9' '85': POST: SEND DATA: 9000
+SSDE made: INSTALL with 'C9' '85': POST: TERMINAL RESPONSE: 918b
+SSDE made: INSTALL with 'C9' '85': POST: SEND DATA: 9000
+SSDE made: INSTALL with 'C9' '85': POST: TERMINAL RESPONSE: 9000
+SSDE made: its parameters: a string: Data available: 910e
+SSDE made: its parameters: a string: RECEIVE DATA: 9000
+SSDE made: its parameters: a string: TERMINAL RESPONSE: 910e
+SSDE made: its parameters: a string: RECEIVE DATA: 9000
+SSDE made: its parameters: a string: TERMINAL RESPONSE: 910e
+SSDE made: its parameters: a string: RECEIVE DATA: 9000
+SSDE made: its parameters: a string: TERMINAL RESPONSE: 91d7
+SSDE made: its parameters: POST: SEND DATA: 9000
+SSDE made: its parameters: POST: TERMINAL RESPONSE: 91d7
+SSDE made: its parameters: POST: SEND DATA: 9000
+SSDE made: its parameters: POST: TERMINAL RESPONSE: 9112
+SSDE made: its parameters: POST: SEND DATA: 9000
+SSDE made: its parameters: POST: TERMINAL RESPONSE: 9000
+SSDE made: its PSK TLS key set: a string: Data available: 910e
+SSDE made: its PSK TLS key set: a string: RECEIVE DATA: 9000
+SSDE made: its PSK TLS key set: a string: TERMINAL RESPONSE: 910e
+SSDE made: its PSK TLS key set: a string: RECEIVE DATA: 9000
+SSDE made: its PSK TLS key set: a string: TERMINAL RESPONSE: 91d7
+SSDE made: its PSK TLS key set: POST: SEND DATA: 9000
+SSDE made: its PSK TLS key set: POST: TERMINAL RESPONSE: 918b
+SSDE made: its PSK TLS key set: POST: SEND DATA: 9000
+SSDE made: its PSK TLS key set: POST: TERMINAL RESPONSE: 9000
+SSDE made: 204, the end: Data available: 910e
+SSDE made: 204, the end: RECEIVE DATA: 9000
+SSDE made: 204, the end: TERMINAL RESPONSE: 9152
+SSDE made: close_notify: SEND DATA: 9000
+SSDE made: close_notify: TERMINAL RESPONSE: 910b
+SSDE made: CLOSE CHANNEL: 9000
+SSDE made: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+SMS at SSDE's TAR: trusted: 9000
+SSDE's session: SMS-PP with the triggering parameters: 911e
+SSDE's session: OPEN CHANNEL: 9000
+SSDE's session: OPEN CHANNEL: TERMINAL RESPONSE: 914d
+SSDE's session: ClientHello: SEND DATA: 9000
+SSDE's session: ClientHello: TERMINAL RESPONSE: 9000
+SSDE's session: ServerHello, ServerHelloDone: Data available: 910e
+SSDE's session: ServerHello, ServerHelloDone: RECEIVE DATA: 9000
+SSDE's session: ServerHello, ServerHelloDone: TERMINAL RESPONSE: 9178
+SSDE's session: ClientKeyExchange, ChangeCipherSpec, Finished: SEND DATA: 9000
+SSDE's session: ClientKeyExchange, ChangeCipherSpec, Finished: TERMINAL RESPONSE: 9000
+SSDE's session: server ChangeCipherSpec, Finished: Data available: 910e
+SSDE's session: server ChangeCipherSpec, Finished: RECEIVE DATA: 9000
+SSDE's session: server ChangeCipherSpec, Finished: TERMINAL RESPONSE: 91d4
+SSDE's session: request: SEND DATA: 9000
+SSDE's session: request: TERMINAL RESPONSE: 9000
+SSDE's session: its own string: Data available: 910e
+SSDE's session: its own string: RECEIVE DATA: 9000
+SSDE's session: its own string: TERMINAL RESPONSE: 910e
+SSDE's session: its own string: RECEIVE DATA: 9000
+SSDE's session: its own string: TERMINAL RESPONSE: 91d7
+SSDE's session: POST: SEND DATA: 9000
+SSDE's session: POST: TERMINAL RESPONSE: 91d7
+SSDE's session: POST: SEND DATA: 9000
+SSDE's session: POST: TERMINAL RESPONSE: 9122
+SSDE's session: POST: SEND DATA: 9000
+SSDE's session: POST: TERMINAL RESPONSE: 9000
+SSDE's session: the ISD: a string: Data available: 910e
+SSDE's session: the ISD: a string: RECEIVE DATA: 9000
+SSDE's session: the ISD: a string: TERMINAL RESPONSE: 910e
+SSDE's session: the ISD: a string: RECEIVE DATA: 9000
+SSDE's session: the ISD: a string: TERMINAL RESPONSE: 91d7
+SSDE's session: the ISD: POST: SEND DATA: 9000
+SSDE's session: the ISD: POST: TERMINAL RESPONSE: 91d7
+SSDE's session: the ISD: POST: SEND DATA: 9000
+SSDE's session: the ISD: POST: TERMINAL RESPONSE: 9112
+SSDE's session: the ISD: POST: SEND DATA: 9000
+SSDE's session: the ISD: POST: TERMINAL RESPONSE: 9000
+SSDE's session: SSDD: a string: Data available: 910e
+SSDE's session: SSDD: a string: RECEIVE DATA: 9000
+SSDE's session: SSDD: a string: TERMINAL RESPONSE: 910e
+SSDE's session: SSDD: a string: RECEIVE DATA: 9000
+SSDE's session: SSDD: a string: TERMINAL RESPONSE: 91d7
+SSDE's session: SSDD: POST: SEND DATA: 9000
+SSDE's session: SSDD: POST: TERMINAL RESPONSE: 912a
+SSDE's session: SSDD: POST: SEND DATA: 9000
+SSDE's session: SSDD: POST: TERMINAL RESPONSE: 9000
+SSDE's session: 204, the end: Data available: 910e
+SSDE's session: 204, the end: RECEIVE DATA: 9000
+SSDE's session: 204, the end: TERMINAL RESPONSE: 9152
+SSDE's session: close_notify: SEND DATA: 9000
+SSDE's session: close_notify: TERMINAL RESPONSE: 910b
+SSDE's session: CLOSE CHANNEL: 9000
+SSDE's session: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+SMS at SSDE's TAR: its secure channel: 9000
 done

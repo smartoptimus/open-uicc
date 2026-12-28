@@ -60,10 +60,14 @@ struct ss_context {
 	 * channel session */
 	bool remote_admin;
 	/* the context of an SCP81 command session whose commands the secure
-	 * channel of the security domain of registry record remote_sc_rec
-	 * verifies (GP Amendment B 3.3.3.2 rule 1b) */
+	 * channel of the security domain of registry record remote_sc_rec (-1
+	 * the ISD) verifies (GP Amendment B 3.3.3.2 rule 1b) */
 	bool remote_sc;
 	int remote_sc_rec;
+	/* the security domain of registry record remote_unwrap_rec (-1 the
+	 * ISD) unwraps the SCP81 session of the commands */
+	bool remote_unwrap;
+	int remote_unwrap_rec;
 
 	/* script chaining (TS 102 226 5.2.1.4): the context of the remote
 	 * commands kept for the next script of the TAR, NULL for none */

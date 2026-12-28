@@ -682,3 +682,27 @@ CC BY-SA 4.0.
   of a trusted one by PUT KEY; ServerHellos without max_fragment_length, with another length,
   with an extension not asked for, with renegotiation_info not empty; long padding, an
   oversized plaintext, an oversized record.
+- SCP81 sessions of Supplementary Security Domains (GP Amendment B 3.2, 3.3.3.2, 3.6, 3.7,
+  3.7.1, chapter 4): a command packet with the triggering parameters to the TAR of a
+  Supplementary Security Domain (its TAR values from INSTALL, else bytes 13 to 15 of its
+  16-byte AID; `ss_gp_sd_of_tar()`) opens a session that it unwraps with its own PSK TLS key
+  set (`ss_gp_psk()` of its record); the parameters come from the trigger, then from the
+  security domain's own TLV `85`, then from the ISD's. The TLV `85` of every security domain:
+  STORE DATA to it, GET DATA `0085`, `85` in the `C9` of INSTALL; EF `a022` grows to 4
+  records (the ISD's, then three Supplementary Security Domains' with their AIDs), EF `a020`
+  to 8 key set records. In such a session the security domain's own strings are trusted, the
+  others are judged from it by the rules of 3.3.3.2 (the ISD as a target through its own
+  secure channel), keys come under the DEK of its key set. Applications ask for sessions
+  through the OPEN, service name `8400` (`HTTPAdministration`, `AdministrationSession` of
+  `org.globalplatform`, the hidden class `jcre/GpHttp`; `ss_scp81_request()`): the session
+  of their security domain; the outcome (`NO_ERROR`, `ERROR`) goes to their
+  `HTTPReportListener` (`FAMILY_HTTP_REPORT`) or `AdminSessionListener`
+  (`SERVICE_ADMIN_SESSION_REPORT`) through the new applet operation `admin_report`. RAM over
+  SMS to the TAR of a Supplementary Security Domain (TS 102 226 10.2, 6.1): through its own
+  SCP02/SCP03 secure channel, trusted without one (a PSK TLS key set counts as none there).
+  Tests: `tests/scp81` (a security domain installed with its parameters in `C9`, its
+  parameters by STORE DATA in two blocks, its PSK TLS key set by the ISD, an SMS to its TAR
+  before and after it has an SCP03 key set, its own session with the ISD and a PSK-only
+  security domain as targets and PUT KEY under its DEK), `tests/jcvm/gp_admin.script` in
+  `jcvm_usat` (wrong and missing parameters, sessions through both interfaces whose channel
+  fails, the reports to both listeners); the gp test applet `GpApp` uses the API.

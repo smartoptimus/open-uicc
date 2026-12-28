@@ -92,19 +92,19 @@ def tlv(tag, v):
     return bytes([tag]) + ber(len(v)) + v
 
 
-def sms_packet(cntr, data, spi2=0x19):
+def sms_packet(cntr, data, spi2=0x19, tar=TAR):
     pad = (8 - (6 + 8 + len(data)) % 8) % 8
-    clear = bytes([21, 0x16, spi2, KEYS, KEYS]) + TAR
+    clear = bytes([21, 0x16, spi2, KEYS, KEYS]) + tar
     pre = (len(clear) + 6 + 8 + len(data) + pad).to_bytes(2, "big")
     tail = cntr.to_bytes(5, "big") + bytes([pad])
     body = data + b"\0" * pad
     return bytes([0x02, 0x70, 0x00]) + pre + clear + tdes(KIC, tail + mac(pre + clear + tail + body) + body)
 
 
-def response(cntr, rsc, data):
+def response(cntr, rsc, data, tar=TAR):
     pad = (8 - (5 + 2 + 8 + len(data)) % 8) % 8
     rpl = 1 + 3 + 5 + 2 + 8 + len(data) + pad
-    hdr = bytes([0x02, 0x71, 0x00]) + rpl.to_bytes(2, "big") + bytes([18]) + TAR + cntr.to_bytes(5, "big") \
+    hdr = bytes([0x02, 0x71, 0x00]) + rpl.to_bytes(2, "big") + bytes([18]) + tar + cntr.to_bytes(5, "big") \
         + bytes([pad, rsc])
     body = data + b"\0" * pad
     pkt = hdr + mac(hdr + body) + body
@@ -162,9 +162,10 @@ SERVER_EXT = bytes.fromhex("ff01000100" "0001000102")
 
 
 class Tls:
-    def __init__(self, suite, psk=PSK):
+    def __init__(self, suite, psk=PSK, identity=IDENTITY):
         self.suite = suite
         self.psk = psk
+        self.identity = identity
         self.transcript = b""
         self.cseq = self.sseq = 0
 
@@ -212,7 +213,7 @@ class Tls:
         return rec(22, msgs)
 
     def client_flight(self):
-        cke = hs(16, len(IDENTITY).to_bytes(2, "big") + IDENTITY)
+        cke = hs(16, len(self.identity).to_bytes(2, "big") + self.identity)
         self.transcript += cke
         n = len(self.psk)
         pre = n.to_bytes(2, "big") + bytes(n) + n.to_bytes(2, "big") + self.psk
@@ -755,8 +756,9 @@ def lv(v):
     return bytes([len(v)]) + v
 
 
-def install_data(elf, module, aid, priv):
-    return lv(elf) + lv(module) + lv(aid) + lv(priv) + b"\x02\xc9\x00" + b"\x00"
+def install_data(elf, module, aid, priv, c9=b""):
+    params = tlv(0xC9, c9)
+    return lv(elf) + lv(module) + lv(aid) + lv(priv) + lv(params) + b"\x00"
 
 
 def aes_kcv(key):
@@ -887,6 +889,105 @@ targeted(t, 2, name + ": SSDA, PUT KEY", 10, SSDA,
          tlv(0xAB, bytes.fromhex("800102") + tlv(0x23, b"\x31" + b"".join(aes_kcv(k) for k in keysA) + b"\x90\x00")
              + tlv(0x23, tlv(0xE0, bytes.fromhex("c00401318810c00402318810c00403318810")) + b"\x90\x00")))
 end(name, 2, t)
+
+
+# ----------------------- sessions of a Supplementary Security Domain (3.2)
+# SSDE, a 16-byte AID whose bytes 13 to 15 are its TAR (TS 101 220 annex
+# D: one of the issuer's, 'C0 00 00' to 'FF FF FF'; its counter is that of
+# the profile's 'C0 00 00' to 'CF FF FF'), its administration session
+# parameters in 'C9' of INSTALL (3.7.1), its own PSK TLS key set 40 (3.8.2)
+SSDE = bytes.fromhex("a0000001515344410e000000c5534501")
+TAR_E = SSDE[12:15]
+PSKE, DEKE = bytes(range(0x10, 0x20)), bytes(range(0x30, 0x40))
+ID_E, URI_E = b"ssd-e", b"/server/ssde"
+SEC_E = lv(ID_E) + bytes([2, 0x40, 0x01])
+PARAMS_E = tlv(0x85, SEC_E)
+PARAMS_E2 = tlv(0x85, SEC_E) + tlv(0x89, tlv(0x8A, HOST) + tlv(0x8B, AGENT) + tlv(0x8C, URI_E))
+name = "SSDE made"
+t = session_until_post(name, 25, 1, 0x00AE, PSK41C, TRIG41)
+d = install_data(SD_ELF, SD_MODULE, SSDE, b"\x80\x00\x00", tlv(0x85, PARAMS_E))
+targeted(t, 1, name + ": INSTALL with 'C9' '85'", 1, None, tlv(0xAA, capdu(bytes.fromhex("80e60c00") + bytes([len(d)]) + d)),
+         b"ok", tlv(0xAB, bytes.fromhex("800101") + tlv(0x23, b"\x90\x00")))
+# trusted (no key sets, associated with the ISD): its parameters, then new
+# ones in two STORE DATA commands (blocks 0 and 1)
+whole = tlv(0x85, PARAMS_E2)
+part1, part2 = whole[:12], whole[12:]
+targeted(t, 1, name + ": its parameters", 2, SSDE,
+         tlv(0xAA, capdu(bytes.fromhex("80ca008500")) + capdu(bytes.fromhex("80e21000") + lv(part1))
+             + capdu(bytes.fromhex("80e29001") + lv(part2)) + capdu(bytes.fromhex("80ca008500"))), b"ok",
+         tlv(0xAB, bytes.fromhex("800104") + tlv(0x23, tlv(0x85, PARAMS_E) + b"\x90\x00")
+             + tlv(0x23, whole + b"\x90\x00")))
+# its PSK TLS key set by the ISD (INSTALL [for personalization], STORE DATA
+# under the DEK of the session, Triple DES CBC)
+crts = (store_crt(1, 0x40, 0x85, PSKE, hashlib.sha1(PSKE).digest()[:3])
+        + store_crt(2, 0x40, 0x88, DEKE, aes_kcv(DEKE)))
+d1 = b"\x00\x00" + lv(SSDE) + b"\x00\x00\x00"
+d2 = dgi(0x00B9, crts) + dgi(0x8113, cbc3(DEK41B, PSKE)) + dgi(0x8113, cbc3(DEK41B, DEKE))
+targeted(t, 1, name + ": its PSK TLS key set", 3, None,
+         tlv(0xAA, capdu(bytes.fromhex("80e62000") + lv(d1)) + capdu(bytes.fromhex("80e28800") + lv(d2))), b"ok",
+         tlv(0xAB, bytes.fromhex("800102") + tlv(0x23, b"\x90\x00")))
+end(name, 1, t)
+
+# RAM by SMS at the TAR of SSDE: a PSK TLS key set is none for a secured
+# SMS, the ISD processes its security (TS 102 226 6.1), the commands are
+# trusted
+script = tlv(0xAA, capdu(bytes.fromhex("80ca008500")))
+step("SMS at SSDE's TAR: trusted", envelope_sms(sms_packet(26, script, tar=TAR_E)),
+     response(26, 0x00, tlv(0xAB, bytes.fromhex("800101") + tlv(0x23, whole + b"\x90\x00")), tar=TAR_E).hex()
+     + "9000")
+
+# a trigger at the TAR of SSDE with the connection parameters only: the
+# rest from SSDE's parameters, its PSK TLS key set (3.7)
+name = "SSDE's session"
+t = Tls(0x00AE, PSKE, ID_E)
+oc = proactive(0x40, 0x01, 0x82, CONN)
+step(name + ": SMS-PP with the triggering parameters",
+     envelope_sms(sms_packet(27, tlv(0x81, tlv(0x84, CONN)), tar=TAR_E)),
+     response(27, 0x00, b"", tar=TAR_E).hex() + announce(oc))
+fetch(name + ": OPEN CHANNEL", oc)
+handshake(name, 2, t, lambda t: t.client(23, request(URI_E)))
+# (the R-APDU of a command without Le only when it is the last, TS 102 226
+# 5.2.2)
+# its own strings are trusted: its parameters; PUT KEY of a first SCP03 key
+# set under the DEK of its PSK TLS key set (AES CBC); INITIALIZE UPDATE is
+# refused (3.3.3.2)
+keysE = [bytes(range(0x40 + 16 * k, 0x50 + 16 * k)) for k in range(3)]
+
+
+def aes_cbc(key, v):
+    c = Cipher(algorithms.AES(key), modes.CBC(b"\0" * 16)).encryptor()
+    return c.update(v) + c.finalize()
+
+
+d = b"\x32" + b"".join(b"\x88\x11\x10" + aes_cbc(DEKE, k) + b"\x03" + aes_kcv(k) for k in keysE)
+script = tlv(0xAA, capdu(bytes.fromhex("80ca008500")) + capdu(bytes.fromhex("80d80081") + lv(d) + b"\x00")
+             + capdu(bytes.fromhex("8050320008") + bytes(8) + b"\x00"))
+rsp = (b"HTTP/1.1 200 OK\r\n" + PROTO + b"X-Admin-Next-URI: /server/ssde/1\r\n"
+       + b"Content-Type: application/vnd.globalplatform.card-content-mgt;version=1.0\r\n"
+       + b"Content-Length: " + str(len(script)).encode() + b"\r\n\r\n" + script)
+rstr = tlv(0xAB, bytes.fromhex("800103") + tlv(0x23, whole + b"\x90\x00")
+           + tlv(0x23, b"\x32" + b"".join(aes_kcv(k) for k in keysE) + b"\x90\x00") + tlv(0x23, b"\x69\x85"))
+post = t.client(23, request(b"/server/ssde/1", rstr, b"ok"))
+deliver(name + ": its own string", 2, t.server(23, rsp), first_send(2, post))
+sent(name + ": POST", 2, post)
+# the ISD is not associated with SSDE: its own secure channel; an SSD
+# associated with the ISD, not with SSDE, the ISD's (1b); SSDD with a PSK
+# TLS key set only: security-error
+targeted(t, 2, name + ": the ISD", 11, ISD, tlv(0xAA, capdu(bytes.fromhex("80ca006600"))), b"ok",
+         tlv(0xAB, bytes.fromhex("800101") + tlv(0x23, bytes([0x66, len(CRD)]) + CRD + b"\x90\x00")))
+targeted(t, 2, name + ": SSDD", 12, SSDD, tlv(0xAA, capdu(bytes.fromhex("80ca00e000"))), b"security-error")
+end(name, 2, t)
+
+# RAM by SMS at the TAR of SSDE (TS 102 226 10.2): it has an SCP03 key set
+# now, its own secure channel verifies the commands
+b = Scp03(keysE[0], keysE[1], 0x32, 1, SSDE, bytes.fromhex("0102030405060708"))
+iu, iu_rsp = b.initialize_update()
+ea = b.wrap(0x82, 0x01, 0x00, b.host_crypt)
+script = tlv(0xAA, capdu(iu) + capdu(ea) + capdu(b.wrap(0xCA, 0x00, 0x85, b"", True)))
+sms_script_tar = tlv(0xAB, bytes.fromhex("800103") + tlv(0x23, iu_rsp + b"\x90\x00")
+                     + tlv(0x23, whole + b"\x90\x00"))
+step("SMS at SSDE's TAR: its secure channel", envelope_sms(sms_packet(28, script, tar=TAR_E)),
+     response(28, 0x00, sms_script_tar, tar=TAR_E).hex() + "9000")
 
 
 print("static const struct step {\n\tconst char *name;\n\tconst char *apdu;\n\tconst char *rsp;\n} steps[] = {")

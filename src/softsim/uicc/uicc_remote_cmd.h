@@ -63,13 +63,15 @@ size_t ss_uicc_remote_cmd_receive_bip(struct ss_context *main_ctx, const uint8_t
 size_t ss_uicc_remote_cmd_run_http(struct ss_context *main_ctx, uint8_t kvn, struct ss_context *sd_ctx,
 				   const uint8_t *script, size_t script_len, uint8_t *out, size_t out_size);
 /* The context of a command session of the security domain aid (GP
- * Amendment B 3.3.3.2, 3.6), the security domain selected in it: trusted
- * (no secure channel needed, rule 1a), or its commands verified by a
- * secure channel, its own (sc_rec -1, rule 2) or that of the security
- * domain of registry record sc_rec (rule 1b). NULL if it is not
- * selectable. ss_free_ctx() ends it. */
-struct ss_context *ss_uicc_remote_cmd_sd_ctx(struct ss_context *main_ctx, const uint8_t *aid, size_t aid_len,
-					     bool trusted, int sc_rec);
+ * Amendment B 3.3.3.2, 3.6; TS 102 226 10.2), the security domain selected
+ * in it, which ss_gp_scp81_target() says how to treat, the security domain
+ * of registry record unwrap_rec (-1 the ISD) having unwrapped the session
+ * or packet: trusted (that one itself, rule 1a), or its commands verified
+ * by its associated security domain's secure channel (1b) or its own (2);
+ * sms for a secured SMS (as ss_gp_scp81_target()). NULL if it cannot take
+ * them or is not selectable. ss_free_ctx() ends it. */
+struct ss_context *ss_uicc_remote_cmd_sd_ctx(struct ss_context *main_ctx, int unwrap_rec, const uint8_t *aid,
+					     size_t aid_len, bool sms);
 /* The result of the PUSH a script waits for (TS 102 226 9.2): its status
  * word and additional response data. The script goes on; at its end the
  * response packet goes by SMS-SUBMIT to the originator of the SM. */

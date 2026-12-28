@@ -115,6 +115,12 @@ struct ss_applet_ops {
 	 *  ENVELOPE goes to process() as any command; without the callback the
 	 *  instance gets extended length APDUs of at most 256 bytes. */
 	bool (*extended_length)(void *priv);
+	/*! Optional: the outcome of an administration session the instance
+	 *  asked for (GlobalPlatform Card Specification Amendment B 4): kind 1
+	 *  through its HTTPReportListener, 2 its AdminSessionListener; ok the
+	 *  session ended as the server asked, else it failed (its retry policy
+	 *  exhausted). */
+	void (*admin_report)(const uint8_t *aid, size_t aid_len, uint8_t kind, bool ok);
 };
 
 /*! An executable module. */

@@ -217,10 +217,14 @@ struct elf_sd_rec {
 	uint8_t sd[SS_APPLET_AID_MAX];
 } __attribute__((packed));
 
-/* The ISD's administration session parameters of SCP81 (GP Amendment B
- * 3.7.1): a record holding the TLV '85', FF without */
+/* The administration session parameters of SCP81 of the security domains
+ * (GP Amendment B 3.7.1): records of 200 bytes; record 1 the ISD's, the
+ * TLV '85' (FF after it, all FF for none); the next ones those of
+ * Supplementary Security Domains, the length of the AID (FF: free), the
+ * AID (16 bytes), the TLV '85' */
 #define FID_ADMIN_PARAMS 0xA022
 #define ADMIN_PARAMS_LEN 200
+#define ADMIN_AID_LEN 17
 #define TAG_ADMIN_PARAMS 0x85
 
 /*! State of a security domain on one logical channel */
@@ -232,6 +236,9 @@ struct isd_session {
 	 * rule 1b), not on those of sd */
 	bool sc_other;
 	struct sd_ref sc_sd;
+	/* the security domain that unwraps the SCP81 session the commands
+	 * come in (the ISD outside one) */
+	struct sd_ref unwrap_sd;
 	struct ss_scp03_session scp;
 	struct ss_scp02_session scp02;
 	/* the SCP02 session runs on this OTA key set (EF A00F), 0 for none */
@@ -376,26 +383,58 @@ static const uint8_t *tlv_find(const uint8_t *tlv, size_t len, uint8_t tag, size
 	return NULL;
 }
 
-/* The value of the parameters' TLV to v (ADMIN_PARAMS_LEN bytes): its
- * length, 0 for none */
-static size_t admin_params_read(uint8_t *v)
+static int sd_load(struct sd_ref *sd, int rec);
+
+/* The record of the parameters of a security domain into rec: its index,
+ * -1 for none; with make a free record for a Supplementary Security
+ * Domain without one */
+static int admin_rec(const uint8_t *aid, size_t aid_len, bool make, uint8_t *rec)
+{
+	int n, i, free_rec = -1;
+
+	if (aid_len == sizeof(ss_gp_isd_aid) && !memcmp(aid, ss_gp_isd_aid, aid_len))
+		return ef_read(FID_ADMIN_PARAMS, 0, rec, ADMIN_PARAMS_LEN) == 0 ? 0 : -1;
+	n = ef_records(FID_ADMIN_PARAMS, ADMIN_PARAMS_LEN);
+	for (i = 1; i < n; i++) {
+		if (ef_read(FID_ADMIN_PARAMS, (unsigned int)i, rec, ADMIN_PARAMS_LEN) < 0)
+			continue;
+		if (rec[0] == aid_len && !memcmp(rec + 1, aid, aid_len))
+			return i;
+		if ((rec[0] == 0xFF || rec[0] == 0 || rec[0] > SS_APPLET_AID_MAX) && free_rec < 0)
+			free_rec = i;
+	}
+	if (!make || free_rec < 0)
+		return -1;
+	memset(rec, 0xFF, ADMIN_PARAMS_LEN);
+	return free_rec;
+}
+
+/* The value of the parameters' TLV of a security domain to v
+ * (ADMIN_PARAMS_LEN bytes): its length, 0 for none */
+static size_t admin_params_read(const uint8_t *aid, size_t aid_len, uint8_t *v)
 {
 	uint8_t rec[ADMIN_PARAMS_LEN];
-	size_t pos = 1, len = 0;
+	int idx = admin_rec(aid, aid_len, false, rec);
+	size_t at = idx > 0 ? ADMIN_AID_LEN : 0, pos = at + 1, len = 0;
 
-	if (ef_read(FID_ADMIN_PARAMS, 0, rec, sizeof(rec)) == 0 && rec[0] == TAG_ADMIN_PARAMS &&
-	    ber_length(rec, sizeof(rec), &pos, &len) && pos + len <= sizeof(rec))
+	if (idx >= 0 && rec[at] == TAG_ADMIN_PARAMS && ber_length(rec, sizeof(rec), &pos, &len) &&
+	    pos + len <= sizeof(rec))
 		memcpy(v, rec + pos, len);
 	else
 		len = 0;
+	ss_memzero(rec, sizeof(rec));
 	return len;
 }
 
-int ss_gp_admin_params(uint8_t *v, size_t *len)
+int ss_gp_admin_params(int sd_rec, uint8_t *v, size_t *len)
 {
 	uint8_t buf[ADMIN_PARAMS_LEN];
-	size_t n = admin_params_read(buf);
+	struct sd_ref sd;
+	size_t n;
 
+	if (sd_load(&sd, sd_rec) < 0)
+		return -1;
+	n = admin_params_read(sd.aid, sd.aid_len, buf);
 	if (!n || n > *len)
 		return -1;
 	memcpy(v, buf, n);
@@ -403,21 +442,23 @@ int ss_gp_admin_params(uint8_t *v, size_t *len)
 	return 0;
 }
 
-/* STORE DATA of the TLV '85' (3.7.1): the whole parameters, removed with
- * no value; else each of '84', '85', '86', '89' replaced, or removed with
- * no value, the others kept */
-static uint16_t admin_params_store(const uint8_t *data, size_t lc)
+/* STORE DATA of the TLV '85' (3.7.1) for a security domain, also its
+ * application specific install parameters: the whole parameters, removed
+ * with no value; else each of '84', '85', '86', '89' replaced, or removed
+ * with no value, the others kept */
+static uint16_t admin_params_store(const uint8_t *aid, size_t aid_len, const uint8_t *data, size_t lc)
 {
 	static const uint8_t tags[] = { 0x84, 0x85, 0x86, 0x89 };
 	uint8_t old[ADMIN_PARAMS_LEN], rec[ADMIN_PARAMS_LEN], val[ADMIN_PARAMS_LEN];
 	const uint8_t *v, *x;
-	size_t pos = 1, len, old_len, n = 0, l, h;
+	size_t pos = 1, len, old_len, n = 0, l, h, at, room;
 	unsigned int i;
+	int idx;
 
 	if (!ber_length(data, lc, &pos, &len) || pos + len != lc)
 		return SS_SW_ERR_DATA;
 	v = data + pos;
-	old_len = admin_params_read(old);
+	old_len = admin_params_read(aid, aid_len, old);
 	for (i = 0; len && i < sizeof(tags); i++) {
 		x = tlv_find(v, len, tags[i], &l);
 		if (!x)
@@ -436,20 +477,29 @@ static uint16_t admin_params_store(const uint8_t *data, size_t lc)
 		memmove(val + n, x, l);
 		n += l;
 	}
+	idx = admin_rec(aid, aid_len, n != 0, rec);
+	if (idx < 0)
+		return n ? SS_SW_ERR_NO_SPACE : SS_SW_OK;
+	at = idx > 0 ? ADMIN_AID_LEN : 0;
+	room = sizeof(rec) - at;
 	memset(rec, 0xFF, sizeof(rec));
 	if (n) {
 		h = n < 0x80 ? 2 : 3;
-		if (h + n > sizeof(rec))
+		if (h + n > room)
 			return SS_SW_ERR_NO_SPACE;
-		rec[0] = TAG_ADMIN_PARAMS;
+		if (at) {
+			rec[0] = (uint8_t)aid_len;
+			memcpy(rec + 1, aid, aid_len);
+		}
+		rec[at] = TAG_ADMIN_PARAMS;
 		if (h == 3)
-			rec[1] = 0x81;
-		rec[h - 1] = (uint8_t)n;
-		memcpy(rec + h, val, n);
+			rec[at + 1] = 0x81;
+		rec[at + h - 1] = (uint8_t)n;
+		memcpy(rec + at + h, val, n);
 	}
-	if (ef_write(FID_ADMIN_PARAMS, 0, rec, sizeof(rec)) < 0)
+	if (ef_write(FID_ADMIN_PARAMS, (unsigned int)idx, rec, sizeof(rec)) < 0)
 		return SS_SW_ERR_MEMORY;
-	SS_LOGP(SADMIN, LINFO, "administration session parameters stored\n");
+	SS_LOGP(SADMIN, LINFO, "administration session parameters of %s stored\n", ss_hexdump(aid, aid_len));
 	return SS_SW_OK;
 }
 
@@ -459,8 +509,8 @@ static uint16_t admin_params_store(const uint8_t *data, size_t lc)
  * holds the tag and the length, the next ones (block numbers in P2 one
  * after the other) the rest of the value; the TLV is stored once it is
  * whole, at the latest with the last block (P1 b8). */
-static uint16_t admin_params_block(struct isd_session *isd, const struct ss_applet_cmd *cmd, const uint8_t *data,
-				   size_t lc)
+static uint16_t admin_params_block(struct isd_session *isd, const struct sd_ref *sd, const struct ss_applet_cmd *cmd,
+				   const uint8_t *data, size_t lc)
 {
 	size_t pos = 1, len;
 	uint16_t sw;
@@ -471,7 +521,7 @@ static uint16_t admin_params_block(struct isd_session *isd, const struct ss_appl
 		if (pos + len > sizeof(isd->admin_buf))
 			return SS_SW_ERR_NO_SPACE;
 		if (pos + len == lc)
-			return admin_params_store(data, lc);
+			return admin_params_store(sd->aid, sd->aid_len, data, lc);
 		if (pos + len < lc || (cmd->p1 & 0x80))
 			return SS_SW_ERR_DATA;
 		isd->admin_total = pos + len;
@@ -489,16 +539,17 @@ static uint16_t admin_params_block(struct isd_session *isd, const struct ss_appl
 		isd->admin_total = 0;
 		return SS_SW_ERR_DATA;
 	}
-	sw = admin_params_store(isd->admin_buf, isd->admin_total);
+	sw = admin_params_store(sd->aid, sd->aid_len, isd->admin_buf, isd->admin_total);
 	isd->admin_total = 0;
 	return sw;
 }
 
-/* GET DATA '0085' (3.7.1): the parameters, or one of them by a tag list */
-static uint16_t admin_params_get(struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+/* GET DATA '0085' (3.7.1): the parameters of the security domain, or one
+ * of them by a tag list */
+static uint16_t admin_params_get(const struct sd_ref *sd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
 {
 	uint8_t v[ADMIN_PARAMS_LEN];
-	size_t len = admin_params_read(v), l;
+	size_t len = admin_params_read(sd->aid, sd->aid_len, v), l;
 	const uint8_t *x = v;
 	uint8_t tag = TAG_ADMIN_PARAMS;
 
@@ -835,10 +886,11 @@ uint16_t ss_gp_isd_select(struct ss_applet_session *s, uint8_t *rsp, size_t *rsp
 	isd->key_rec = -1;
 	isd->sd = sd;
 	/* an SCP81 command session whose commands the associated security
-	 * domain verifies */
-	if (s->ctx && s->ctx->remote_sc && s->ctx->remote_sc_rec >= 0 && sd.rec >= 0 &&
-	    sd_load(&isd->sc_sd, s->ctx->remote_sc_rec) == 0)
+	 * domain verifies; the security domain that unwraps the session */
+	if (s->ctx && s->ctx->remote_sc && sd_load(&isd->sc_sd, s->ctx->remote_sc_rec) == 0)
 		isd->sc_other = true;
+	if (!s->ctx || !s->ctx->remote_unwrap || sd_load(&isd->unwrap_sd, s->ctx->remote_unwrap_rec) < 0)
+		sd_isd(&isd->unwrap_sd);
 	s->priv = isd;
 
 	rsp[len++] = 0x6F;
@@ -1118,8 +1170,8 @@ static uint16_t get_data(const struct sd_ref *sd, struct ss_applet_cmd *cmd, con
 	size_t len = 0;
 	int n, i;
 
-	if (cmd->p1 == 0x00 && cmd->p2 == TAG_ADMIN_PARAMS && sd->rec < 0)
-		return admin_params_get(cmd, data, lc);
+	if (cmd->p1 == 0x00 && cmd->p2 == TAG_ADMIN_PARAMS)
+		return admin_params_get(sd, cmd, data, lc);
 	if (lc != 0)
 		return SS_SW_ERR_LENGTH;
 
@@ -1895,8 +1947,8 @@ static uint16_t ota_session_counted(struct isd_session *isd, uint8_t sl)
 /* The DEK of PSK TLS keys loaded by remote application management (into
  * session_keys, isd->dek_des, isd->dek_cbc): in an SCP81 session the DEK of
  * its PSK TLS key set, Triple DES or AES, CBC with a zero ICV (GP Amendment
- * B 3.3.3.1, 3.8.3; the ISD's, the security domain that unwraps the
- * session, also for a trusted command session of another one, 3.3.3.2),
+ * B 3.3.3.1, 3.8.3; of the security domain that unwraps the session, also
+ * for a trusted command session of another one, 3.3.3.2),
  * for all keys; by the OTA transports (TS 102 226 8.2.1.5) the DEK of
  * the key set whose keys change (kvn, the PSK TLS key set's), or for a new
  * key set (kvn 0) the DEK of the OTA key set of the command packet; Triple
@@ -1918,7 +1970,7 @@ static uint16_t remote_psk_dek(struct isd_session *isd, uint8_t kvn, struct ss_s
 	if (packet_kvn >= KVN_PSK_MIN && packet_kvn <= KVN_PSK_MAX) {
 		kvn = packet_kvn;
 		isd->dek_cbc = true;
-		sd_isd(&isd_ref);
+		isd_ref = isd->unwrap_sd;
 		owner = &isd_ref;
 	} else if (!kvn) {
 		struct ss_ota_keyset o;
@@ -2797,11 +2849,11 @@ static uint16_t store_data(struct isd_session *isd, struct ss_applet_cmd *cmd, u
 	uint16_t sw;
 
 	if (!isd->perso) {
-		/* the ISD's administration session parameters in a BER-TLV
-		 * (GP Amendment B 3.7.1), also across STORE DATA commands */
-		if (isd->sd.rec < 0 && (cmd->p1 & 0x18) != 0x08 &&
-		    (isd->admin_total || (lc && data[0] == TAG_ADMIN_PARAMS)))
-			return admin_params_block(isd, cmd, data, lc);
+		/* the security domain's administration session parameters in
+		 * a BER-TLV (GP Amendment B 3.7.1), also across STORE DATA
+		 * commands */
+		if ((cmd->p1 & 0x18) != 0x08 && (isd->admin_total || (lc && data[0] == TAG_ADMIN_PARAMS)))
+			return admin_params_block(isd, &isd->sd, cmd, data, lc);
 		isd->admin_total = 0;
 		/* keys of the security domain itself (11.11.4.1) */
 		return store_keys(isd, &isd->sd, cmd, data, lc);
@@ -2817,7 +2869,11 @@ static uint16_t store_data(struct isd_session *isd, struct ss_applet_cmd *cmd, u
 			isd->perso = false;
 			return SS_SW_ERR_CONDITIONS;
 		}
-		sw = store_keys(isd, &target, cmd, data, lc);
+		/* its administration session parameters, or keys */
+		if ((cmd->p1 & 0x18) != 0x08 && (isd->admin_total || (lc && data[0] == TAG_ADMIN_PARAMS)))
+			sw = admin_params_block(isd, &target, cmd, data, lc);
+		else
+			sw = store_keys(isd, &target, cmd, data, lc);
 		if ((cmd->p1 & 0x80) || sw != SS_SW_OK)
 			isd->perso = false;
 		return sw;
@@ -3781,13 +3837,25 @@ out:
  * own key sets (EF A020) and manages the content associated with it
  * ---------------------------------------------------------------------- */
 
+/* the application specific install parameters (C9): the TLV '85' of the
+ * administration session parameters (GP Amendment B 3.7.1), if there */
 static uint16_t sd_module_install(const uint8_t *aid, size_t aid_len, const uint8_t *params, size_t params_len)
 {
-	(void)aid;
-	(void)aid_len;
-	(void)params;
-	(void)params_len;
-	return SS_SW_OK;
+	uint8_t t[3 + ADMIN_PARAMS_LEN];
+	const uint8_t *v;
+	size_t l, n = 0;
+
+	v = params && params_len ? tlv_find(params, params_len, TAG_ADMIN_PARAMS, &l) : NULL;
+	if (!v)
+		return SS_SW_OK;
+	if (l > ADMIN_PARAMS_LEN)
+		return SS_SW_ERR_DATA;
+	t[n++] = TAG_ADMIN_PARAMS;
+	if (l >= 0x80)
+		t[n++] = 0x81;
+	t[n++] = (uint8_t)l;
+	memcpy(t + n, v, l);
+	return admin_params_store(aid, aid_len, t, n + l);
 }
 
 /* a security domain with content associated with it stays (11.2.2.1) */
@@ -3828,6 +3896,8 @@ static void sd_module_uninstall(const uint8_t *aid, size_t aid_len)
 		ef_write(SS_GP_SD_KEYS_FID, (unsigned int)i, &r, sizeof(r));
 	}
 	ss_memzero(&r, sizeof(r));
+	/* and its administration session parameters */
+	admin_params_store(aid, aid_len, (const uint8_t[]){ TAG_ADMIN_PARAMS, 0x00 }, 2);
 }
 
 static const struct ss_applet_ops sd_module_ops = {
@@ -3846,14 +3916,15 @@ const struct ss_applet_module ss_gp_sd_module = {
 };
 
 #ifndef CONFIG_DISABLE_SMS
-/* The PSK of the ISD's PSK TLS key set kvn, KID 1 (SCP81) */
-int ss_gp_psk(uint8_t kvn, uint8_t kid, uint8_t *psk, size_t *len)
+/* The PSK of the PSK TLS key set kvn, KID 1, of a security domain (SCP81) */
+int ss_gp_psk(int sd_rec, uint8_t kvn, uint8_t kid, uint8_t *psk, size_t *len)
 {
 	struct keyset_rec ks;
 	struct sd_ref sd;
 	int rc = -1;
 
-	sd_isd(&sd);
+	if (sd_load(&sd, sd_rec) < 0)
+		return -1;
 	if (kid == 0x01 && keyset_find(&sd, kvn, &ks) >= 0 && keyset_psk(&ks) && (size_t)(ks.key_len & 0x3F) <= *len) {
 		*len = ks.key_len & 0x3F;
 		memcpy(psk, ks.enc, *len);
@@ -3883,37 +3954,71 @@ static void sd_key_sets(const struct sd_ref *sd, bool *sc, bool *psk)
 	ss_memzero(&ks, sizeof(ks));
 }
 
-int ss_gp_scp81_target(const uint8_t *aid, size_t aid_len, int *sc_rec)
+int ss_gp_scp81_target(int unwrap_rec, const uint8_t *aid, size_t aid_len, bool sms, int *sc_rec)
 {
 	struct ss_applet_instance inst;
-	struct sd_ref sd;
+	struct sd_ref sd, unwrap;
 	bool sc, psk;
-	int rec;
+	int rec, assoc;
 
 	*sc_rec = -1;
-	if (aid_len == sizeof(ss_gp_isd_aid) && !memcmp(aid, ss_gp_isd_aid, aid_len))
-		return SS_GP_TARGET_ISD;
-	rec = ss_applet_registry_find(aid, aid_len, &inst);
-	if (rec < 0)
-		return SS_GP_TARGET_UNKNOWN;
-	if (!(inst.privileges[0] & SS_GP_PRIV_SD) || sd_load(&sd, rec) < 0)
+	if (sd_load(&unwrap, unwrap_rec) < 0)
+		return SS_GP_TARGET_SECURITY_ERROR;
+	/* the security domain that unwraps the session (3.3.3.2) */
+	if (aid_len == unwrap.aid_len && !memcmp(aid, unwrap.aid, aid_len))
+		return SS_GP_TARGET_SELF;
+	if (aid_len == sizeof(ss_gp_isd_aid) && !memcmp(aid, ss_gp_isd_aid, aid_len)) {
+		rec = -1;
+		assoc = -1;
+	} else {
+		rec = ss_applet_registry_find(aid, aid_len, &inst);
+		if (rec < 0)
+			return SS_GP_TARGET_UNKNOWN;
+		if (!(inst.privileges[0] & SS_GP_PRIV_SD))
+			return SS_GP_TARGET_NOT_SD;
+		assoc = sd_of(&inst);
+	}
+	if (sd_load(&sd, rec) < 0)
 		return SS_GP_TARGET_NOT_SD;
 	/* rule 2: its own secure channel; with key sets of SCP81 only it
 	 * cannot verify the commands */
 	sd_key_sets(&sd, &sc, &psk);
 	if (sc)
 		return SS_GP_TARGET_OWN_SC;
-	if (psk)
+	if ((psk && !sms) || rec < 0)
 		return SS_GP_TARGET_SECURITY_ERROR;
-	/* rule 1a: associated with the ISD, which unwraps the session */
-	if (sd_of(&inst) < 0)
+	/* rule 1a: associated with the security domain that unwraps the
+	 * session */
+	if (assoc == unwrap.rec)
 		return SS_GP_TARGET_TRUSTED;
 	/* rule 1b: the secure channel of its associated security domain */
-	if (sd_load(&sd, sd_of(&inst)) < 0)
+	if (sd_load(&sd, assoc) < 0)
 		return SS_GP_TARGET_SECURITY_ERROR;
 	sd_key_sets(&sd, &sc, &psk);
 	if (!sc)
 		return SS_GP_TARGET_SECURITY_ERROR;
 	*sc_rec = sd.rec;
 	return SS_GP_TARGET_ASSOCIATED_SC;
+}
+
+int ss_gp_sd_of_tar(const uint8_t *tar, uint8_t *msl)
+{
+	struct ss_applet_instance inst;
+	int rec, n, i;
+
+	*msl = 0;
+	/* TAR values of its install parameters (TS 102 226 8.2.1.3.2.7) */
+	rec = ss_cat_re_tar_owner(tar, msl);
+	if (rec >= 0)
+		return ss_applet_registry_read((unsigned int)rec, &inst) == 1 && (inst.privileges[0] & SS_GP_PRIV_SD) ?
+			       rec :
+			       -1;
+	/* else the TAR of its AID, bytes 13 to 15 (TS 101 220 annex D) */
+	n = ss_applet_registry_count();
+	for (i = 0; i < n; i++) {
+		if (ss_applet_registry_read((unsigned int)i, &inst) == 1 && (inst.privileges[0] & SS_GP_PRIV_SD) &&
+		    inst.aid_len == 16 && !memcmp(inst.aid + 12, tar, 3) && ss_cat_re_tar_owner(tar, NULL) < 0)
+			return i;
+	}
+	return -1;
 }

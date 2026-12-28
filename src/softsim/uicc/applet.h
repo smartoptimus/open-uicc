@@ -176,24 +176,28 @@ bool ss_applet_instance_selectable(const struct ss_applet_instance *inst);
 uint8_t ss_gp_card_lifecycle(void);
 /* a transition of the card life cycle (GP 5.1.1); false if not allowed */
 bool ss_gp_card_lifecycle_change(uint8_t state);
-/* the PSK of the ISD's PSK TLS key set kvn, key identifier kid (SCP81):
- * 0 with *len set, -1 if there is none */
-int ss_gp_psk(uint8_t kvn, uint8_t kid, uint8_t *psk, size_t *len);
+/* the PSK of the PSK TLS key set kvn, key identifier kid, of the security
+ * domain of registry record sd_rec, -1 the ISD (SCP81): 0 with *len set,
+ * -1 if there is none */
+int ss_gp_psk(int sd_rec, uint8_t kvn, uint8_t kid, uint8_t *psk, size_t *len);
 /* How a remote APDU string of an SCP81 session reaches the security domain
- * aid that X-Admin-Targeted-Application names (GP Amendment B 3.3.3.2;
- * the ISD unwraps the session): */
+ * aid that X-Admin-Targeted-Application names (GP Amendment B 3.3.3.2);
+ * the security domain of registry record unwrap_rec (-1 the ISD) unwraps
+ * the session: */
 enum ss_gp_target {
 	/* no such application: "unknown-application" */
 	SS_GP_TARGET_UNKNOWN,
 	/* an application that is no security domain:
 	 * "not-a-security-domain" */
 	SS_GP_TARGET_NOT_SD,
-	/* the ISD itself: trusted, no other secure channel in it */
-	SS_GP_TARGET_ISD,
-	/* no key sets, associated with the ISD: trusted (rule 1a) */
+	/* the security domain that unwraps the session: trusted, no other
+	 * secure channel in it */
+	SS_GP_TARGET_SELF,
+	/* no key sets, associated with the security domain that unwraps the
+	 * session: trusted (rule 1a) */
 	SS_GP_TARGET_TRUSTED,
 	/* no key sets: its associated security domain's secure channel
-	 * verifies the commands, *sc_rec that one (rule 1b) */
+	 * verifies the commands, *sc_rec that one, -1 the ISD (rule 1b) */
 	SS_GP_TARGET_ASSOCIATED_SC,
 	/* its own SCP02 or SCP03 secure channel verifies them (rule 2) */
 	SS_GP_TARGET_OWN_SC,
@@ -201,10 +205,19 @@ enum ss_gp_target {
 	 * with): "security-error" */
 	SS_GP_TARGET_SECURITY_ERROR,
 };
-int ss_gp_scp81_target(const uint8_t *aid, size_t aid_len, int *sc_rec);
-/* the value of the ISD's administration session parameters (TLV '85', GP
- * Amendment B 3.7.1) to v of *len bytes: 0 with *len set, -1 for none */
-int ss_gp_admin_params(uint8_t *v, size_t *len);
+/* sms: the packet of a secured SMS (SCP80) instead: a PSK TLS key set is
+ * no key set to verify with there, the ascendant security domain that
+ * unwraps the packet processes its security (TS 102 226 6.1) */
+int ss_gp_scp81_target(int unwrap_rec, const uint8_t *aid, size_t aid_len, bool sms, int *sc_rec);
+/* The Supplementary Security Domain a TAR addresses for remote application
+ * management (TS 102 226 8, 10.2): the TAR values of its install
+ * parameters (the MSL there to msl, else 0), else the TAR of its 16-byte
+ * AID; its registry record, -1 for none */
+int ss_gp_sd_of_tar(const uint8_t *tar, uint8_t *msl);
+/* the value of the administration session parameters (TLV '85', GP
+ * Amendment B 3.7.1) of the security domain of registry record sd_rec (-1
+ * the ISD) to v of *len bytes: 0 with *len set, -1 for none */
+int ss_gp_admin_params(int sd_rec, uint8_t *v, size_t *len);
 /* the privileges of the ISD (GP table 6-1) */
 extern const uint8_t ss_gp_isd_privileges[3];
 /* the value of a data object of the ISD that GET DATA gives, its length or

@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+# org.globalplatform (tests/javacard gp applets), the administration
+# sessions of GP Amendment B 4 through HTTPAdministration and
+# AdministrationSession: wrong parameters, none (the ISD has none either);
+# a session of the ISD that cannot open its channel ends with ERROR to the
+# HTTPReportListener of the applet, one asked for through
+# AdministrationSession to its AdminSessionListener
+load gp
+install F05549434380 F0554943438002 F0554943438002 - - 000100
+select-app 00A4040007F055494343800200
+terminal-profile 8010000014FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+app-admin-wrong 804C010003810500
+app-admin-none 804C010000
+app-admin-http 804C01002781258413350103390205783c030201bb3e05217f0000018505016102400189078a01618c022f61
+app-admin-fetch 8012000000
+app-admin-open-failed 801400000C810301400182028281830120
+app-admin-reports 804D000000
+app-session 804C0200258413350103390205783c030201bb3e05217f0000018505016102400189078a01618c022f61
+app-session-fetch 8012000000
+app-session-open-failed 801400000C810301400182028281830120
+app-session-reports 804D000000
+delete F05549434380
