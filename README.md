@@ -121,10 +121,17 @@ What the card does
   `81`) in a command packet to the ISD (TAR `B20100`, automatic format detection of TS
   102 226 §5.3) open a TCP connection on the card's BIP channel, TLS 1.2 with a pre-shared
   key (`TLS_PSK_WITH_AES_128_CBC_SHA256`, `TLS_PSK_WITH_NULL_SHA256`; RFC 5246, 4279,
-  5487, max_fragment_length of RFC 6066) runs on it, the card sends HTTP POST requests
+  5487; max_fragment_length 2^10 of RFC 6066, which the server must confirm, records over
+  it refused with record_overflow; renegotiation_info of RFC 5746, no other extension in
+  the ServerHello) runs on it, the card sends HTTP POST requests
   (X-Admin-Protocol, X-Admin-From, X-Admin-Script-Status, X-Admin-Resume) and runs the
   remote APDU strings of the responses (expanded format; Content-Length or chunked,
-  X-Admin-Next-URI, X-Admin-Targeted-Application), close_notify at the end. Missing
+  X-Admin-Next-URI), close_notify at the end. X-Admin-Targeted-Application names the
+  security domain of a command session (§3.3.3.2, §3.6) that lasts from string to string:
+  the ISD trusted (no secure channel in it); a Supplementary Security Domain without key
+  sets trusted when associated with the ISD, else through the secure channel of its
+  associated security domain; one with SCP02 or SCP03 key sets through its own secure
+  channel, opened in the strings; one with SCP81 key sets only `security-error`. Missing
   parameters come from the ISD's own (TLV `85`: STORE DATA, GET DATA `0085`); one session
   at a time, a further trigger waits; the retry policy (retry counter, retry waiting
   delay on the card's timer) with resume after a communication breakdown; the TLV `85` also
@@ -201,9 +208,10 @@ What the card does
   RETRIEVE DATA and SET DATA of BER-TLV files.
 
 **Not there (yet)**: of the Java Card platform the other optional packages; of the
-`uicc.usim.*` API of TS 31.130 the SUCI of a calculator in the 5G NSWO context; SCP81 sessions of
-Supplementary Security Domains (an X-Admin-Targeted-Application other than the ISD gets
-`security-error`), TLS session resumption (optional in RFC 5246); more than one card-owned BIP channel at a time, eUICC (SGP.22/32); COMP128-2
+`uicc.usim.*` API of TS 31.130 the SUCI of a calculator in the 5G NSWO context; SCP81 sessions
+that a Supplementary Security Domain unwraps itself (triggered for it, with its own PSK and
+parameters; its strings go through the ISD's sessions), TLS session resumption (optional in
+RFC 5246); more than one card-owned BIP channel at a time, eUICC (SGP.22/32); COMP128-2
 and COMP128-3 for the SIM's RUN GSM ALGORITHM (described for implementers in
 [docs/comp128-2-3.md](docs/comp128-2-3.md)).
 

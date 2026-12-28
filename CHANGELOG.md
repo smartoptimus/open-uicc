@@ -660,3 +660,25 @@ CC BY-SA 4.0.
   DEK and STORE DATA of a PSK in SCP81 sessions, a session with each new PSK), the applet
   test and the card test `gp/scp81` (STORE DATA of PSK TLS keys and of the TLV in two parts).
   `specs/README.md` links TS 101 220 V18.3.0, the version that has the TAR values (Annex D).
+- SCP81 targeted security domains (GP Amendment B 3.3.3, 3.3.3.2, 3.6): a remote APDU string
+  whose X-Admin-Targeted-Application names a Supplementary Security Domain goes to it in a
+  command session whose context lasts from string to string until the target or the content
+  type changes, the channel closes or the session ends. Without key sets and associated with
+  the ISD the string is trusted (rule 1a); without key sets and associated with another
+  security domain that one's secure channel verifies it (1b: INITIALIZE UPDATE takes the key
+  sets of the associated security domain, `ss_gp_scp81_target()`, the context's
+  `remote_sc`); with SCP02 or SCP03 key sets its own secure channel, opened by INITIALIZE
+  UPDATE and EXTERNAL AUTHENTICATE in the strings, ended by an error of protection or the end
+  of the command session (2a, 2b); with SCP81 key sets only "security-error". In the ISD's
+  own strings a secure channel is refused (`6985`). Under SCP81 PUT KEY and STORE DATA take
+  all keys under the DEK of the session's PSK TLS key set, also for a trusted Supplementary
+  Security Domain. TLS (RFC 6066 4, RFC 5746, RFC 5246 7.4.1.4): the ServerHello must confirm
+  max_fragment_length 2^10 (without it `handshake_failure`, another length
+  `illegal_parameter`), renegotiation_info must be empty, any other extension gets
+  `unsupported_extension`; records with up to 256 bytes of padding are taken, a record over the
+  length or a plaintext of more than 2^10 bytes gets `record_overflow`. Tests in
+  `tests/scp81`: four security domains made in a session (keys by STORE DATA under the PSK TLS
+  key set's Triple DES DEK), strings for each kind of target, a wrong C-MAC, the first key set
+  of a trusted one by PUT KEY; ServerHellos without max_fragment_length, with another length,
+  with an extension not asked for, with renegotiation_info not empty; long padding, an
+  oversized plaintext, an oversized record.

@@ -41,6 +41,12 @@
 #define ALERT_ILLEGAL_PARAMETER 47
 #define ALERT_DECODE_ERROR 50
 #define ALERT_DECRYPT_ERROR 51
+#define ALERT_UNSUPPORTED_EXTENSION 110
+/* the extensions of the ClientHello */
+#define EXT_MAX_FRAGMENT_LENGTH 0x0001
+#define EXT_RENEGOTIATION_INFO 0xFF01
+/* max_fragment_length 2^10 (RFC 6066 4) */
+#define MFL_2_10 2
 
 #define VERIFY_LEN 12
 #define MAC_LEN 32
@@ -228,11 +234,20 @@ static void transcript_hash(const struct ss_tls *t, uint8_t out[SS_SHA256_LEN])
 	ss_sha256_final(&c, out);
 }
 
+/* ServerHello: version, random, session_id, cipher suite, compression,
+ * extensions. Of the extensions only those of the ClientHello, each once
+ * (RFC 5246 7.4.1.4: else unsupported_extension); renegotiation_info empty
+ * (RFC 5746 3.4: else handshake_failure); max_fragment_length 2^10 (RFC
+ * 6066 4: another value illegal_parameter). Without max_fragment_length
+ * the server keeps records of up to 2^14 bytes, which the card cannot
+ * take: handshake_failure (the server shall accept it, GP Amendment B
+ * 3.3.2). */
 static int server_hello(struct ss_tls *t, const uint8_t *b, size_t len)
 {
-	size_t pos = 34, sid;
+	size_t pos = 34, sid, end, elen;
+	uint16_t type;
+	bool mfl = false, reneg = false;
 
-	/* version, random, session_id, cipher suite, compression */
 	if (len < 38 || b[0] != 0x03 || b[1] != 0x03)
 		return ALERT_HANDSHAKE_FAILURE;
 	memcpy(t->server_random, b + 2, 32);
@@ -243,7 +258,42 @@ static int server_hello(struct ss_tls *t, const uint8_t *b, size_t len)
 	t->suite = (uint16_t)(b[pos] << 8 | b[pos + 1]);
 	if ((t->suite != SS_TLS_PSK_AES_128_CBC_SHA256 && t->suite != SS_TLS_PSK_NULL_SHA256) || b[pos + 2] != 0x00)
 		return ALERT_ILLEGAL_PARAMETER;
-	return 0;
+	pos += 3;
+	if (pos == len)
+		return ALERT_HANDSHAKE_FAILURE;
+	if (pos + 2 > len || pos + 2 + (size_t)(b[pos] << 8 | b[pos + 1]) != len)
+		return ALERT_DECODE_ERROR;
+	end = len;
+	pos += 2;
+	while (pos < end) {
+		if (pos + 4 > end)
+			return ALERT_DECODE_ERROR;
+		type = (uint16_t)(b[pos] << 8 | b[pos + 1]);
+		elen = (size_t)b[pos + 2] << 8 | b[pos + 3];
+		pos += 4;
+		if (pos + elen > end)
+			return ALERT_DECODE_ERROR;
+		switch (type) {
+		case EXT_MAX_FRAGMENT_LENGTH:
+			if (mfl)
+				return ALERT_ILLEGAL_PARAMETER;
+			if (elen != 1 || b[pos] != MFL_2_10)
+				return ALERT_ILLEGAL_PARAMETER;
+			mfl = true;
+			break;
+		case EXT_RENEGOTIATION_INFO:
+			if (reneg)
+				return ALERT_ILLEGAL_PARAMETER;
+			if (elen != 1 || b[pos] != 0x00)
+				return ALERT_HANDSHAKE_FAILURE;
+			reneg = true;
+			break;
+		default:
+			return ALERT_UNSUPPORTED_EXTENSION;
+		}
+		pos += elen;
+	}
+	return mfl ? 0 : ALERT_HANDSHAKE_FAILURE;
 }
 
 /* ServerHelloDone: ClientKeyExchange, ChangeCipherSpec, Finished */
@@ -389,8 +439,10 @@ static int unprotect(struct ss_tls *t, uint8_t type, uint8_t *frag, size_t len, 
 		plen = len - MAC_LEN;
 		*plain = frag;
 	}
+	/* more than the negotiated length: record_overflow (RFC 6066 4,
+	 * RFC 5246 6.2.1) */
 	if (plen > SS_TLS_FRAGMENT)
-		return -1;
+		return -2;
 	for (i = 0; i < 8; i++)
 		in[i] = (uint8_t)(t->server_seq >> (56 - 8 * i));
 	in[8] = type;
@@ -455,9 +507,12 @@ int ss_tls_input(struct ss_tls *t, const uint8_t *in, size_t len, uint8_t *out, 
 		if (t->server_enc) {
 			plen = unprotect(t, type, t->rx + 5, rlen, &plain);
 			if (plen < 0) {
-				rc = ALERT_BAD_RECORD_MAC;
+				rc = plen == -2 ? ALERT_RECORD_OVERFLOW : ALERT_BAD_RECORD_MAC;
 				break;
 			}
+		} else if (rlen > SS_TLS_FRAGMENT) {
+			rc = ALERT_RECORD_OVERFLOW;
+			break;
 		}
 		switch (type) {
 		case CT_HANDSHAKE:

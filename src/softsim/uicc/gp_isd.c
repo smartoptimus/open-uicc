@@ -227,6 +227,11 @@ struct elf_sd_rec {
 struct isd_session {
 	/* the security domain whose keys and privileges the session has */
 	struct sd_ref sd;
+	/* the secure channel runs on the keys of sc_sd, its associated
+	 * security domain (an SCP81 command session, GP Amendment B 3.3.3.2
+	 * rule 1b), not on those of sd */
+	bool sc_other;
+	struct sd_ref sc_sd;
 	struct ss_scp03_session scp;
 	struct ss_scp02_session scp02;
 	/* the SCP02 session runs on this OTA key set (EF A00F), 0 for none */
@@ -829,6 +834,11 @@ uint16_t ss_gp_isd_select(struct ss_applet_session *s, uint8_t *rsp, size_t *rsp
 	memset(isd, 0, sizeof(*isd));
 	isd->key_rec = -1;
 	isd->sd = sd;
+	/* an SCP81 command session whose commands the associated security
+	 * domain verifies */
+	if (s->ctx && s->ctx->remote_sc && s->ctx->remote_sc_rec >= 0 && sd.rec >= 0 &&
+	    sd_load(&isd->sc_sd, s->ctx->remote_sc_rec) == 0)
+		isd->sc_other = true;
 	s->priv = isd;
 
 	rsp[len++] = 0x6F;
@@ -888,6 +898,23 @@ void ss_gp_isd_deselect(struct ss_applet_session *s)
 /* ------------------------------------------------------------------------
  * Secure channel
  * ---------------------------------------------------------------------- */
+
+/* the security domain whose key sets the secure channel uses */
+static const struct sd_ref *key_sd(const struct isd_session *isd)
+{
+	return isd->sc_other ? &isd->sc_sd : &isd->sd;
+}
+
+/* the command came in an SCP81 session (its packet KVN is a PSK TLS key
+ * set's) */
+static bool scp81_session(void)
+{
+#ifdef CONFIG_DISABLE_SMS
+	return false;
+#else
+	return ss_ota_packet_kvn() >= KVN_PSK_MIN && ss_ota_packet_kvn() <= KVN_PSK_MAX;
+#endif
+}
 
 static void session_abort(struct isd_session *isd)
 {
@@ -967,14 +994,14 @@ static uint16_t external_authenticate_scp02(struct isd_session *isd, struct ss_a
 	}
 	if (isd->ota_kvn)
 		return ota_session_counted(isd, sl);
-	if (ks_read(&isd->sd, isd->key_rec, &ks) < 0) {
+	if (ks_read(key_sd(isd), isd->key_rec, &ks) < 0) {
 		session_abort(isd);
 		return SS_SW_ERR_MEMORY;
 	}
 	seq = ((unsigned int)ks.seq[1] << 8 | ks.seq[2]) + 1;
 	ks.seq[1] = (uint8_t)(seq >> 8);
 	ks.seq[2] = (uint8_t)seq;
-	if (ks_write(&isd->sd, isd->key_rec, &ks) < 0) {
+	if (ks_write(key_sd(isd), isd->key_rec, &ks) < 0) {
 		ss_memzero(&ks, sizeof(ks));
 		session_abort(isd);
 		return SS_SW_ERR_MEMORY;
@@ -1000,9 +1027,9 @@ static uint16_t initialize_update(struct isd_session *isd, struct ss_applet_cmd 
 	if (lc != SCP03_S8)
 		return SS_SW_ERR_LENGTH;
 
-	rec = keyset_find(&isd->sd, cmd->p1, &ks);
+	rec = keyset_find(key_sd(isd), cmd->p1, &ks);
 	/* the OTA key sets of the ISD: SCP02 with KIc, KID and KIK */
-	if (rec < 0 && cmd->p1 && isd->sd.rec < 0)
+	if (rec < 0 && cmd->p1 && key_sd(isd)->rec < 0)
 		return initialize_update_ota(isd, cmd, data);
 	if (rec >= 0 && keyset_psk(&ks)) {
 		ss_memzero(&ks, sizeof(ks));
@@ -1024,13 +1051,15 @@ static uint16_t initialize_update(struct isd_session *isd, struct ss_applet_cmd 
 	ks.seq[0] = seq >> 16;
 	ks.seq[1] = seq >> 8;
 	ks.seq[2] = seq;
-	if (ks_write(&isd->sd, rec, &ks) < 0) {
+	if (ks_write(key_sd(isd), rec, &ks) < 0) {
 		ss_memzero(&ks, sizeof(ks));
 		return SS_SW_ERR_MEMORY;
 	}
 
+	/* the card challenge from the AID of the security domain whose keys
+	 * the session has */
 	keyset_to_keys(&keys, &ks);
-	ss_scp03_card_challenge(challenge, &keys, ks.seq, isd->sd.aid, isd->sd.aid_len);
+	ss_scp03_card_challenge(challenge, &keys, ks.seq, key_sd(isd)->aid, key_sd(isd)->aid_len);
 	ss_scp03_session_init(&isd->scp, &keys, data, challenge);
 	isd->key_rec = rec;
 
@@ -1754,7 +1783,7 @@ static uint16_t ota_put_key_session(struct isd_session *isd, struct ss_applet_cm
 	 * static DEK of its key set */
 	memset(&session_keys, 0, sizeof(session_keys));
 	if (isd->scp02.state != SS_SCP02_AUTHENTICATED) {
-		if (ks_read(&isd->sd, isd->key_rec, &cur) < 0) {
+		if (ks_read(key_sd(isd), isd->key_rec, &cur) < 0) {
 			sw = SS_SW_ERR_MEMORY;
 			goto out;
 		}
@@ -1866,7 +1895,9 @@ static uint16_t ota_session_counted(struct isd_session *isd, uint8_t sl)
 /* The DEK of PSK TLS keys loaded by remote application management (into
  * session_keys, isd->dek_des, isd->dek_cbc): in an SCP81 session the DEK of
  * its PSK TLS key set, Triple DES or AES, CBC with a zero ICV (GP Amendment
- * B 3.3.3.1, 3.8.3); by the OTA transports (TS 102 226 8.2.1.5) the DEK of
+ * B 3.3.3.1, 3.8.3; the ISD's, the security domain that unwraps the
+ * session, also for a trusted command session of another one, 3.3.3.2),
+ * for all keys; by the OTA transports (TS 102 226 8.2.1.5) the DEK of
  * the key set whose keys change (kvn, the PSK TLS key set's), or for a new
  * key set (kvn 0) the DEK of the OTA key set of the command packet; Triple
  * DES ECB, AES CBC. 0 or a status word. */
@@ -1880,11 +1911,15 @@ static uint16_t remote_psk_dek(struct isd_session *isd, uint8_t kvn, struct ss_s
 	return SS_SW_ERR_CONDITIONS;
 #else
 	struct keyset_rec ks;
+	struct sd_ref isd_ref;
+	const struct sd_ref *owner = &isd->sd;
 	uint8_t packet_kvn = ss_ota_packet_kvn();
 
 	if (packet_kvn >= KVN_PSK_MIN && packet_kvn <= KVN_PSK_MAX) {
 		kvn = packet_kvn;
 		isd->dek_cbc = true;
+		sd_isd(&isd_ref);
+		owner = &isd_ref;
 	} else if (!kvn) {
 		struct ss_ota_keyset o;
 
@@ -1899,7 +1934,7 @@ static uint16_t remote_psk_dek(struct isd_session *isd, uint8_t kvn, struct ss_s
 		ss_memzero(&o, sizeof(o));
 		return 0;
 	}
-	if (keyset_find(&isd->sd, kvn, &ks) < 0 || !keyset_psk(&ks)) {
+	if (keyset_find(owner, kvn, &ks) < 0 || !keyset_psk(&ks)) {
 		ss_memzero(&ks, sizeof(ks));
 		return SS_SW_ERR_CONDITIONS;
 	}
@@ -1939,7 +1974,7 @@ static uint16_t put_key_psk(struct isd_session *isd, struct ss_applet_cmd *cmd, 
 			return sw;
 		sw = SS_SW_ERR_DATA;
 	} else if (isd->scp02.state != SS_SCP02_AUTHENTICATED) {
-		if (ks_read(&isd->sd, isd->key_rec, &cur) < 0)
+		if (ks_read(key_sd(isd), isd->key_rec, &cur) < 0)
 			return SS_SW_ERR_MEMORY;
 		keyset_to_keys(&session_keys, &cur);
 		ss_memzero(&cur, sizeof(cur));
@@ -2076,8 +2111,9 @@ static uint16_t put_key(struct isd_session *isd, struct ss_applet_cmd *cmd, cons
 		return SS_SW_ERR_P1P2_INCORRECT;
 	/* by remote application management a new key set would be ciphered
 	 * with the DEK of the key version of KIc and KID (TS 102 226
-	 * 8.2.1.5.0); the OTA key sets have no DEK here */
-	if (isd->remote && cmd->p1 == 0x00)
+	 * 8.2.1.5.0); the OTA key sets have no DEK here. In an SCP81 session
+	 * the DEK of its PSK TLS key set (GP Amendment B 3.3.3.1). */
+	if (isd->remote && cmd->p1 == 0x00 && !scp81_session())
 		return SS_SW_ERR_CONDITIONS;
 	new_kvn = data[0];
 	if (!(new_kvn >= KVN_MIN && new_kvn <= KVN_MAX) && !(new_kvn >= KVN_SCP02_MIN && new_kvn <= KVN_SCP02_MAX))
@@ -2116,14 +2152,19 @@ static uint16_t put_key(struct isd_session *isd, struct ss_applet_cmd *cmd, cons
 	memset(&session_keys, 0, sizeof(session_keys));
 	isd->dek_des = false;
 	isd->dek_cbc = false;
-	if (isd->remote) {
+	if (isd->remote && scp81_session()) {
+		sw = remote_psk_dek(isd, 0, &session_keys);
+		if (sw)
+			return sw;
+		sw = SS_SW_OK;
+	} else if (isd->remote) {
 		if (keyset_find(&isd->sd, cmd->p1, &cur) < 0)
 			return SS_SW_ERR_REF_NOT_FOUND;
 		keyset_to_keys(&session_keys, &cur);
 		isd->dek_des = keyset_des(&cur);
 		ss_memzero(&cur, sizeof(cur));
 	} else if (isd->scp02.state != SS_SCP02_AUTHENTICATED) {
-		if (ks_read(&isd->sd, isd->key_rec, &cur) < 0)
+		if (ks_read(key_sd(isd), isd->key_rec, &cur) < 0)
 			return SS_SW_ERR_MEMORY;
 		keyset_to_keys(&session_keys, &cur);
 		ss_memzero(&cur, sizeof(cur));
@@ -2581,7 +2622,8 @@ static uint16_t store_keyset(struct isd_session *isd, const struct sd_ref *targe
  * set (GP Amendment B 3.8.2): the PSK (KCV the first 3 bytes of its SHA-1
  * digest) and the DEK, in one command or two; at the last block a part
  * that did not come is kept from the key set of the KVN. By remote
- * application management PSK TLS keys only, under remote_psk_dek(). */
+ * application management under remote_psk_dek(): PSK TLS keys, in an
+ * SCP81 session all keys. */
 static uint16_t store_keys(struct isd_session *isd, const struct sd_ref *target, struct ss_applet_cmd *cmd,
 			   uint8_t *data, size_t lc)
 {
@@ -2603,7 +2645,7 @@ static uint16_t store_keys(struct isd_session *isd, const struct sd_ref *target,
 	if (isd->remote) {
 		/* the DEK by key, below */
 	} else if (isd->scp02.state != SS_SCP02_AUTHENTICATED) {
-		if (isd->key_rec < 0 || ks_read(&isd->sd, (unsigned int)isd->key_rec, &cur) < 0)
+		if (isd->key_rec < 0 || ks_read(key_sd(isd), (unsigned int)isd->key_rec, &cur) < 0)
 			return SS_SW_ERR_CONDITIONS;
 		keyset_to_keys(&session_keys, &cur);
 		ss_memzero(&cur, sizeof(cur));
@@ -2651,7 +2693,7 @@ static uint16_t store_keys(struct isd_session *isd, const struct sd_ref *target,
 		     (!psk && isd->store_ks.key_len != (c->type == KEY_TYPE_DES ? (KEYSET_DES | c->len) : c->len))))
 			goto out;
 		if (isd->remote) {
-			if (!psk) {
+			if (!psk && !scp81_session()) {
 				sw = SS_SW_ERR_CONDITIONS;
 				goto out;
 			}
@@ -3607,6 +3649,10 @@ uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cm
 		 * by the OTA layer with the keys and MSL of the ISD's TAR */
 		protected_cmd = true;
 		isd->remote = true;
+		/* a trusted SCP81 command session: no other secure channel in
+		 * it (GP Amendment B 3.3.3.2) */
+		if (cmd->ins == INS_INITIALIZE_UPDATE && scp81_session())
+			return SS_SW_ERR_CONDITIONS;
 	}
 	/* the R-MAC session of SCP02: the command in the R-MAC, an R-MAC in
 	 * the response when the session asked for it before this command
@@ -3817,3 +3863,57 @@ int ss_gp_psk(uint8_t kvn, uint8_t kid, uint8_t *psk, size_t *len)
 	return rc;
 }
 #endif
+
+/* Whether a key set of the security domain is complete: for SCP02 or
+ * SCP03 (sc), for SCP81 only (psk) */
+static void sd_key_sets(const struct sd_ref *sd, bool *sc, bool *psk)
+{
+	struct keyset_rec ks;
+	int n = ks_count(sd), i;
+
+	*sc = *psk = false;
+	for (i = 0; i < n; i++) {
+		if (ks_read(sd, (unsigned int)i, &ks) == 0 && keyset_valid(&ks)) {
+			if (keyset_psk(&ks))
+				*psk = true;
+			else
+				*sc = true;
+		}
+	}
+	ss_memzero(&ks, sizeof(ks));
+}
+
+int ss_gp_scp81_target(const uint8_t *aid, size_t aid_len, int *sc_rec)
+{
+	struct ss_applet_instance inst;
+	struct sd_ref sd;
+	bool sc, psk;
+	int rec;
+
+	*sc_rec = -1;
+	if (aid_len == sizeof(ss_gp_isd_aid) && !memcmp(aid, ss_gp_isd_aid, aid_len))
+		return SS_GP_TARGET_ISD;
+	rec = ss_applet_registry_find(aid, aid_len, &inst);
+	if (rec < 0)
+		return SS_GP_TARGET_UNKNOWN;
+	if (!(inst.privileges[0] & SS_GP_PRIV_SD) || sd_load(&sd, rec) < 0)
+		return SS_GP_TARGET_NOT_SD;
+	/* rule 2: its own secure channel; with key sets of SCP81 only it
+	 * cannot verify the commands */
+	sd_key_sets(&sd, &sc, &psk);
+	if (sc)
+		return SS_GP_TARGET_OWN_SC;
+	if (psk)
+		return SS_GP_TARGET_SECURITY_ERROR;
+	/* rule 1a: associated with the ISD, which unwraps the session */
+	if (sd_of(&inst) < 0)
+		return SS_GP_TARGET_TRUSTED;
+	/* rule 1b: the secure channel of its associated security domain */
+	if (sd_load(&sd, sd_of(&inst)) < 0)
+		return SS_GP_TARGET_SECURITY_ERROR;
+	sd_key_sets(&sd, &sc, &psk);
+	if (!sc)
+		return SS_GP_TARGET_SECURITY_ERROR;
+	*sc_rec = sd.rec;
+	return SS_GP_TARGET_ASSOCIATED_SC;
+}

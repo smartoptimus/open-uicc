@@ -55,14 +55,24 @@ void ss_uicc_remote_cmd_receive_upd(size_t cmd_packet_len, uint8_t *cmd_packet, 
  * by TAR */
 size_t ss_uicc_remote_cmd_receive_bip(struct ss_context *main_ctx, const uint8_t *pkt, size_t len, uint8_t *rsp,
 				      size_t rsp_max, const uint8_t *tar);
+/* The remote APDU string of an SCP81 administration session (expanded
+ * format, GP Amendment B 4.2) under the PSK TLS key set kvn: on the ISD
+ * (sd_ctx NULL), or in the command session of another security domain,
+ * sd_ctx from ss_uicc_remote_cmd_sd_ctx() (3.6); the response string to
+ * out, its length or 0 */
+size_t ss_uicc_remote_cmd_run_http(struct ss_context *main_ctx, uint8_t kvn, struct ss_context *sd_ctx,
+				   const uint8_t *script, size_t script_len, uint8_t *out, size_t out_size);
+/* The context of a command session of the security domain aid (GP
+ * Amendment B 3.3.3.2, 3.6), the security domain selected in it: trusted
+ * (no secure channel needed, rule 1a), or its commands verified by a
+ * secure channel, its own (sc_rec -1, rule 2) or that of the security
+ * domain of registry record sc_rec (rule 1b). NULL if it is not
+ * selectable. ss_free_ctx() ends it. */
+struct ss_context *ss_uicc_remote_cmd_sd_ctx(struct ss_context *main_ctx, const uint8_t *aid, size_t aid_len,
+					     bool trusted, int sc_rec);
 /* The result of the PUSH a script waits for (TS 102 226 9.2): its status
  * word and additional response data. The script goes on; at its end the
  * response packet goes by SMS-SUBMIT to the originator of the SM. */
-/* The remote APDU string of an SCP81 administration session (expanded
- * format, GP Amendment B 4.2) on the ISD under the PSK TLS key set kvn:
- * the response string to out, its length or 0 */
-size_t ss_uicc_remote_cmd_run_http(struct ss_context *main_ctx, uint8_t kvn, const uint8_t *script, size_t script_len,
-				   uint8_t *out, size_t out_size);
 void ss_uicc_remote_cmd_push_done(struct ss_context *main_ctx, uint16_t sw, const uint8_t *data, size_t len);
 /* Drop a script that waits for a PUSH (card reset) */
 void ss_uicc_remote_cmd_push_free(struct ss_context *main_ctx);

@@ -25,16 +25,28 @@
  * HTTP (3.4): the first POST without a body, then each response string
  * with X-Admin-Script-Status; the server's response: 200 with a remote
  * APDU string in the expanded format or 204, X-Admin-Next-URI (or
- * SCWS-Next-URI) for the next request, X-Admin-Targeted-Application for a
- * security domain other than the ISD (not supported: its status is
- * "security-error", "not-a-security-domain" or "unknown-application"),
- * Content-Length or chunked transfer coding.
+ * SCWS-Next-URI) for the next request, Content-Length or chunked transfer
+ * coding.
+ *
+ * Targeted security domains (3.3.3, 3.3.3.2, 3.6): without
+ * X-Admin-Targeted-Application the ISD, which unwraps the session, takes
+ * the string as trusted and refuses a secure channel in it; another
+ * security domain takes it in a command session whose context lasts from
+ * string to string until the target or the content type changes, the
+ * channel closes or the session ends: without key sets and associated
+ * with the ISD as trusted (rule 1a), without key sets and associated with
+ * another security domain through that one's secure channel (1b), with
+ * SCP02 or SCP03 key sets through its own secure channel (2a, 2b), with
+ * SCP81 key sets only not at all ("security-error"). An unknown AID gets
+ * "unknown-application", an application that is no security domain
+ * "not-a-security-domain"; no response string with them.
  */
 
 #include <stdio.h>
 #include <string.h>
 #include <open-uicc/softsim/log.h>
 #include <open-uicc/softsim/mem.h>
+#include <open-uicc/softsim/softsim.h>
 #include <open-uicc/softsim/storage.h>
 #include "applet.h"
 #include "bip.h"
@@ -111,6 +123,14 @@ struct ss_scp81 {
 	size_t last_len;
 	bool answered, resume;
 	uint16_t retries;
+	/* the command session (3.6): whether one runs, its targeted security
+	 * domain (cmd_target: X-Admin-Targeted-Application was there; its
+	 * AID), its content type; the context of a security domain other
+	 * than the ISD, kept across remote APDU strings */
+	bool cmd_on, cmd_target, cmd_etsi;
+	uint8_t cmd_aid[16];
+	size_t cmd_aid_len;
+	struct ss_context *cmd_ctx;
 };
 
 /* -------- parameters */
@@ -203,6 +223,15 @@ static void params_isd(struct params *p)
 
 /* -------- the connection */
 
+/* the end of the command session (3.6): its secure channel ends with it */
+static void cmd_session_end(struct ss_scp81 *s)
+{
+	if (s->cmd_ctx)
+		ss_free_ctx(s->cmd_ctx);
+	s->cmd_ctx = NULL;
+	s->cmd_on = false;
+}
+
 static void session_end(struct ss_context *ctx)
 {
 	struct ss_scp81 *s = ctx->scp81;
@@ -211,6 +240,7 @@ static void session_end(struct ss_context *ctx)
 
 	if (!s)
 		return;
+	cmd_session_end(s);
 	if (s->has_next) {
 		next_len = s->next_len;
 		memcpy(next, s->next, next_len);
@@ -466,14 +496,65 @@ static int http_parse(struct ss_scp81 *s, struct http_rsp *r)
 	return 1;
 }
 
+/* A remote APDU string for the security domain the response targets (3.3.3,
+ * 3.3.3.2): the response string to s->rsp, its length; the script status
+ * of the next POST */
+static size_t run_targeted(struct ss_context *ctx, struct http_rsp *r, const char **status)
+{
+	struct ss_scp81 *s = ctx->scp81;
+	uint8_t aid[16];
+	size_t aid_len = 0, n;
+	int target = SS_GP_TARGET_ISD, sc_rec = -1;
+
+	if (r->target) {
+		aid_len = aid_of(r->target_aid, aid);
+		target = aid_len ? ss_gp_scp81_target(aid, aid_len, &sc_rec) : SS_GP_TARGET_UNKNOWN;
+	}
+	/* a new command session for another target or content type (3.6) */
+	if (s->cmd_on && (s->cmd_target != r->target || s->cmd_etsi != r->etsi || s->cmd_aid_len != aid_len ||
+			  memcmp(s->cmd_aid, aid, aid_len)))
+		cmd_session_end(s);
+	if (!s->cmd_on) {
+		s->cmd_on = true;
+		s->cmd_target = r->target;
+		s->cmd_etsi = r->etsi;
+		s->cmd_aid_len = aid_len;
+		memcpy(s->cmd_aid, aid, aid_len);
+	}
+	switch (target) {
+	case SS_GP_TARGET_UNKNOWN:
+		*status = "unknown-application";
+		return 0;
+	case SS_GP_TARGET_NOT_SD:
+		*status = "not-a-security-domain";
+		return 0;
+	case SS_GP_TARGET_SECURITY_ERROR:
+		*status = "security-error";
+		return 0;
+	case SS_GP_TARGET_ISD:
+		n = ss_uicc_remote_cmd_run_http(ctx, s->p.kvn, NULL, s->rx + r->body_at, r->body_len, s->rsp,
+						sizeof(s->rsp));
+		break;
+	default:
+		if (!s->cmd_ctx)
+			s->cmd_ctx = ss_uicc_remote_cmd_sd_ctx(ctx, aid, aid_len, target == SS_GP_TARGET_TRUSTED,
+							       target == SS_GP_TARGET_ASSOCIATED_SC ? sc_rec : -1);
+		n = s->cmd_ctx ? ss_uicc_remote_cmd_run_http(ctx, s->p.kvn, s->cmd_ctx, s->rx + r->body_at, r->body_len,
+							     s->rsp, sizeof(s->rsp)) :
+				 0;
+		break;
+	}
+	if (!n)
+		*status = "security-error";
+	return n;
+}
+
 /* The response: its remote APDU string run, the next POST or the end */
 static void http_response(struct ss_context *ctx, struct http_rsp *r)
 {
 	struct ss_scp81 *s = ctx->scp81;
-	struct ss_applet_instance inst;
 	const char *status = "ok", *ct = r->etsi ? CT_ETSI_RSP : CT_GP_RSP;
-	uint8_t aid[16];
-	size_t aid_len, n = 0;
+	size_t n = 0;
 
 	if (!r->protocol || (r->status != 200 && r->status != 204)) {
 		SS_LOGP(SREMOTECMD, LERROR, "SCP81: HTTP status %d, session closed\n", r->status);
@@ -482,26 +563,8 @@ static void http_response(struct ss_context *ctx, struct http_rsp *r)
 	}
 	s->answered = true;
 	s->resume = false;
-	if (r->body_len) {
-		/* the targeted security domain: the ISD, which has the PSK
-		 * TLS session (3.3.3) */
-		if (r->target) {
-			aid_len = aid_of(r->target_aid, aid);
-			if (aid_len == sizeof(ss_gp_isd_aid) && !memcmp(aid, ss_gp_isd_aid, aid_len))
-				;
-			else if (!aid_len || ss_applet_registry_find(aid, aid_len, &inst) < 0)
-				status = "unknown-application";
-			else if (!(inst.privileges[0] & SS_GP_PRIV_SD))
-				status = "not-a-security-domain";
-			else
-				status = "security-error";
-		}
-		if (!strcmp(status, "ok"))
-			n = ss_uicc_remote_cmd_run_http(ctx, s->p.kvn, s->rx + r->body_at, r->body_len, s->rsp,
-							sizeof(s->rsp));
-		if (!strcmp(status, "ok") && !n)
-			status = "security-error";
-	}
+	if (r->body_len)
+		n = run_targeted(ctx, r, &status);
 	if (!r->next) {
 		/* the final response, or a script without a response */
 		session_close(ctx);
@@ -594,6 +657,8 @@ void ss_scp81_closed(struct ss_context *ctx)
 		ss_memzero(&s->tls, sizeof(s->tls));
 		s->rx_len = 0;
 		s->resume = s->answered;
+		/* the channel closed: so did the command session (3.6) */
+		cmd_session_end(s);
 		s->state = S_OPENING;
 		if (ss_bip_agent_open(ctx, s->p.conn, s->p.conn_len, s->p.retry_delay) == 0)
 			return;
@@ -651,6 +716,7 @@ void ss_scp81_free(struct ss_context *ctx)
 	if (!s)
 		return;
 	ctx->scp81 = NULL;
+	cmd_session_end(s);
 	ss_memzero(s, sizeof(*s));
 	SS_FREE(s);
 }

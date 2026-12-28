@@ -1409,6 +1409,9 @@ struct exp_run {
 	size_t error_action_len;
 	/* a PUSH the script waits for (TS 102 226 9) */
 	bool push;
+	/* ctx is the caller's (an SCP81 command session of a security
+	 * domain, GP Amendment B 3.6): kept, no chain, no SELECT */
+	bool fixed;
 	/* response sent early: the response as it was then */
 	bool early;
 	unsigned int early_count;
@@ -1560,6 +1563,9 @@ static void action_run(struct exp_run *r, const uint8_t *v, size_t len, bool imm
 /* Script Chaining TLV; false when the script ends with a chaining error */
 static bool exp_chaining(struct exp_run *r, uint8_t value)
 {
+	/* the command session keeps its context across strings anyway */
+	if (r->fixed)
+		return true;
 	switch (value) {
 	case CHAIN_FIRST:
 		chain_drop(r->main_ctx, r->tar);
@@ -1662,8 +1668,9 @@ static bool exp_capdu(struct exp_run *r, const uint8_t *v, size_t len, uint8_t *
 		rsp[k + 1] = (uint8_t)sw;
 		return exp_rapdu(r, rsp, k + 2, false, 0);
 	}
-	if (tar_is_ram(r->tar) && v[1] == 0xA4) {
-		/* SELECT would leave the ISD (TS 102 226 8.1) */
+	if ((tar_is_ram(r->tar) || r->fixed) && v[1] == 0xA4) {
+		/* SELECT would leave the ISD (TS 102 226 8.1), or the targeted
+		 * security domain */
 		rsp[0] = SS_SW_ERR_INS >> 8;
 		rsp[1] = SS_SW_ERR_INS & 0xFF;
 		n = 2;
@@ -1855,8 +1862,11 @@ static size_t exp_finish(struct exp_run *r, uint8_t bad, bool go, uint8_t *out, 
 	}
 	*error = bad || go == false;
 
-	/* the context waits for the next script of a chain */
-	if (r->ctx && r->chained && r->keep && !bad) {
+	/* the caller keeps its context */
+	if (r->fixed) {
+		r->ctx = NULL;
+	} else if (r->ctx && r->chained && r->keep && !bad) {
+		/* the context waits for the next script of a chain */
 		chain_keep(main_ctx, tar, r->ctx, r->keep_reset);
 	} else {
 		if (r->ctx)
@@ -1865,7 +1875,7 @@ static size_t exp_finish(struct exp_run *r, uint8_t bad, bool go, uint8_t *out, 
 		if (r->chained)
 			chain_erase(tar);
 	}
-	if (!r->chained)
+	if (!r->chained && !r->fixed)
 		chain_drop(main_ctx, tar);
 
 	if (r->early) {
@@ -1914,7 +1924,7 @@ static size_t exp_finish(struct exp_run *r, uint8_t bad, bool go, uint8_t *out, 
 
 static void exp_free(struct exp_run *r)
 {
-	if (r->ctx)
+	if (r->ctx && !r->fixed)
 		ss_free_ctx(r->ctx);
 	ss_memzero(r, sizeof(*r));
 	SS_FREE(r);
@@ -1959,8 +1969,8 @@ static bool exp_wait(struct exp_run *r, const uint8_t *s, size_t s_len, size_t p
 /* Expanded format (TS 102 226 5.2): a Command Scripting template of
  * command TLVs; the response is a Response Scripting template with the
  * same length coding */
-static struct script_result run_expanded(struct ss_context *main_ctx, const uint8_t *tar, const uint8_t *s,
-					 size_t s_len, uint8_t *out, size_t out_size)
+static struct script_result run_expanded_ctx(struct ss_context *main_ctx, const uint8_t *tar, struct ss_context *fixed,
+					     const uint8_t *s, size_t s_len, uint8_t *out, size_t out_size)
 {
 	struct script_result res = { 0 };
 	struct exp_run *r = SS_ALLOC(struct exp_run);
@@ -1973,6 +1983,8 @@ static struct script_result run_expanded(struct ss_context *main_ctx, const uint
 	memset(r, 0, sizeof(*r));
 	r->main_ctx = main_ctx;
 	r->tar = tar;
+	r->ctx = fixed;
+	r->fixed = fixed != NULL;
 	r->tentative = SIZE_MAX;
 	r->indefinite = s[0] == TAG_CMD_SCRIPT_INDEF;
 	r->busy = main_ctx && !ss_proactive_rts(main_ctx);
@@ -2011,6 +2023,12 @@ static struct script_result run_expanded(struct ss_context *main_ctx, const uint
 	ss_memzero(r, sizeof(*r));
 	SS_FREE(r);
 	return res;
+}
+
+static struct script_result run_expanded(struct ss_context *main_ctx, const uint8_t *tar, const uint8_t *s,
+					 size_t s_len, uint8_t *out, size_t out_size)
+{
+	return run_expanded_ctx(main_ctx, tar, NULL, s, s_len, out, out_size);
 }
 
 /* The administration session triggering parameters (tag '81') of the
@@ -2059,8 +2077,43 @@ static struct script_result run_script(struct ss_context *main_ctx, const uint8_
 /* The ISD's TAR of the expanded format */
 static const uint8_t isd_tar_expanded[TAR_LEN] = { 0xB2, 0x01, 0x00 };
 
-size_t ss_uicc_remote_cmd_run_http(struct ss_context *main_ctx, uint8_t kvn, const uint8_t *script, size_t script_len,
-				   uint8_t *out, size_t out_size)
+#ifndef CONFIG_DISABLE_GP
+struct ss_context *ss_uicc_remote_cmd_sd_ctx(struct ss_context *main_ctx, const uint8_t *aid, size_t aid_len,
+					     bool trusted, int sc_rec)
+{
+	struct ss_context *ctx;
+	uint8_t cmd[5 + 16], rsp[RAPDU_MAX];
+	size_t n;
+
+	if (!aid_len || aid_len > 16)
+		return NULL;
+	ctx = ss_new_reporting_ctx(main_ctx ? main_ctx->fs_chg_filelist : NULL);
+	if (!ctx)
+		return NULL;
+	ss_reset(ctx);
+	ctx->remote_parent = main_ctx;
+	ss_fs_select(&ctx->lchan.fs_path, 0x3F00);
+	ctx->remote_admin = trusted;
+	ctx->remote_sc = sc_rec >= 0;
+	ctx->remote_sc_rec = sc_rec;
+	cmd[0] = 0x00;
+	cmd[1] = 0xA4;
+	cmd[2] = 0x04;
+	cmd[3] = 0x00;
+	cmd[4] = (uint8_t)aid_len;
+	memcpy(cmd + 5, aid, aid_len);
+	n = tpdu(ctx, cmd, 5 + aid_len, rsp);
+	if (rsp[n - 2] != 0x61 && !(rsp[n - 2] == 0x90 && rsp[n - 1] == 0x00)) {
+		SS_LOGP(SREMOTECMD, LERROR, "security domain %s not selectable\n", ss_hexdump(aid, aid_len));
+		ss_free_ctx(ctx);
+		return NULL;
+	}
+	return ctx;
+}
+#endif
+
+size_t ss_uicc_remote_cmd_run_http(struct ss_context *main_ctx, uint8_t kvn, struct ss_context *sd_ctx,
+				   const uint8_t *script, size_t script_len, uint8_t *out, size_t out_size)
 {
 	struct script_result res;
 	uint8_t *buf;
@@ -2071,7 +2124,7 @@ size_t ss_uicc_remote_cmd_run_http(struct ss_context *main_ctx, uint8_t kvn, con
 	if (!buf)
 		return 0;
 	packet_kvn = kvn;
-	res = run_expanded(main_ctx, isd_tar_expanded, script, script_len, buf, SCRIPT_RSP_MAX + 16);
+	res = run_expanded_ctx(main_ctx, isd_tar_expanded, sd_ctx, script, script_len, buf, SCRIPT_RSP_MAX + 16);
 	packet_kvn = 0;
 	ss_cat_re_remote_done(main_ctx);
 	if (res.len > out_size)

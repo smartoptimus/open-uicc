@@ -22,7 +22,9 @@
  *   channel and handshake, the last request with X-Admin-Resume;
  * - PSK TLS keys: PUT KEY over SMS (a new key set, a PSK alone), the ISD's
  *   parameters in two STORE DATA commands, PUT KEY under a Triple DES DEK
- *   and STORE DATA of a PSK in sessions, sessions with the new PSKs.
+ *   and STORE DATA of a PSK in sessions, sessions with the new PSKs;
+ * - TLS: the ServerHello's extensions checked, record lengths;
+ * - targeted security domains: command sessions of each kind of target.
  *
  * live.py with scp81_live.c runs sessions against OpenSSL instead.
  *

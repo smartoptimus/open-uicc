@@ -32,7 +32,17 @@ remote administration server see it.
   under the DEK of the packet's key version, of its PSK alone under its own
   Triple DES DEK; the ISD's parameters in two STORE DATA commands; in SCP81
   sessions PUT KEY under the Triple DES DEK of the session's key set (CBC,
-  3.3.3.1, 3.8.3) and STORE DATA of a PSK (3.8.2), each new PSK used.
+  3.3.3.1, 3.8.3) and STORE DATA of a PSK (3.8.2), each new PSK used;
+- the ServerHello's extensions (RFC 6066 4, RFC 5746, RFC 5246 7.4.1.4)
+  and record lengths: alerts for a missing or other max_fragment_length, an
+  extension not asked for, a renegotiation_info not empty; long padding
+  taken; record_overflow for an oversized plaintext and record;
+- targeted security domains (3.3.3.2, 3.6): four made in a session, then
+  strings for a trusted one, one with its own SCP03 secure channel across
+  strings (a wrong C-MAC ends it), one through its associated security
+  domain's secure channel, one with SCP81 keys only, an application that
+  is no security domain, the ISD refusing a secure channel, the first key
+  set of the trusted one by PUT KEY.
 
 The server side of TLS and HTTP is worked out here from the RFCs with the
 HMAC, SHA-256 and AES of the Python package 'cryptography' and the TS 102
@@ -146,6 +156,11 @@ def rec(t, frag):
     return bytes([t, 3, 3]) + len(frag).to_bytes(2, "big") + frag
 
 
+# the ServerHello's extensions: renegotiation_info (RFC 5746), and
+# max_fragment_length 2^10 as the card asks (RFC 6066 4)
+SERVER_EXT = bytes.fromhex("ff01000100" "0001000102")
+
+
 class Tls:
     def __init__(self, suite, psk=PSK):
         self.suite = suite
@@ -153,12 +168,12 @@ class Tls:
         self.transcript = b""
         self.cseq = self.sseq = 0
 
-    def protect(self, key, mackey, seq, t, data, iv):
+    def protect(self, key, mackey, seq, t, data, iv, extra_pad=0):
         m = hmac256(mackey, seq.to_bytes(8, "big") + bytes([t, 3, 3]) + len(data).to_bytes(2, "big") + data)
         if self.suite == 0x00B0:
             return rec(t, data + m)
         p = data + m
-        pad = (16 - (len(p) + 1) % 16) % 16
+        pad = (16 - (len(p) + 1) % 16) % 16 + 16 * extra_pad
         p += bytes([pad]) * (pad + 1)
         c = Cipher(algorithms.AES(key), modes.CBC(iv)).encryptor()
         return rec(t, iv + c.update(p) + c.finalize())
@@ -170,8 +185,10 @@ class Tls:
         self.cseq += 1
         return r
 
-    def server(self, t, data):
-        r = self.protect(self.skey, self.smac, self.sseq, t, data, bytes(range(0xA0, 0xB0)))
+    def server(self, t, data, extra_pad=0):
+        """a record of the server; extra_pad: blocks of padding beyond the
+        least (RFC 5246 6.2.3.2: up to 255 bytes)"""
+        r = self.protect(self.skey, self.smac, self.sseq, t, data, bytes(range(0xA0, 0xB0)), extra_pad)
         self.sseq += 1
         return r
 
@@ -182,9 +199,12 @@ class Tls:
         self.transcript += m
         return rec(22, m)
 
-    def server_flight1(self, hint=False):
+    def server_flight1(self, hint=False, ext=SERVER_EXT):
+        """ServerHello (with the extensions ext, None for none), the
+        identity hint, ServerHelloDone"""
         self.sr = bytes(range(0x70, 0x90))
-        msgs = hs(2, bytes([3, 3]) + self.sr + b"\x00" + self.suite.to_bytes(2, "big") + b"\x00")
+        msgs = hs(2, bytes([3, 3]) + self.sr + b"\x00" + self.suite.to_bytes(2, "big") + b"\x00"
+                  + (len(ext).to_bytes(2, "big") + ext if ext is not None else b""))
         if hint:
             msgs += hs(12, b"\x00\x04hint")
         msgs += hs(14, b"")
@@ -607,6 +627,266 @@ def store_data_psk(t, ch, name):
 session("PUT KEY, Triple DES DEK", 14, 1, 0x00AE, put_key_des, trig=TRIG41, psk=PSK41)
 session("STORE DATA of a PSK", 15, 2, 0x00AE, store_data_psk, trig=TRIG41, psk=PSK41B)
 session("PSK of STORE DATA", 16, 3, 0x00B0, get_data, trig=TRIG41, psk=PSK41C)
+
+
+# --------------------------------- the ServerHello's extensions (RFC 6066 4)
+def bad_hello(name, cntr, ch, ext, desc):
+    """a ServerHello with the extensions ext: the card's fatal alert desc in
+    plaintext, then CLOSE CHANNEL"""
+    t = Tls(0x00AE, PSK41C)
+    oc = proactive(0x40, 0x01, 0x82, CONN)
+    step(name + ": SMS-PP with the triggering parameters", envelope_sms(sms_packet(cntr, TRIG41)),
+         response(cntr, 0x00, b"").hex() + announce(oc))
+    fetch(name + ": OPEN CHANNEL", oc)
+    ch_hello = t.client_hello()
+    step(name + ": OPEN CHANNEL: TERMINAL RESPONSE", tr(0x40, 0x01, b"\x00", status(ch), tlv(0x35, b"\x03"),
+                                                         tlv(0x39, b"\x05\x78")), announce(first_send(ch, ch_hello)))
+    sent(name + ": ClientHello", ch, ch_hello)
+    alert = rec(21, bytes([2, desc]))
+    deliver(name + ": ServerHello", ch, t.server_flight1(False, ext), first_send(ch, alert))
+    sent(name + ": the alert", ch, alert, close_channel(ch))
+    fetch(name + ": CLOSE CHANNEL", close_channel(ch))
+    step(name + ": CLOSE CHANNEL: TERMINAL RESPONSE", tr(0x41, 0x00))
+
+
+# no max_fragment_length: records of 2^14 bytes the card cannot take,
+# handshake_failure (40)
+bad_hello("no max_fragment_length", 17, 1, bytes.fromhex("ff01000100"), 40)
+# another length than asked: illegal_parameter (47)
+bad_hello("max_fragment_length 2^11", 18, 2, bytes.fromhex("ff01000100" "0001000103"), 47)
+# an extension the card did not ask for: unsupported_extension (110)
+bad_hello("unasked extension", 19, 3, SERVER_EXT + bytes.fromhex("00170000"), 110)
+# renegotiation_info not empty: handshake_failure
+bad_hello("renegotiation_info", 20, 1, bytes.fromhex("ff0100020100" "0001000102"), 40)
+
+
+def long_padding(t, ch, name):
+    """the script in a record with 239 bytes of padding (RFC 5246 6.2.3.2),
+    then a record whose plaintext is more than 2^10 bytes: record_overflow
+    (22), the channel closed"""
+    script = tlv(0xAA, tlv(0x22, bytes.fromhex("80ca006600")))
+    rsp = (b"HTTP/1.1 200 OK\r\n" + PROTO + b"X-Admin-Next-URI: /server/adminagent?cmd=2\r\n"
+           + b"Content-Type: application/vnd.globalplatform.card-content-mgt;version=1.0\r\n"
+           + b"Content-Length: " + str(len(script)).encode() + b"\r\n\r\n" + script)
+    rstr = tlv(0xAB, bytes.fromhex("800101") + tlv(0x23, bytes([0x66, len(CRD)]) + CRD + b"\x90\x00"))
+    post2 = t.client(23, request(b"/server/adminagent?cmd=2", rstr, b"ok"))
+    deliver(name + ": a script, long padding", ch, t.server(23, rsp, extra_pad=14), first_send(ch, post2))
+    sent(name + ": POST with the response string", ch, post2)
+    alert = t.client(21, bytes([2, 22]))
+    deliver(name + ": 1025 bytes of plaintext", ch, t.server(23, b"x" * 1025), first_send(ch, alert))
+    sent(name + ": record_overflow", ch, alert, close_channel(ch))
+    fetch(name + ": CLOSE CHANNEL", close_channel(ch))
+    step(name + ": CLOSE CHANNEL: TERMINAL RESPONSE", tr(0x41, 0x00))
+
+
+def session_until_post(name, cntr, ch, suite, psk, trig):
+    t = Tls(suite, psk)
+    oc = proactive(0x40, 0x01, 0x82, CONN)
+    step(name + ": SMS-PP with the triggering parameters", envelope_sms(sms_packet(cntr, trig)),
+         response(cntr, 0x00, b"").hex() + announce(oc))
+    fetch(name + ": OPEN CHANNEL", oc)
+    handshake(name, ch, t, lambda t: t.client(23, request(URI)))
+    return t
+
+
+t = session_until_post("record_overflow", 21, 2, 0x00AE, PSK41C, TRIG41)
+long_padding(t, 2, "record_overflow")
+
+# a record longer than 2^10 + 2^8 + 48 bytes: record_overflow at its header,
+# without decrypting it (RFC 6066 4)
+t = session_until_post("long record", 22, 3, 0x00AE, PSK41C, TRIG41)
+big = bytes([23, 3, 3]) + (1400).to_bytes(2, "big") + bytes(1400)
+alert = t.client(21, bytes([2, 22]))
+name = "long record"
+step(name + ": Data available", data_available(3, len(big)), announce(receive_data(3, 200)))
+fetch(name + ": RECEIVE DATA", receive_data(3, 200))
+step(name + ": TERMINAL RESPONSE", tr(0x42, 0x00, b"\x00", tlv(0xB6, big[:200]), tlv(0xB7, b"\xff")),
+     announce(first_send(3, alert)))
+sent(name + ": record_overflow", 3, alert, close_channel(3))
+fetch(name + ": CLOSE CHANNEL", close_channel(3))
+step(name + ": CLOSE CHANNEL: TERMINAL RESPONSE", tr(0x41, 0x00))
+
+
+# ------------------------- targeted security domains (3.3.3.2, 3.6)
+from cryptography.hazmat.primitives.cmac import CMAC  # noqa: E402
+
+
+def cmac(key, data):
+    c = CMAC(algorithms.AES(key))
+    c.update(data)
+    return c.finalize()
+
+
+def kdf(key, constant, context, bits):
+    """SCP03 KDF in counter mode with CMAC (GP Amendment D 4.1.5)"""
+    out, i = b"", 1
+    while len(out) * 8 < bits:
+        out += cmac(key, bytes(11) + bytes([constant, 0]) + bits.to_bytes(2, "big") + bytes([i]) + context)
+        i += 1
+    return out[:bits // 8]
+
+
+class Scp03:
+    """an SCP03 session at security level 01 on the basic channel; the
+    card challenge from the sequence counter and the AID of the security
+    domain whose keys it uses (Amendment D 6.2.2.1)"""
+
+    def __init__(self, enc, mac, kvn, seq, aid, host_ch):
+        self.kvn, self.seq = kvn, seq.to_bytes(3, "big")
+        self.card_ch = kdf(enc, 0x02, self.seq + aid, 64)
+        ctx = host_ch + self.card_ch
+        self.s_mac = kdf(mac, 0x06, ctx, 128)
+        self.card_crypt = kdf(self.s_mac, 0x00, ctx, 64)
+        self.host_crypt = kdf(self.s_mac, 0x01, ctx, 64)
+        self.host_ch = host_ch
+        self.mcv = bytes(16)
+
+    def initialize_update(self):
+        return (bytes([0x80, 0x50, self.kvn, 0x00, 8]) + self.host_ch + b"\x00",
+                bytes(10) + bytes([self.kvn, 0x03, 0x70]) + self.card_ch + self.card_crypt + self.seq)
+
+    def wrap(self, ins, p1, p2, data, le=False):
+        hdr = bytes([0x84, ins, p1, p2, len(data) + 8])
+        self.mcv = cmac(self.s_mac, self.mcv + hdr + data)
+        return hdr + data + self.mcv[:8] + (b"\x00" if le else b"")
+
+
+def lv(v):
+    return bytes([len(v)]) + v
+
+
+def install_data(elf, module, aid, priv):
+    return lv(elf) + lv(module) + lv(aid) + lv(priv) + b"\x02\xc9\x00" + b"\x00"
+
+
+def aes_kcv(key):
+    return aes_ecb(key, b"\x01" * 16)[:3]
+
+
+def store_crt(kid, kvn, typ, key, kcv):
+    return tlv(0xB9, tlv(0x95, b"\x18") + tlv(0x80, bytes([typ])) + tlv(0x81, bytes([len(key)]))
+               + tlv(0x82, bytes([kid])) + tlv(0x83, bytes([kvn])) + tlv(0x84, kcv))
+
+
+def dgi(tag, v):
+    return tag.to_bytes(2, "big") + bytes([len(v)]) + v
+
+
+def capdu(apdu):
+    return tlv(0x22, apdu)
+
+
+SD_ELF, SD_MODULE = bytes.fromhex("a0000001515350"), bytes.fromhex("a000000151535041")
+SSDA, SSDB = bytes.fromhex("a0000001515344410a"), bytes.fromhex("a0000001515344410b")
+SSDC, SSDD = bytes.fromhex("a0000001515344410c"), bytes.fromhex("a0000001515344410d")
+ARA_M = bytes.fromhex("a00000015141434c00")
+ENCB, MACB, DEKB = bytes(range(0x10, 0x20)), bytes(range(0x20, 0x30)), bytes(range(0x30, 0x40))
+PSKD, DEKD = bytes(range(0x40, 0x50)), bytes(range(0x50, 0x60))
+
+
+def setup_sds(t, ch, name):
+    """by the ISD, trusted: four security domains; SSDB gets an SCP03 key
+    set, SSDD a PSK TLS key set only (STORE DATA under the DEK of the
+    session's PSK TLS key set, Triple DES CBC); SSDC goes to SSDB"""
+    enc = lambda v: cbc3(DEK41B, v)  # noqa: E731
+    cmds = b""
+    for aid in (SSDA, SSDB, SSDC, SSDD):
+        d = install_data(SD_ELF, SD_MODULE, aid, b"\x80\x00\x00")
+        cmds += capdu(bytes.fromhex("80e60c00") + bytes([len(d)]) + d)
+    d = lv(SSDB) + b"\x00" + lv(SSDC) + b"\x00\x00\x00"
+    cmds += capdu(bytes.fromhex("80e61000") + bytes([len(d)]) + d)
+    d = b"\x00\x00" + lv(SSDB) + b"\x00\x00\x00"
+    cmds += capdu(bytes.fromhex("80e62000") + bytes([len(d)]) + d)
+    crts = b"".join(store_crt(i + 1, 0x30, 0x88, k, aes_kcv(k)) for i, k in enumerate((ENCB, MACB, DEKB)))
+    d = dgi(0x00B9, crts) + b"".join(dgi(0x8113, enc(k)) for k in (ENCB, MACB, DEKB))
+    cmds += capdu(bytes.fromhex("80e28800") + bytes([len(d)]) + d)
+    d = b"\x00\x00" + lv(SSDD) + b"\x00\x00\x00"
+    cmds += capdu(bytes.fromhex("80e62000") + bytes([len(d)]) + d)
+    crts = (store_crt(1, 0x40, 0x85, PSKD, hashlib.sha1(PSKD).digest()[:3])
+            + store_crt(2, 0x40, 0x88, DEKD, aes_kcv(DEKD)))
+    d = dgi(0x00B9, crts) + dgi(0x8113, enc(PSKD)) + dgi(0x8113, enc(DEKD))
+    cmds += capdu(bytes.fromhex("80e28800") + bytes([len(d)]) + d)
+    rstr = tlv(0xAB, bytes.fromhex("800109") + tlv(0x23, b"\x90\x00"))
+    script_post(t, ch, name, tlv(0xAA, cmds), rstr)
+
+
+def targeted(t, ch, name, n, aid, script, status, rstr=b""):
+    """a remote APDU string for the security domain aid (None: no
+    X-Admin-Targeted-Application) and the POST with its status"""
+    uri = b"/server/t%d" % n
+    hdr = b"HTTP/1.1 200 OK\r\n" + PROTO + b"X-Admin-Next-URI: " + uri + b"\r\n"
+    if aid:
+        hdr += b"X-Admin-Targeted-Application: //aid/" + aid[:5].hex().upper().encode() + b"/" \
+            + aid[5:].hex().upper().encode() + b"\r\n"
+    rsp = (hdr + b"Content-Type: application/vnd.globalplatform.card-content-mgt;version=1.0\r\n"
+           + b"Content-Length: " + str(len(script)).encode() + b"\r\n\r\n" + script)
+    post = t.client(23, request(uri, rstr, status))
+    deliver(name + ": a string", ch, t.server(23, rsp), first_send(ch, post))
+    sent(name + ": POST", ch, post)
+
+
+session("security domains made", 23, 1, 0x00AE, setup_sds, trig=TRIG41, psk=PSK41C)
+name = "targets"
+t = session_until_post(name, 24, 2, 0x00AE, PSK41C, TRIG41)
+# 1a: SSDA, no key sets, associated with the ISD: trusted, GET STATUS needs
+# no secure channel; SSDA sees itself
+
+
+def tlv2(tag, v):
+    return (tag.to_bytes(2, "big") if tag > 0xFF else bytes([tag])) + bytes([len(v)]) + v
+
+
+ISD = bytes.fromhex("a000000151000000")
+entry = tlv2(0xE3, tlv2(0x4F, SSDA) + tlv2(0x9F70, b"\x07") + tlv2(0xC5, b"\x80\x00\x00") + tlv2(0xC4, SD_ELF)
+             + tlv2(0xCC, ISD))
+sc = tlv(0xAA, capdu(bytes.fromhex("80ca00e000")) + capdu(bytes.fromhex("80f24002024f0000")))
+targeted(t, 2, name + ": SSDA", 1, SSDA, sc, b"ok",
+         tlv(0xAB, bytes.fromhex("800102") + tlv(0x23, bytes.fromhex("e0009000")) + tlv(0x23, entry + b"\x90\x00")))
+# 2a: SSDB, its own SCP03 session opened in one string ...
+b = Scp03(ENCB, MACB, 0x30, 1, SSDB, bytes.fromhex("1122334455667788"))
+iu, iu_rsp = b.initialize_update()
+ea = b.wrap(0x82, 0x01, 0x00, b.host_crypt)
+targeted(t, 2, name + ": SSDB, INITIALIZE UPDATE, EXTERNAL AUTHENTICATE", 2, SSDB,
+         tlv(0xAA, capdu(iu) + capdu(ea)), b"ok",
+         tlv(0xAB, bytes.fromhex("800102") + tlv(0x23, iu_rsp + b"\x90\x00") + tlv(0x23, b"\x90\x00")))
+# ... goes on in the next string of the command session; a command without
+# its C-MAC is refused
+info = bytes.fromhex("c00401308810c00402308810c00403308810")
+targeted(t, 2, name + ": SSDB, C-MAC", 3, SSDB,
+         tlv(0xAA, capdu(b.wrap(0xCA, 0x00, 0xE0, b"", True)) + capdu(bytes.fromhex("80f24002024f0000"))), b"ok",
+         tlv(0xAB, bytes.fromhex("800102") + tlv(0x23, tlv(0xE0, info) + b"\x90\x00") + tlv(0x23, b"\x69\x82")))
+# a wrong C-MAC ends the secure channel (3.6): the next command too is refused
+bad = bytearray(b.wrap(0xCA, 0x00, 0xE0, b"", True))
+bad[-2] ^= 1
+targeted(t, 2, name + ": SSDB, wrong C-MAC", 4, SSDB, tlv(0xAA, capdu(bytes(bad))), b"ok",
+         tlv(0xAB, bytes.fromhex("800101") + tlv(0x23, b"\x69\x82")))
+targeted(t, 2, name + ": SSDB, after the error", 5, SSDB, tlv(0xAA, capdu(b.wrap(0xCA, 0x00, 0xE0, b"", True))),
+         b"ok", tlv(0xAB, bytes.fromhex("800101") + tlv(0x23, b"\x69\x82")))
+# 1b: SSDC, no key sets, associated with SSDB: SSDB's keys verify, the
+# commands go to SSDC (no key sets of its own)
+c = Scp03(ENCB, MACB, 0x30, 2, SSDB, bytes.fromhex("8877665544332211"))
+iu, iu_rsp = c.initialize_update()
+ea = c.wrap(0x82, 0x01, 0x00, c.host_crypt)
+targeted(t, 2, name + ": SSDC through SSDB", 6, SSDC,
+         tlv(0xAA, capdu(iu) + capdu(ea) + capdu(c.wrap(0xCA, 0x00, 0xE0, b"", True))), b"ok",
+         tlv(0xAB, bytes.fromhex("800103") + tlv(0x23, iu_rsp + b"\x90\x00") + tlv(0x23, bytes.fromhex("e0009000"))))
+# SSDD with a PSK TLS key set only: it cannot verify the string
+targeted(t, 2, name + ": SSDD", 7, SSDD, tlv(0xAA, capdu(bytes.fromhex("80ca00e000"))), b"security-error")
+# an application that is no security domain
+targeted(t, 2, name + ": ARA-M", 8, ARA_M, tlv(0xAA, capdu(bytes.fromhex("80ca00e000"))), b"not-a-security-domain")
+# the ISD, which unwraps the session: no secure channel in its strings
+targeted(t, 2, name + ": the ISD", 9, None, tlv(0xAA, capdu(bytes.fromhex("8050300008") + bytes(8) + b"\x00")),
+         b"ok", tlv(0xAB, bytes.fromhex("800101") + tlv(0x23, b"\x69\x85")))
+# trusted SSDA gets its first key set: PUT KEY under the DEK of the
+# session's PSK TLS key set (3.3.3.1, Triple DES CBC)
+keysA = [bytes(range(0x60 + 16 * k, 0x70 + 16 * k)) for k in range(3)]
+d = b"\x31" + b"".join(b"\x88\x11\x10" + cbc3(DEK41B, k) + b"\x03" + aes_kcv(k) for k in keysA)
+targeted(t, 2, name + ": SSDA, PUT KEY", 10, SSDA,
+         tlv(0xAA, capdu(bytes.fromhex("80d80081") + bytes([len(d)]) + d + b"\x00")
+             + capdu(bytes.fromhex("80ca00e000"))), b"ok",
+         tlv(0xAB, bytes.fromhex("800102") + tlv(0x23, b"\x31" + b"".join(aes_kcv(k) for k in keysA) + b"\x90\x00")
+             + tlv(0x23, tlv(0xE0, bytes.fromhex("c00401318810c00402318810c00403318810")) + b"\x90\x00")))
+end(name, 2, t)
 
 
 print("static const struct step {\n\tconst char *name;\n\tconst char *apdu;\n\tconst char *rsp;\n} steps[] = {")

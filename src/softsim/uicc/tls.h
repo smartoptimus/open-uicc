@@ -19,8 +19,10 @@
 #define SS_TLS_PSK_NULL_SHA256 0x00B0
 /* the plaintext of a record (max_fragment_length 2^10) */
 #define SS_TLS_FRAGMENT 1024
-/* a record the card takes: header, explicit IV, fragment, MAC, padding */
-#define SS_TLS_RECORD_MAX (5 + 16 + SS_TLS_FRAGMENT + 32 + 16)
+/* a record the card takes: header, explicit IV, fragment, MAC, padding of
+ * up to 256 bytes (RFC 6066 4: a larger one is refused with
+ * record_overflow, without decrypting it) */
+#define SS_TLS_RECORD_MAX (5 + 16 + SS_TLS_FRAGMENT + 32 + 256)
 #define SS_TLS_PSK_MAX 64
 #define SS_TLS_IDENTITY_MAX 128
 

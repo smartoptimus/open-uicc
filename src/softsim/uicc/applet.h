@@ -179,6 +179,29 @@ bool ss_gp_card_lifecycle_change(uint8_t state);
 /* the PSK of the ISD's PSK TLS key set kvn, key identifier kid (SCP81):
  * 0 with *len set, -1 if there is none */
 int ss_gp_psk(uint8_t kvn, uint8_t kid, uint8_t *psk, size_t *len);
+/* How a remote APDU string of an SCP81 session reaches the security domain
+ * aid that X-Admin-Targeted-Application names (GP Amendment B 3.3.3.2;
+ * the ISD unwraps the session): */
+enum ss_gp_target {
+	/* no such application: "unknown-application" */
+	SS_GP_TARGET_UNKNOWN,
+	/* an application that is no security domain:
+	 * "not-a-security-domain" */
+	SS_GP_TARGET_NOT_SD,
+	/* the ISD itself: trusted, no other secure channel in it */
+	SS_GP_TARGET_ISD,
+	/* no key sets, associated with the ISD: trusted (rule 1a) */
+	SS_GP_TARGET_TRUSTED,
+	/* no key sets: its associated security domain's secure channel
+	 * verifies the commands, *sc_rec that one (rule 1b) */
+	SS_GP_TARGET_ASSOCIATED_SC,
+	/* its own SCP02 or SCP03 secure channel verifies them (rule 2) */
+	SS_GP_TARGET_OWN_SC,
+	/* it cannot verify them (key sets of SCP81 only, or none to verify
+	 * with): "security-error" */
+	SS_GP_TARGET_SECURITY_ERROR,
+};
+int ss_gp_scp81_target(const uint8_t *aid, size_t aid_len, int *sc_rec);
 /* the value of the ISD's administration session parameters (TLV '85', GP
  * Amendment B 3.7.1) to v of *len bytes: 0 with *len set, -1 for none */
 int ss_gp_admin_params(uint8_t *v, size_t *len);

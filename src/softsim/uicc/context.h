@@ -59,6 +59,11 @@ struct ss_context {
 	 * a secured packet to the ISD's TAR, whose security replaces a secure
 	 * channel session */
 	bool remote_admin;
+	/* the context of an SCP81 command session whose commands the secure
+	 * channel of the security domain of registry record remote_sc_rec
+	 * verifies (GP Amendment B 3.3.3.2 rule 1b) */
+	bool remote_sc;
+	int remote_sc_rec;
 
 	/* script chaining (TS 102 226 5.2.1.4): the context of the remote
 	 * commands kept for the next script of the TAR, NULL for none */
