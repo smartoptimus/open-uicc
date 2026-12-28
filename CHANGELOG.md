@@ -716,3 +716,7 @@ CC BY-SA 4.0.
   files (checked against TS 102 241 and TS 102 221). Tests: `btlv_file` (the TLV, in two
   blocks), `uicc_fileview` (getTAGList of all tags, one by one, after the last one, with a
   wrong mode, on a transparent EF).
+- `tests/scp81`: an application asks for an administration session (a native module of the
+  test installed by RAM over SMS, calling `ss_scp81_request()` as HTTPAdministration does):
+  without parameters `6A80`, with them a whole session of the ISD, at its end `NO_ERROR` to
+  the application through `admin_report`.

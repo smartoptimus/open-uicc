@@ -990,6 +990,29 @@ step("SMS at SSDE's TAR: its secure channel", envelope_sms(sms_packet(28, script
      response(28, 0x00, sms_script_tar, tar=TAR_E).hex() + "9000")
 
 
+# ------------------- an application asks for a session (Amendment B 4)
+# a native application of scp81_test.c (module F0554943438101) installed by
+# RAM over SMS: its request ('3A') starts a session of its security domain,
+# the ISD; at its end NO_ERROR to it ('3C': one report, HTTP, ok)
+REQ_ELF, REQ_MODULE, REQ = (bytes.fromhex("f05549434381"), bytes.fromhex("f0554943438101"),
+                            bytes.fromhex("f055494343810101"))
+d = install_data(REQ_ELF, REQ_MODULE, REQ, b"\x00")
+script = tlv(0xAA, capdu(bytes.fromhex("80e60c00") + lv(d)))
+sms_script("SMS: INSTALL of the requesting application", 29, script,
+           tlv(0xAB, bytes.fromhex("800101") + tlv(0x23, b"\x90\x00")))
+name = "application's request"
+step(name + ": SELECT", "00a4040008" + REQ.hex(), "9000")
+step(name + ": no parameters", "803a000000", "6a80")
+oc = proactive(0x40, 0x01, 0x82, CONN)
+step(name + ": the request", "803a0000" + lv(TRIG41).hex(), announce(oc))
+fetch(name + ": OPEN CHANNEL", oc)
+t = Tls(0x00AE, PSK41C)
+handshake(name, 1, t, lambda t: t.client(23, request(URI)))
+get_data(t, 1, name)
+end(name, 1, t)
+step(name + ": the report", "803c000003", "010101" + "9000")
+
+
 print("static const struct step {\n\tconst char *name;\n\tconst char *apdu;\n\tconst char *rsp;\n} steps[] = {")
 for name, apdu, rsp in steps:
     r = f'"{rsp}"' if rsp else "NULL"

@@ -24,7 +24,11 @@
  *   parameters in two STORE DATA commands, PUT KEY under a Triple DES DEK
  *   and STORE DATA of a PSK in sessions, sessions with the new PSKs;
  * - TLS: the ServerHello's extensions checked, record lengths;
- * - targeted security domains: command sessions of each kind of target.
+ * - targeted security domains: command sessions of each kind of target;
+ * - a Supplementary Security Domain's own sessions and RAM by SMS to its
+ *   TAR;
+ * - an application that asks for a session (Amendment B 4): NO_ERROR to it
+ *   at the end.
  *
  * live.py with scp81_live.c runs sessions against OpenSSL instead.
  *
@@ -42,6 +46,8 @@
 #include <string.h>
 #include <open-uicc/softsim/softsim.h>
 #include <open-uicc/softsim/utils.h>
+#include <open-uicc/softsim/applet.h>
+#include "src/softsim/uicc/scp81.h"
 #include "vectors.h"
 
 extern uint32_t ss_log_mask;
@@ -81,6 +87,92 @@ static bool matches(const char *got, const char *want)
 	return true;
 }
 
+/* ------------------------------------------------------------------------
+ * A native application that asks for an administration session of its
+ * security domain (GP Amendment B 4, as HTTPAdministration does):
+ *   '3A': the triggering parameters in the data, ss_scp81_request()
+ *   '3C': the reports so far: their number, the last kind and outcome
+ * ---------------------------------------------------------------------- */
+static uint8_t reports, report_kind, report_ok;
+
+static uint16_t req_install(const uint8_t *aid, size_t aid_len, const uint8_t *params, size_t params_len)
+{
+	(void)aid;
+	(void)aid_len;
+	(void)params;
+	(void)params_len;
+	return 0x9000;
+}
+
+static uint16_t req_select(void **priv, const uint8_t *aid, size_t aid_len, uint8_t *rsp, size_t *rsp_len)
+{
+	(void)aid;
+	(void)aid_len;
+	(void)rsp;
+	*priv = &reports;
+	*rsp_len = 0;
+	return 0x9000;
+}
+
+static void req_deselect(void *priv)
+{
+	(void)priv;
+}
+
+static uint16_t req_process(void *priv, struct ss_applet_cmd *cmd)
+{
+	static const uint8_t aid[] = { 0xf0, 0x55, 0x49, 0x43, 0x43, 0x81, 0x01, 0x01 };
+	uint16_t sw;
+
+	(void)priv;
+	switch (cmd->ins) {
+	case 0x3A:
+		sw = ss_scp81_request(aid, sizeof(aid), SS_SCP81_REPORT_HTTP, cmd->data, cmd->lc);
+		return sw ? sw : 0x9000;
+	case 0x3C:
+		cmd->rsp[0] = reports;
+		cmd->rsp[1] = report_kind;
+		cmd->rsp[2] = report_ok;
+		cmd->rsp_len = 3;
+		return 0x9000;
+	default:
+		return 0x6D00;
+	}
+}
+
+static void req_uninstall(const uint8_t *aid, size_t aid_len)
+{
+	(void)aid;
+	(void)aid_len;
+}
+
+static void req_report(const uint8_t *aid, size_t aid_len, uint8_t kind, bool ok)
+{
+	(void)aid;
+	(void)aid_len;
+	reports++;
+	report_kind = kind;
+	report_ok = ok;
+}
+
+static const struct ss_applet_ops req_ops = {
+	.install = req_install,
+	.select = req_select,
+	.deselect = req_deselect,
+	.process = req_process,
+	.uninstall = req_uninstall,
+	.admin_report = req_report,
+};
+
+static const struct ss_applet_module req_module = {
+	.name = "requester",
+	.elf_aid = { 0xf0, 0x55, 0x49, 0x43, 0x43, 0x81 },
+	.elf_aid_len = 6,
+	.module_aid = { 0xf0, 0x55, 0x49, 0x43, 0x43, 0x81, 0x01 },
+	.module_aid_len = 7,
+	.ops = &req_ops,
+};
+
 int main(void)
 {
 	static char hex[2 * 600 + 1];
@@ -91,6 +183,7 @@ int main(void)
 	setvbuf(stdout, NULL, _IONBF, 0);
 	/* SCP81_LOG in the environment: the card's log */
 	ss_log_mask = getenv("SCP81_LOG") ? ~0u : 0;
+	assert(ss_applet_register_module(&req_module) == 0);
 	ctx = ss_new_ctx();
 	ss_reset(ctx);
 	for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
