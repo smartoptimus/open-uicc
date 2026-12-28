@@ -108,3 +108,7 @@ int ss_aka_gsm(const struct ss_milenage_key *key, const uint8_t rand[16], uint8_
 
 int ss_milenage_usim_check(const struct ss_milenage_key *key, struct ss_milenage_seq *seq,
 			   struct ss_milenage_result *res, const uint8_t rand[16], const uint8_t autn[16]);
+
+/*! IK = f4K(RAND) with the algorithm of the key, before AUTN is checked
+ *  (the MAC modification of GBA_U, TS 33.220 5.3.2); 0 or -1 */
+int ss_aka_ik(const struct ss_milenage_key *key, const uint8_t rand[16], uint8_t ik[16]);

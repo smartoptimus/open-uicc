@@ -303,3 +303,17 @@ out:
 	ss_ct_memzero(xmac, sizeof(xmac));
 	return rc;
 }
+
+int ss_aka_ik(const struct ss_milenage_key *key, const uint8_t rand[16], uint8_t ik[16])
+{
+	uint8_t opc[32], res[16], ck[16], ak[6], res_len;
+	int rc = -1;
+
+	if (derive_opc(key, opc) == 0 && f2345(key, opc, rand, res, &res_len, ck, ik, ak, NULL) == 0)
+		rc = 0;
+	ss_ct_memzero(opc, sizeof(opc));
+	ss_ct_memzero(res, sizeof(res));
+	ss_ct_memzero(ck, sizeof(ck));
+	ss_ct_memzero(ak, sizeof(ak));
+	return rc;
+}

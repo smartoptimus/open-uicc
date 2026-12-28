@@ -37,6 +37,7 @@
 #include "sw.h"
 #include "uicc_auth.h"
 #include "uicc_eap.h"
+#include "uicc_gba.h"
 #include "uicc_lchan.h"
 #include "uicc_pin.h"
 #include "utils.h"
@@ -50,14 +51,19 @@
 #define CONSTS_FILE_LEN (5 * 16 + 5)
 #define SEQ_FILE_FID_BASE 0xA100
 #define UST_FID 0x6F38
+#define IST_FID 0x6F07
 #define SEQ_LEN 8
 
 /* Authentication context, P2 b3..b1 (TS 31.102 table 7.1.2-1) */
 #define CTX_GSM 0x00
 #define CTX_3G 0x01
+#define CTX_GBA 0x04
 
 /* Service 27 of the UST: byte 4, bit b3 */
 #define UST_SERVICE_GSM_ACCESS 27
+/* GBA: service 68 of the USIM, 2 of the ISIM */
+#define UST_SERVICE_GBA 68
+#define IST_SERVICE_GBA 2
 
 #define TAG_SUCCESS 0xDB
 #define TAG_SYNC_FAILURE 0xDC
@@ -102,14 +108,15 @@ static int check_application(const struct ss_lchan *lchan, enum app *app)
 	return 0;
 }
 
-/* Whether a service is available in EF.UST of the active USIM */
-static bool ust_service(const struct ss_lchan *lchan, unsigned int service)
+/* Whether a service is available in the service table of the active
+ * application (EF.UST of the USIM, EF.IST of the ISIM) */
+static bool table_service(const struct ss_lchan *lchan, uint16_t fid, unsigned int service)
 {
 	struct ss_list path;
 	struct ss_buf *byte = NULL;
 	bool on = false;
 
-	if (ss_fs_utils_path_select(&path, &lchan->adf_path) == 0 && ss_fs_select(&path, UST_FID) == 0)
+	if (ss_fs_utils_path_select(&path, &lchan->adf_path) == 0 && ss_fs_select(&path, fid) == 0)
 		byte = ss_storage_read_file(&path, (service - 1) / 8, 1);
 	if (byte) {
 		on = (byte->data[0] >> ((service - 1) % 8)) & 1;
@@ -117,6 +124,11 @@ static bool ust_service(const struct ss_lchan *lchan, unsigned int service)
 	}
 	ss_path_reset(&path);
 	return on;
+}
+
+static bool ust_service(const struct ss_lchan *lchan, unsigned int service)
+{
+	return table_service(lchan, UST_FID, service);
 }
 
 /* Read a whole internal file of the MF into out (exactly len bytes, more
@@ -473,6 +485,17 @@ int ss_uicc_auth_aka(int app, const uint8_t rand[16], const uint8_t autn[16], st
 	return rc;
 }
 
+int ss_uicc_auth_ik(int app, const uint8_t rand[16], uint8_t ik[16])
+{
+	struct ss_milenage_key key;
+	int rc = load_key(&key, (enum app)app);
+
+	if (rc == 0)
+		rc = ss_aka_ik(&key, rand, ik);
+	ss_memzero(&key, sizeof(key));
+	return rc < 0 ? -1 : 0;
+}
+
 int ss_uicc_auth_gsm(int app, const uint8_t rand[16], uint8_t sres[4], uint8_t kc[8])
 {
 	struct ss_milenage_key key;
@@ -511,12 +534,21 @@ int ss_uicc_auth_cmd_authenticate_even_fn(struct ss_apdu *apdu)
 	if (app == APP_USIM)
 		gsm_access = ust_service(apdu->lchan, UST_SERVICE_GSM_ACCESS);
 	context = apdu->hdr.p2 & 0x07;
-	/* TS 31.102 7.1.1: the other contexts (VGCS/VBS, GBA, MBMS, local key
-	 * establishment) and GSM without service 27 are not supported ('9864');
-	 * '03' and '07' are RFU */
+	/* TS 31.102 7.1.1: the contexts VGCS/VBS and GSM without service 27
+	 * are not supported ('9864'), MBMS and local key establishment come
+	 * with the ODD instruction; '03' and '07' are RFU */
 	if (context == 0x03 || context == 0x07) {
 		apdu->sw = SS_SW_ERR_P1P2;
 		return 0;
+	}
+	/* GBA (TS 31.102 7.1.1.4, 7.1.1.5; TS 31.103 7.1.1.2, 7.1.1.3) */
+	if (context == CTX_GBA) {
+		if (!(app == APP_USIM ? ust_service(apdu->lchan, UST_SERVICE_GBA) :
+					table_service(apdu->lchan, IST_FID, IST_SERVICE_GBA))) {
+			apdu->sw = SS_SW_ERR_AUTH_CONTEXT;
+			return 0;
+		}
+		return ss_uicc_gba_authenticate(apdu, (int)app);
 	}
 	if (!(context == CTX_3G || (context == CTX_GSM && gsm_access))) {
 		apdu->sw = SS_SW_ERR_AUTH_CONTEXT;

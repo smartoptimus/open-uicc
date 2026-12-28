@@ -162,7 +162,7 @@ int main(void)
 	expect(ctx, "READ BINARY EF.DOMAIN (SFI 05)", "00b0850040", "8021" DOMAIN "ff", 0x9000);
 	expect(ctx, "READ RECORD EF.IMPU 1 (SFI 04)", "00b2012440", "8035" IMPU "ff", 0x9000);
 	expect(ctx, "READ BINARY EF.AD (SFI 03)", "00b0830004", "00000002", 0x9000);
-	expect(ctx, "READ BINARY EF.IST (SFI 07)", "00b0870001", "01", 0x9000);
+	expect(ctx, "READ BINARY EF.IST (SFI 07)", "00b0870001", "03", 0x9000);
 	expect(ctx, "SELECT EF.P-CSCF", "00a40004026f09", NULL, 0x9000);
 	expect(ctx, "READ RECORD EF.P-CSCF 1", "00b2010440",
 	       "802800"

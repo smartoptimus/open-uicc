@@ -93,6 +93,7 @@ values change the behaviour of the card.
 | `3f00/7f20/6f07`, `6f38`, `6fae` | EF.IMSI, EF.SST, EF.Phase | The SIM's IMSI (test profile: the USIM's, 001010000000001), services (1 CHV1 disable, 7 PLMN selector, 17 SPN, 25–27 data download and menu selection, 29 proactive SIM, 38 GPRS), phase `03` (phase 2, PROFILE DOWNLOAD required). EF.LP, EF.Kc, EF.PLMNsel, EF.HPPLMN, EF.SPN, EF.BCCH, EF.ACC, EF.FPLMN, EF.LOCI, EF.AD, EF.KcGPRS, EF.LOCIGPRS hold the values of TS 51.011 for a new card; the access conditions are those of TS 51.011 by records 2, 4 and 5 of the MF's EF.ARR | TS 51.011 §10.3 |
 | `3f00/7ff0/6f07` | EF.IMSI | Subscriber identity | TS 31.102 §4.2.2 |
 | `3f00/7ff0/6f38` | EF.UST | Services of the USIM. Service 27 (GSM access): AUTHENTICATE in the GSM context is refused (`9864`, security context not supported) without it, and the 3G context returns Kc only with it | TS 31.102 §4.2.8, §7.1.2 |
+| `3f00/7ff0/6fd6`, `6fda` | EF.GBABP, EF.GBANL | GBA_U of the USIM (UST service 68): RAND of the last bootstrapping (B-TID and key lifetime written by the ME), the NAF_IDs with their B-TID (2 records of 100 bytes) | TS 31.102 §4.2.79, §4.2.83 |
 | `3f00/7ff0/6f38` (services 122–126) | EF.UST | 122 5GS mobility management information, 123 5G security parameters, 124 subscription identifier privacy, 125 SUCI calculated by the USIM (GET IDENTITY answers `6985` without 124 and 125), 126 UAC access identities. The file has 17 bytes (services up to 136) | TS 31.102 §4.2.8, §7.5 |
 | `3f00/7ff0/5fc0/4f0a` | EF.Routing_Indicator | Routing indicator in the SUCI, bytes 1–2 coded as in TS 24.501. Default `F0FF FFFF` = `0` | TS 31.102 §4.4.11.11 |
 | `3f00/7ff0/5fc0/4f01`–`4f06` | DF.5GS | 5GS location information (3GPP, non-3GPP), NAS security contexts, 5G authentication keys, UAC access identities. Written by the terminal; the card does not interpret them | TS 31.102 §4.4.11 |
@@ -101,6 +102,7 @@ values change the behaviour of the card.
 | `3f00/7ff0/6f39` | EF.ACM | Accumulated call meter: cyclic, 5 records of 3 bytes, SFI `1C`; READ, UPDATE and INCREASE with PIN1 (record 8 of the USIM's EF.ARR: INCREASE by a rule on the command header `32`). DF_GSM `6f39` is its link EF (record 9 of the MF's EF.ARR) | TS 31.102 §4.2.9; TS 51.011 §10.3.17 |
 | `3f00/7ff0/6f42` | EF.SMSP | SMS parameters, service centre address; READ and UPDATE with PIN1 | TS 31.102 §4.2.27 |
 | `3f00/7ff1/6f02`, `6f04`, `6f03` | EF.IMPI, EF.IMPU, EF.DOMAIN | IMS identities | TS 31.103 §4.2 |
+| `3f00/7ff1/6fd5`, `6fd7` | EF.GBABP, EF.GBANL | GBA_U of the ISIM (IST service 2): RAND of the last bootstrapping (B-TID and key lifetime written by the ME), the NAF_IDs with their B-TID (2 records of 100 bytes) | TS 31.103 §4.2.9, §4.2.10 |
 | `3f00/2f00` (template `73`) | EF.DIR | The EAP clients of an application: EAP types `80`, their DF_EAPs `81` (2 bytes each, in the same order), a label `82`. AUTHENTICATE takes EAP packets only with one of these DFs current. The test profile: the ISIM with EAP-SIM (18) in `5F30`, EAP-AKA (23) in `5F40`, EAP-AKA' (50) in `5F41`; records of 50 bytes | TS 102 310 §5.2 |
 | `3f00/7ff1/5f30`, `5f40`, `5f41` | DF_EAP | EF.EAPKEYS `4F01` (MSK `80`, EMSK `81` of the last authentication, written by the card), EF.EAPSTATUS `4F02`, EF.PUId `4F03` (permanent user name: `1`, `0` or `6` and the IMSI, TS 23.003 §14.2, §19.3.2), EF.Ps `4F04`, EF.CurID `4F20`, EF.ReID `4F21`, EF.Realm `4F22` (`wlan.mnc001.mcc001.3gppnetwork.org`; for EAP-AKA' `nai.epc.…`). The identity is user name, `@` and realm. The keys of the ISIM (`a001` or `a012`); EAP-SIM uses its GSM context (TS 33.102 §6.8.1.2) | TS 102 310 §7 |
 | `3f00/7ff2` | ADF.CSIM | The cdma2000 application (AID `A0000003431002FFFFFFFF8907090000`): its commands work with the current file in it and PIN1. A wrong MAC-A of the AKA answers `9862` as in the USIM; on the GSM interface (class `A0`) the same ADF is DF_CDMA `7F25` of the R-UIM (C.S0023), whose failed authentications answer `9804`. The test profile has the mandatory EFs of C.S0065 §5.2 and EF.SPN, EF.3GCIK, EF.ARR | 3GPP2 C.S0065-C |
@@ -666,6 +668,18 @@ security domain's record, then from the ISD's, the parameters it does not carry;
 every record taken, STORE DATA for a further Supplementary Security Domain gets `6A84`.
 
 Default: none (all `FF`).
+
+#### `3f00/a023`: GBA_U keys (USIM and ISIM)
+
+Linear fixed, 8 records of 40 bytes, secret (EF.ARR record 7), written by AUTHENTICATE in
+the GBA context (`uicc_gba.c`). Record 1 belongs to the USIM, record 2 to the ISIM: state
+(`01` Ks valid, `FF` none), Ks = CK || IK (32 bytes), options (`00`: the MAC modification
+of TS 33.220 5.3.2 with SHA-256; `01`: with SHA-1, for a BSF and HSS that do not use
+SHA-256). Records 3 to 8 hold the Ks_int_NAF: application (`00` USIM, `01` ISIM, `FF`
+free), the record of EF.GBANL, a use counter (4 bytes, the largest is the most recent),
+the key (32 bytes).
+
+Default: no Ks, SHA-256 for both.
 
 #### `3f00/a020`: key sets of the Supplementary Security Domains
 

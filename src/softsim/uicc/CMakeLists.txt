@@ -31,6 +31,7 @@ set(uicc_collection
 	uicc_csim_services.c
 	uicc_csim_otasp.c
 	uicc_eap.c
+	uicc_gba.c
 	uicc_suci.c
 	uicc_term_cap.c
 	uicc_cat.c

@@ -72,7 +72,7 @@ ETSI TS 1xx xxx).
 | [3GPP TS 24.229](https://www.3gpp.org/ftp/Specs/archive/24_series/24.229/24229-hj0.zip) | V17.19.0 | IP multimedia call control protocol based on SIP and SDP; Stage 3 | ISIM data |
 | [3GPP TS 24.501](https://www.3gpp.org/ftp/Specs/archive/24_series/24.501/24501-hi1.zip) | V17.18.1 | Non-Access-Stratum (NAS) protocol for 5G System (5GS); Stage 3 | SUCI coding (`uicc_suci.c`) |
 | [3GPP TS 33.102](https://www.3gpp.org/ftp/Specs/archive/33_series/33.102/33102-h00.zip) | V17.0.0 | 3G security; Security architecture | AKA, SQN management of Annex C (`uicc_auth.c`) |
-| [3GPP TS 33.220](https://www.3gpp.org/ftp/Specs/archive/33_series/33.220/33220-h40.zip) | V17.4.0 | Generic Authentication Architecture (GAA); Generic Bootstrapping Architecture (GBA) | GBA context |
+| [3GPP TS 33.220](https://www.3gpp.org/ftp/Specs/archive/33_series/33.220/33220-h40.zip) | V17.4.0 | Generic Authentication Architecture (GAA); Generic Bootstrapping Architecture (GBA) | GBA_U: the MAC modification (5.3.2), the KDF and the NAF specific keys (Annex B) (`uicc_gba.c`, `tests/gba`) |
 | [3GPP TS 33.402](https://www.3gpp.org/ftp/Specs/archive/33_series/33.402/33402-h00.zip) | V17.0.0 | 3GPP System Architecture Evolution (SAE); Security aspects of non-3GPP accesses | EAP-AKA' key derivation |
 | [3GPP TS 33.501](https://www.3gpp.org/ftp/Specs/archive/33_series/33.501/33501-hg0.zip) | V17.16.0 | Security architecture and procedures for 5G system | SUCI ECIES profiles A and B of Annex C (`uicc_suci.c`) |
 | [3GPP TS 34.108](https://www.3gpp.org/ftp/Specs/archive/34_series/34.108/34108-f20.zip) | V15.2.0 | Common test environments for User Equipment (UE); Conformance testing | XOR test algorithm (`auth_xor`) |

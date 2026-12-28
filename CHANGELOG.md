@@ -731,3 +731,14 @@ CC BY-SA 4.0.
   hold; before, the first one decided. Tests: `admin` (files with compact and expanded
   rules, the example of E.2.3, an OR of two sets, a malformed compact rule, a CREATE FILE
   with two formats), `fs_unit`.
+- GBA_U in the USIM and the ISIM (3GPP TS 31.102 7.1.1.4, 7.1.1.5, 7.1.2.3, 7.1.2.4; TS
+  31.103 7.1.1.2, 7.1.1.3; TS 33.220 5.3.2, Annex B): AUTHENTICATE in the GBA context.
+  Bootstrapping Mode: MAC = MAC* ⊕ Trunc(SHA-256(IK)) (or SHA-1, an option of the card),
+  then AUTN as in the 3G or IMS AKA context; Ks = CK || IK kept in the new internal EF
+  `a023`, RAND written into EF.GBABP, RES with its last bit flipped, AUTS on a
+  synchronisation failure. NAF Derivation Mode: Ks_ext_NAF = KDF(Ks, "gba-me", RAND, IMPI,
+  NAF_Id) returned, Ks_int_NAF ("gba-u") kept, EF.GBANL with the NAF_ID and the B-TID of
+  EF.GBABP in the record of that NAF_ID, a free one, or the one whose Ks_int_NAF was used
+  least recently; `6985` without bootstrapped key material. `ss_aka_ik()` computes IK
+  before AUTN is checked. Profile: EF.GBABP and EF.GBANL in ADF.USIM (UST service 68) and
+  ADF.ISIM (IST service 2), EF `a023`. Tests: `tests/gba` against a BSF and NAFs in Python.

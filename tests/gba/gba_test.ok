@@ -1,0 +1,42 @@
+SELECT ADF.USIM: 9000
+NAF derivation before a bootstrapping: 6985
+wrong MAC*: 9862
+MAC* of SHA-1 on a card set up for SHA-256: 9862
+Bootstrapping Mode: 9000
+SELECT EF.GBABP: 9000
+READ BINARY EF.GBABP: RAND stored by the USIM: 9000
+UPDATE BINARY EF.GBABP: B-TID and key lifetime: 9000
+NAF Derivation Mode, NAF 1: 9000
+SELECT EF.GBANL: 9000
+EF.GBANL record 1: NAF 1 with the B-TID: 9000
+NAF 2: 9000
+EF.GBANL record 2: NAF 2: 9000
+NAF 1 again: its record, now the newest: 9000
+NAF 3: no free record, the one of NAF 2 used least recently: 9000
+EF.GBANL record 1: NAF 1: 9000
+EF.GBANL record 2: NAF 3: 9000
+another IMPI: 9000
+Bootstrapping Mode, the SQN again: AUTS: 9000
+NAF 2 with the key material kept: 9000
+Bootstrapping Mode again: 9000
+SELECT EF.GBABP again: 9000
+READ BINARY EF.GBABP: the new RAND: 9000
+NAF 1 with the new Ks, no B-TID yet: 9000
+SELECT EF.GBANL again: 9000
+EF.GBANL record 1: NAF 1, empty B-TID: 9000
+Bootstrapping Mode with a RAND of 15 bytes: 6700
+GBA with another tag: 6a80
+context 2 (VGCS/VBS): not supported: 9864
+VERIFY ADM: 9000
+SELECT MF: 9000
+SELECT a023: 9000
+UPDATE RECORD 2 of a023: the ISIM with SHA-1: 9000
+SELECT ADF.ISIM: 9000
+ISIM: NAF derivation without a bootstrapping: 6985
+ISIM: a MAC* of SHA-256 on a card set up for SHA-1: 9862
+ISIM: Bootstrapping Mode, SHA-1: 9000
+ISIM: NAF derivation, its own Ks: 9000
+SELECT EF.GBANL of the ISIM: 9000
+ISIM EF.GBANL record 1: 9000
+ISIM: context 2 (HTTP Digest): not supported: 9864
+done

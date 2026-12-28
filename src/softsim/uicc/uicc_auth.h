@@ -29,3 +29,6 @@ int ss_uicc_auth_cmd_authenticate_even_fn(struct ss_apdu *apdu);
 int ss_uicc_auth_app(const struct ss_lchan *lchan, int *app);
 int ss_uicc_auth_aka(int app, const uint8_t rand[16], const uint8_t autn[16], struct ss_milenage_result *res);
 int ss_uicc_auth_gsm(int app, const uint8_t rand[16], uint8_t sres[4], uint8_t kc[8]);
+/* IK = f4K(RAND) with the keys of the application, AUTN not checked (the
+ * MAC modification of GBA_U); 0 or -1 */
+int ss_uicc_auth_ik(int app, const uint8_t rand[16], uint8_t ik[16]);
