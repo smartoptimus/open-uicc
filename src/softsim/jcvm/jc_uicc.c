@@ -88,6 +88,8 @@ struct jc_fview {
 	uint8_t ctx;
 	uint8_t event;
 	struct ss_fileview *fv;
+	/* getTAGList(): the index of the next tag for BER_TLV_ACC_MODE_NEXT */
+	uint16_t tag_next;
 };
 
 /* ------------------------------------------------------------------------
@@ -946,11 +948,98 @@ static int bt_retrieve(ARGS)
 	return 0;
 }
 
-static int bt_unsupported(ARGS)
+#define BER_TLV_ACC_MODE_FIRST 0x80
+#define BER_TLV_ACC_MODE_NEXT 0x00
+#define TAG_LIST 0x5C
+
+/* getTAGList(byte mode, int[] resp, short off, short len) (TS 102 241
+ * BERTLVFileView): the top level tags of the file (RETRIEVE DATA of the tag
+ * list '5C', TS 102 221 11.3.0) into resp, from the first one or after the
+ * last one given before; the number of tags left */
+static int bt_taglist(ARGS)
 {
-	(void)a;
-	(void)r;
-	return jc_throw(vm, JC_EXC_UICC, UE_COMMAND_INCOMPATIBLE);
+	struct ss_fileview *fv;
+	struct jc_fview *v;
+	struct jc_obj *o;
+	uint8_t mode = (uint8_t)a[1], *d, *buf, tl[4];
+	int16_t roff = a[3], rlen = a[4];
+	uint16_t al, sw;
+	size_t n, total = 0, pos, len = 0, skip, idx = 0, i;
+	uint32_t tag = 0;
+	uint8_t want = 0, got = 0;
+	bool first = true;
+
+	if (jc_any_array(vm, jc_arg_ref(a, 2), JC_ACC_WRITE, &d, &al, &o) < 0)
+		return -1;
+	if (o->type != JC_T_INT)
+		return jc_throw(vm, JC_EXC_SECURITY, 0);
+	if (jc_check_range(vm, roff, rlen, al) < 0)
+		return -1;
+	fv = fv_get(vm, jc_arg_ref(a, 0));
+	if (!fv)
+		return -1;
+	for (v = vm->fviews; v && v->obj != jc_arg_ref(a, 0); v = v->next)
+		;
+	if (mode != BER_TLV_ACC_MODE_FIRST && mode != BER_TLV_ACC_MODE_NEXT)
+		return jc_throw(vm, JC_EXC_UICC, UE_INVALID_MODE);
+	if (mode == BER_TLV_ACC_MODE_NEXT && v)
+		idx = v->tag_next;
+	buf = SS_ALLOC_N(256);
+	if (!buf)
+		return jc_throw(vm, JC_EXC_SYSTEM, JC_SE_NO_RESOURCE);
+	/* the TLV '5C' block by block: its tags one after the other */
+	for (;;) {
+		n = 256;
+		sw = ss_fv_retrieve_data(fv, TAG_LIST, first, buf, &n);
+		if (sw != 0x9000 && sw != 0x62F1) {
+			SS_FREE(buf);
+			return sw_throw(vm, sw, false);
+		}
+		pos = 0;
+		if (first) {
+			/* '5C' and its length */
+			skip = n >= 2 && buf[1] > 0x80 ? 2u + (buf[1] & 0x7F) : 2u;
+			if (n < skip || buf[0] != TAG_LIST) {
+				SS_FREE(buf);
+				return jc_throw(vm, JC_EXC_UICC, UE_INTERNAL_ERROR);
+			}
+			pos = skip;
+		}
+		for (; pos < n; pos++) {
+			/* a tag of one byte, or '9F'/'BF' and one or two more
+			 * (TS 102 221 11.3.0) */
+			if (!want) {
+				tag = 0;
+				got = 0;
+				want = (buf[pos] & 0x1F) == 0x1F ? 2 : 1;
+			}
+			tag = tag << 8 | buf[pos];
+			got++;
+			if (got == 2 && (buf[pos] & 0x80))
+				want = 3;
+			if (got < want)
+				continue;
+			want = 0;
+			if (total >= idx && len < (size_t)rlen) {
+				for (i = 0; i < 4; i++)
+					tl[i] = (uint8_t)(tag >> (24 - 8 * i));
+				if (jc_heap_write(vm, o, d + 4 * ((size_t)roff + len), tl, 4, false) < 0) {
+					SS_FREE(buf);
+					return -1;
+				}
+				len++;
+			}
+			total++;
+		}
+		first = false;
+		if (sw == 0x9000)
+			break;
+	}
+	SS_FREE(buf);
+	if (v)
+		v->tag_next = (uint16_t)(idx + len);
+	jc_ret_int(r, total > idx + len ? (int32_t)(total - idx - len) : 0);
+	return 0;
 }
 
 /* setData(int tag, byte mode, int valueFieldLength, byte[] data, short
@@ -1666,7 +1755,7 @@ const struct jc_native jc_natives_uicc[] = {
 	V("deactivateFile()V", fv_deactivate),
 	V("activateFile()V", fv_activate),
 	V("retrieveData(II[BSS)I", bt_retrieve),
-	V("getTAGList(B[ISS)I", bt_unsupported),
+	V("getTAGList(B[ISS)I", bt_taglist),
 	V("setData(IBI[BSS)I", bt_set),
 	V("deleteData(I)V", bt_delete),
 	V("createFile(Luicc/toolkit/ViewHandler;)V", adm_create),

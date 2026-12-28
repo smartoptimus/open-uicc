@@ -16,7 +16,7 @@ What the card does
 - File system: MF, DFs, ADFs; transparent, linear fixed, cyclic and BER-TLV EFs;
   selection by FID, path, SFI and DF name (also right-truncated).
 - SELECT, STATUS, READ/UPDATE BINARY, READ/UPDATE/SEARCH RECORD, INCREASE, RETRIEVE
-  DATA and SET DATA (multi block), DEACTIVATE/ACTIVATE FILE.
+  DATA and SET DATA (multi block; the tag list as the TLV `5C`), DEACTIVATE/ACTIVATE FILE.
 - CREATE FILE (with filling and repeat patterns), DELETE FILE, RESIZE FILE, TERMINATE
   EF, TERMINATE DF, TERMINATE CARD USAGE.
 - Access rules by reference to EF.ARR, also by SE ID (SE00/SE01 from the application

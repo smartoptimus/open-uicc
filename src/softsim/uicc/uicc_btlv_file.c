@@ -389,9 +389,11 @@ static int prologue(struct ss_apdu *apdu, enum btlv_block *block, enum ss_access
 	return 0;
 }
 
-/* Copy the bytes [start, start + len) of the list of tags into out */
-static int tag_list_chunk(const struct ss_list *path, size_t file_len, size_t start, size_t len, uint8_t *out,
-			  size_t *list_len)
+/* The tags of the top level objects one after the other: the bytes [start,
+ * start + len) of them into out (NULL: none), their number of bytes to
+ * *tags_len */
+static int tags_chunk(const struct ss_list *path, size_t file_len, size_t start, size_t len, uint8_t *out,
+		      size_t *tags_len)
 {
 	struct btlv_obj obj;
 	size_t off = 0;
@@ -404,13 +406,41 @@ static int tag_list_chunk(const struct ss_list *path, size_t file_len, size_t st
 
 		put_tag(tag, obj.tag, obj.tag_len);
 		for (i = 0; i < obj.tag_len; i++, pos++) {
-			if (pos >= start && pos < start + len)
+			if (out && pos >= start && pos < start + len)
 				out[pos - start] = tag[i];
 		}
 		off += obj.hdr_len + obj.value_len;
 	}
-	*list_len = pos;
+	*tags_len = pos;
 	return rc < 0 ? rc : 0;
+}
+
+/* Copy the bytes [start, start + len) of the tag list TLV into out (NULL:
+ * none): tag '5C', its length (DER) and the tags as value (TS 102 221
+ * 11.3.0, "the value part of this TLV contains the concatenation of all
+ * top level tags"); its length to *list_len */
+static int tag_list_chunk(const struct ss_list *path, size_t file_len, size_t start, size_t len, uint8_t *out,
+			  size_t *list_len)
+{
+	uint8_t hdr[BTLV_HDR_MAX];
+	size_t tags_len, hl, i;
+
+	if (tags_chunk(path, file_len, 0, 0, NULL, &tags_len) < 0)
+		return -1;
+	hdr[0] = TAG_LIST;
+	hl = 1 + put_len(hdr + 1, tags_len);
+	*list_len = hl + tags_len;
+	if (!out)
+		return 0;
+	for (i = 0; i < hl; i++) {
+		if (i >= start && i < start + len)
+			out[i - start] = hdr[i];
+	}
+	if (start + len <= hl)
+		return 0;
+	if (start >= hl)
+		return tags_chunk(path, file_len, start - hl, len, out, &tags_len);
+	return tags_chunk(path, file_len, 0, start + len - hl, out + (hl - start), &tags_len);
 }
 
 /* Deliver the next block of a RETRIEVE DATA transfer */

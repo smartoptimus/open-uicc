@@ -2,7 +2,8 @@
  * SPDX-License-Identifier: CC-BY-SA-4.0
  *
  * BER-TLV structured EFs (ETSI TS 102 221 8.2.2.4) with RETRIEVE DATA and
- * SET DATA (11.3): single and multi block transfers, the tag list, replacing
+ * SET DATA (11.3): single and multi block transfers, the tag list (the TLV
+ * '5C', also in blocks), replacing
  * and deleting objects, free space, retransmission, aborted transfers, other
  * channels, SFI referencing and the T=0 exchange.
  */
@@ -124,7 +125,7 @@ int main(void)
 	expect(ctx, "READ BINARY on BER-TLV EF", "00b0000004", "", 0x6981);
 
 	/* Empty file */
-	expect(ctx, "RETRIEVE DATA tag list (empty)", "80cb0080015c00", "", 0x9000);
+	expect(ctx, "RETRIEVE DATA tag list (empty)", "80cb0080015c00", "5c00", 0x9000);
 	expect(ctx, "RETRIEVE DATA 80 (missing)", "80cb0080018000", "", 0x6a88);
 
 	/* Single block SET DATA and RETRIEVE DATA */
@@ -132,12 +133,12 @@ int main(void)
 	expect(ctx, "SET DATA 9F20", "80db0080059f2002aabb", "", 0x9000);
 	expect(ctx, "RETRIEVE DATA 80", "80cb0080018000", "8003010203", 0x9000);
 	expect(ctx, "RETRIEVE DATA 9F20", "80cb0080029f2000", "9f2002aabb", 0x9000);
-	expect(ctx, "RETRIEVE DATA tag list", "80cb0080015c00", "809f20", 0x9000);
+	expect(ctx, "RETRIEVE DATA tag list", "80cb0080015c00", "5c03809f20", 0x9000);
 
 	/* Replacing an object; a non-minimal length is stored minimal */
 	expect(ctx, "SET DATA 80 replaced (length 81 04)", "80db0080078081040a0b0c0d", "", 0x9000);
 	expect(ctx, "RETRIEVE DATA 80", "80cb0080018000", "80040a0b0c0d", 0x9000);
-	expect(ctx, "RETRIEVE DATA tag list", "80cb0080015c00", "9f2080", 0x9000);
+	expect(ctx, "RETRIEVE DATA tag list", "80cb0080015c00", "5c039f2080", 0x9000);
 
 	/* A zero length object is not a deletion */
 	expect(ctx, "SET DATA 83 with length 0", "80db0080028300", "", 0x9000);
@@ -172,22 +173,25 @@ int main(void)
 
 	/* Free space: 5 + 6 + 2 + 50 = 63 of 64 bytes are used */
 	expect(ctx, "SET DATA 81 (no space)", "80db00800481020102", "", 0x6a84);
-	expect(ctx, "RETRIEVE DATA tag list (unchanged)", "80cb0080015c00", "9f208083a1", 0x9000);
+	expect(ctx, "RETRIEVE DATA tag list (unchanged)", "80cb0080015c00", "5c059f208083a1", 0x9000);
 	expect(ctx, "SET DATA 9F20 tag only (delete)", "80db0080029f20", "", 0x9000);
 	expect(ctx, "SET DATA 9F20 tag only (missing, not an error)", "80db0080029f20", "", 0x9000);
 	expect(ctx, "SET DATA 81", "80db00800481020102", "", 0x9000);
-	expect(ctx, "RETRIEVE DATA tag list", "80cb0080015c00", "8083a181", 0x9000);
+	expect(ctx, "RETRIEVE DATA tag list", "80cb0080015c00", "5c048083a181", 0x9000);
+	/* the tag list TLV in two blocks */
+	expect(ctx, "RETRIEVE DATA tag list, first block", "80cb0080015c03", "5c0480", 0x62f1);
+	expect(ctx, "RETRIEVE DATA tag list, next block", "80cb000000", "83a181", 0x9000);
 
 	/* An unfinished SET DATA is aborted by SELECT and its object removed */
 	expect(ctx, "SET DATA 83 replaced, first block (1 of 2)", "80db0080038302aa", "", 0x63f1);
 	expect(ctx, "SELECT 6F3D", "00a40004026f3d", NULL, 0x9000);
 	expect(ctx, "SET DATA next block after SELECT", "80db000001bb", "", 0x6a86);
-	expect(ctx, "RETRIEVE DATA tag list", "80cb0080015c00", "80a181", 0x9000);
+	expect(ctx, "RETRIEVE DATA tag list", "80cb0080015c00", "5c0380a181", 0x9000);
 
 	/* ... and by closing the channel */
 	expect(ctx, "SET DATA 84 on channel 1, first block (1 of 2)", "81db0080038402aa", "", 0x63f1);
 	expect(ctx, "MANAGE CHANNEL close 1", "00708001", "", 0x9000);
-	expect(ctx, "RETRIEVE DATA tag list", "80cb0080015c00", "80a181", 0x9000);
+	expect(ctx, "RETRIEVE DATA tag list", "80cb0080015c00", "5c0380a181", 0x9000);
 
 	/* Tags and parameters */
 	expect(ctx, "SET DATA with tag 5F (not allowed)", "80db0080035f0100", "", 0x6a80);

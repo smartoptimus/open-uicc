@@ -26,7 +26,7 @@ import uicc.toolkit.ViewHandler;
 
 /**
  * The file access API of ETSI TS 102 241 (uicc.access): FileView objects in
- * numbered slots, one operation per command (INS '50' to '61', away from
+ * numbered slots, one operation per command (INS '50' to '67', away from
  * the commands of the UICC toolkit). The answers are data and 9000,
  * or a status word for an exception: 64xx UICCException (xx the reason),
  * 65xx AdminException, 66xx ToolkitException, 6Bxx another CardRuntimeException, 6F01..6FFF other
@@ -37,6 +37,7 @@ public class Uicc extends Applet {
 	private final Object[] handlers = new Object[4];
 	private final byte[] tmp = new byte[300];
 	private final short[] found = new short[32];
+	private final int[] tags = new int[8];
 
 	public static void install(byte[] b, short o, byte l) {
 		new Uicc().register();
@@ -167,6 +168,16 @@ public class Uicc extends Applet {
 			Util.setShort(buf, (short) 0, (short) vb.length);
 			Util.arrayCopyNonAtomic(vb, (short) 0, buf, (short) 2, lc);
 			return (short) (lc + 2);
+		}
+		case 0x67: { /* getTAGList(mode p2, count data[0]): the tags (4 bytes each), the tags left */
+			short k = (short) (buf[d] & 7);
+			for (short i = 0; i < k; i++)
+				tags[i] = 0;
+			int left = ((BERTLVFileView) v).getTAGList(p2, tags, (short) 0, k);
+			for (short i = 0; i < k; i++)
+				putInt(buf, (short) (4 * i), tags[i]);
+			putInt(buf, (short) (4 * k), left);
+			return (short) (4 * k + 4);
 		}
 		}
 		ISOException.throwIt(ISO7816.SW_INS_NOT_SUPPORTED);

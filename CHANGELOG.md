@@ -706,3 +706,13 @@ CC BY-SA 4.0.
   security domain as targets and PUT KEY under its DEK), `tests/jcvm/gp_admin.script` in
   `jcvm_usat` (wrong and missing parameters, sessions through both interfaces whose channel
   fails, the reports to both listeners); the gp test applet `GpApp` uses the API.
+- BER-TLV EFs: RETRIEVE DATA of the tag list answers the TLV `5C` with its length and the
+  tags as its value (TS 102 221 11.3.0, as TS 102 230-2 6.9.2.3.4 checks), not the bare
+  tags; also in blocks. `BERTLVFileView.getTAGList()` of TS 102 241 in the Java Card VM
+  (modes FIRST and NEXT, the number of tags left) instead of `COMMAND_INCOMPATIBLE`. The
+  `uicc_fileview` script of `jcvm_test` selects the MF first: an applet of an earlier script
+  had kept the basic channel, so that its files were never made and its FileView,
+  BERTLVFileView and AdminFileView steps answered errors; their answers are now those of the
+  files (checked against TS 102 241 and TS 102 221). Tests: `btlv_file` (the TLV, in two
+  blocks), `uicc_fileview` (getTAGList of all tags, one by one, after the last one, with a
+  wrong mode, on a transparent EF).
