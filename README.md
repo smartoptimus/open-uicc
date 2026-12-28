@@ -20,7 +20,9 @@ What the card does
 - CREATE FILE (with filling and repeat patterns), DELETE FILE, RESIZE FILE, TERMINATE
   EF, TERMINATE DF, TERMINATE CARD USAGE.
 - Access rules by reference to EF.ARR, also by SE ID (SE00/SE01 from the application
-  PIN state), with AM bytes and command headers, OR, AND and NOT templates; PINs: VERIFY, CHANGE, DISABLE, ENABLE, UNBLOCK; ADM keys.
+  PIN state), or in the FCP itself in the expanded (`AB`) and the compact (`8C`) format,
+  with AM bytes and command headers, OR, AND and NOT templates, the sets of AM and SC
+  covering a command as an OR; PINs: VERIFY, CHANGE, DISABLE, ENABLE, UNBLOCK; ADM keys.
 - Logical channels (MANAGE CHANNEL, up to 19 besides the basic one), GET RESPONSE on
   T=0, TERMINAL CAPABILITY, SUSPEND/RESUME UICC (the state kept over a power loss).
 - Storage that survives a power loss: every write is done whole or not at all, and

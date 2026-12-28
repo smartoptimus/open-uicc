@@ -48,8 +48,9 @@ static const struct {
 	{ "800103 9000", U, true, "AM read+update, always (update)" },
 	{ "800102 9000", R, false, "AM update only: read not covered" },
 	{ "800101 9700", R, false, "never" },
-	/* the first AM_DO that covers the command decides */
-	{ "800101 9700 800101 9000", R, false, "first matching AM decides" },
+	/* AM_DOs that cover the command are an OR (TS 102 221 E.3.1) */
+	{ "800101 9700 800101 9000", R, true, "never or a later always" },
+	{ "800101 9700 800101 9700", R, false, "never or never" },
 	{ "800102 9000 800101 9000", R, true, "a later AM covers read" },
 	/* bare SC_DOs after one AM_DO: all must hold */
 	{ "800101 9000 9000", R, true, "always and always" },

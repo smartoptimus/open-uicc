@@ -720,3 +720,14 @@ CC BY-SA 4.0.
   test installed by RAM over SMS, calling `ss_scp81_request()` as HTTPAdministration does):
   without parameters `6A80`, with them a whole session of the ISD, at its end `NO_ERROR` to
   the application through `admin_report`.
+- Security attributes in the FCP (TS 102 221 9.2.4 to 9.2.6, annex E): besides the reference
+  to EF.ARR (`8B`) a file may carry its rule in the expanded format (`AB`: the data objects
+  of a record of EF.ARR) or in the compact format (`8C`: AM bytes with one SC byte for each
+  bit b7..b1; `00` always, `FF` never, user authentication with the implicitly known key
+  reference, which this card takes as ADM1 as annex E.2.3 shows for ADM; external
+  authentication and secure messaging are not met at this interface). CREATE FILE takes
+  exactly one of `8C`, `AB`, `8B` (TS 102 222 6.3). Several AM_DOs (or AM bytes) that cover
+  a command are an OR (E.2.1, E.3.1): access is granted when the conditions of one of them
+  hold; before, the first one decided. Tests: `admin` (files with compact and expanded
+  rules, the example of E.2.3, an OR of two sets, a malformed compact rule, a CREATE FILE
+  with two formats), `fs_unit`.

@@ -1,7 +1,8 @@
 /*
  * SPDX-License-Identifier: CC-BY-SA-4.0
  *
- * Administrative commands of ETSI TS 102 222: CREATE FILE, DELETE FILE,
+ * Administrative commands of ETSI TS 102 222: CREATE FILE (also with the
+ * security attributes in the compact and the expanded format), DELETE FILE,
  * RESIZE FILE, TERMINATE EF, TERMINATE DF, TERMINATE CARD USAGE.
  *
  * The shipped profile allows no administration in the MF (EF.ARR record 15
@@ -30,6 +31,14 @@ static struct ss_context *ctx;
 #define CREATE_RESERVED_FID "00e000001662148202412183023fff8a01058b032f060880020004"
 #define CREATE_NO_8B "00e0000011620f8202412183026f968a010580020004"
 #define CREATE_DF "00e000001d621b8202782183027f998a01058b032f060fc60990012083010183010a"
+
+#define CREATE_8C_ALW "00e000001662148202412183026f908a01058c0303000080020004"
+#define CREATE_8C_ADM "00e000001862168202412183026f8f8a01058c051b9090900080020004"
+#define CREATE_AB_ADM2 "00e000002362218202412183026f8e8a0105ab108001019000800102a40683010b95010880020004"
+#define CREATE_AB_OR \
+	"00e000002e622c8202412183026f8d8a0105ab1b8001019000800102a40683010b950108800102a40683010a95010880020004"
+#define CREATE_8B_8C "00e000001b62198202412183026f8c8a01058b032f06088c0303000080020004"
+#define CREATE_8C_SHORT "00e000001562138202412183026f8b8a01058c02030080020004"
 
 #define RESIZE_EF_6 "80d400000a620883026f9980020006"
 #define RESIZE_EF_2 "80d400000a620883026f9980020002"
@@ -176,6 +185,41 @@ int main(void)
 	assert(send("SELECT 6F99", "00a40004026f99") == 0x6a82);
 	assert(send("DELETE FILE 6F99 again", "00e40000026f99") == 0x6a82);
 	assert(send("DELETE FILE MF", "00e40000023f00") == 0x6985);
+
+	printf("== security attributes in the FCP (TS 102 221 9.2.5, 9.2.6)\n");
+	assert(send("SELECT MF", "00a40004023f00") == 0x9000);
+	assert(send("CREATE 6F90, compact: READ and UPDATE always", CREATE_8C_ALW) == 0x9000);
+	assert(send("CREATE 6F8F, compact: READ always, UPDATE, DEACTIVATE, ACTIVATE ADM", CREATE_8C_ADM) == 0x9000);
+	assert(send("CREATE 6F8E, expanded: READ always, UPDATE ADM2 (none on this card)", CREATE_AB_ADM2) == 0x9000);
+	assert(send("CREATE 6F8D, expanded: UPDATE ADM2 or ADM1", CREATE_AB_OR) == 0x9000);
+	assert(send("CREATE with '8B' and '8C'", CREATE_8B_8C) == 0x6a80);
+	assert(send("CREATE 6F8B, compact without its second SC byte", CREATE_8C_SHORT) == 0x9000);
+	/* ADM verified */
+	assert(send("SELECT 6F8E", "00a40004026f8e") == 0x9000);
+	assert(send("UPDATE BINARY 6F8E: ADM2 not verified", "00d600000101") == 0x6982);
+	assert(send("READ BINARY 6F8E", "00b0000004") == 0x9000);
+	assert(send("SELECT 6F8D", "00a40004026f8d") == 0x9000);
+	assert(send("UPDATE BINARY 6F8D: ADM1, the second set", "00d600000101") == 0x9000);
+	assert(send("SELECT 6F8B", "00a40004026f8b") == 0x9000);
+	assert(send("READ BINARY 6F8B: malformed, refused", "00b0000004") == 0x6982);
+	new_ctx();
+	assert(send("SELECT 6F90 (FCP with '8C')", "00a40004026f90") == 0x9000);
+	assert(rsp_len >= 13 && memcmp(rsp + 13, "\x8c\x03\x03\x00\x00", 5) == 0);
+	assert(send("UPDATE BINARY 6F90", "00d6000002aabb") == 0x9000);
+	assert(send("READ BINARY 6F90", "00b0000002") == 0x9000 && rsp[0] == 0xaa && rsp[1] == 0xbb);
+	assert(send("DEACTIVATE 6F90: no SC byte, never", "00040000") == 0x6982);
+	assert(send("SELECT 6F8F", "00a40004026f8f") == 0x9000);
+	assert(send("READ BINARY 6F8F", "00b0000004") == 0x9000);
+	assert(send("UPDATE BINARY 6F8F without ADM", "00d600000101") == 0x6982);
+	assert(send("VERIFY ADM", VERIFY_ADM) == 0x9000);
+	assert(send("SELECT 6F8F", "00a40004026f8f") == 0x9000);
+	assert(send("UPDATE BINARY 6F8F with ADM", "00d600000101") == 0x9000);
+	assert(send("DEACTIVATE 6F8F with ADM", "00040000") == 0x9000);
+	assert(send("ACTIVATE 6F8F with ADM", "00440000") == 0x9000);
+	assert(send("SELECT MF", "00a40004023f00") == 0x9000);
+	/* DELETE FILE needs b7 of the EF's own AM byte, which none has */
+	assert(send("DELETE FILE 6F90: never", "00e40000026f90") == 0x6982);
+	assert(send("DELETE FILE 6F8D: never", "00e40000026f8d") == 0x6982);
 
 	printf("== TERMINATE DF\n");
 	assert(send("CREATE DF 7F99", CREATE_DF) == 0x9000);

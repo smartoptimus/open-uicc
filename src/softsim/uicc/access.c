@@ -16,17 +16,24 @@
  *   SC_DO 'AF' { SC_DOs }        AND: all hold
  *   SC_DO 'A7' { SC_DOs }        NOT: none holds
  *
- * The first AM_DO that covers the command decides. The SC_DOs that follow it
- * must all hold: a bare sequence is an AND (ETSI TS 102 222 Annex B), an OR
- * needs the 'A0' template. OR and AND templates need at least two conditions
- * (TS 102 222 5.2), templates nest up to SC_NESTING_MAX levels. SE-based
- * references, SC byte '9E' and the secure messaging CRTs refuse access.
+ * The SC_DOs that follow an AM_DO must all hold: a bare sequence is an AND
+ * (ETSI TS 102 222 Annex B), an OR needs the 'A0' template. OR and AND
+ * templates need at least two conditions (TS 102 222 5.2), templates nest up
+ * to SC_NESTING_MAX levels. Several AM_DOs that cover the command are an OR
+ * (TS 102 221 E.3.1): access is granted when the conditions of one of them
+ * hold. SC byte '9E' and the secure messaging CRTs refuse access.
+ *
+ * The rule of a file comes from its FCP (TS 102 221 9.2.4): referenced in
+ * EF.ARR ('8B', 9.2.7), in the expanded format ('AB', 9.2.6: the same data
+ * objects as a record of EF.ARR), or in the compact format ('8C', 9.2.5),
+ * which compact_rule() turns into data objects.
  */
 
 #include <assert.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 #include <open-uicc/softsim/file.h>
 #include <open-uicc/softsim/list.h>
 #include <open-uicc/softsim/log.h>
@@ -71,6 +78,24 @@
 /* A '8B' value of 3 bytes: EF.ARR FID and record number */
 #define ARR_REF_LEN 3
 
+/* SC byte of the compact format (ISO/IEC 7816-4, TS 102 221 E.2.2): '00'
+ * always, 'FF' never; else b8 all conditions (clear: at least one), b7
+ * secure messaging, b6 external authentication, b5 user authentication,
+ * b4..b1 a security environment */
+#define SCB_ALWAYS 0x00
+#define SCB_NEVER 0xff
+#define SCB_ALL 0x80
+#define SCB_SM 0x40
+#define SCB_EXT_AUTH 0x20
+#define SCB_USER_AUTH 0x10
+/* The key reference of user authentication in the compact format, which the
+ * SC byte does not carry: "the key reference is implicitly known" (TS 102
+ * 221 E.2.3, there for ADM). This card takes ADM1. */
+#define SCB_USER_KEY 0x0a
+/* The data objects of one AM bit of the compact format: AM_DO '80' (3
+ * bytes) and an SC_DO (at most the 8 of a CRT) */
+#define COMPACT_DO_MAX 11
+
 /* Next data object of a rule. Returns 1 with obj set, 0 at the end (only 'FF'
  * padding left), -1 if the rule is malformed. */
 static int next_obj(const struct ss_buf *rule, size_t *pos, struct ber_tlv_hdr *obj)
@@ -101,6 +126,79 @@ static bool rule_well_formed(const struct ss_buf *rule)
 	return rc == 0;
 }
 
+/* The SC_DO of an SC byte of the compact format into out: always, never,
+ * or the CRT of user authentication with the implicit key reference;
+ * external authentication and secure messaging cannot be met at this
+ * interface. Its length */
+static size_t compact_sc(uint8_t scb, uint8_t *out)
+{
+	bool user = scb & SCB_USER_AUTH, other = scb & (SCB_SM | SCB_EXT_AUTH);
+
+	if (scb == SCB_ALWAYS) {
+		out[0] = SC_ALWAYS;
+		out[1] = 0x00;
+		return 2;
+	}
+	/* user authentication alone, or among others of which one is enough */
+	if (scb != SCB_NEVER && user && (!other || !(scb & SCB_ALL))) {
+		out[0] = SC_CRT;
+		out[1] = 6;
+		out[2] = SC_CRT_KEY_REF;
+		out[3] = 1;
+		out[4] = SCB_USER_KEY;
+		out[5] = SC_CRT_USAGE;
+		out[6] = 1;
+		out[7] = 0x08;
+		return 8;
+	}
+	out[0] = SC_NEVER;
+	out[1] = 0x00;
+	return 2;
+}
+
+/* The rule of the compact format c (TS 102 221 9.2.5, E.2): an AM byte and
+ * one SC byte for each of its bits b7..b1 set, in that order, repeated. For
+ * each bit an AM_DO '80' with that bit (and b8 of the AM byte) and the
+ * SC_DO of its SC byte. NULL if it is malformed. */
+static struct ss_buf *compact_rule(const struct ss_buf *c)
+{
+	struct ss_buf *rule;
+	size_t pos = 0, n = 0, bits = 0;
+	uint8_t am, bit;
+
+	/* the size first */
+	while (pos < c->len) {
+		am = c->data[pos++];
+		for (bit = 0x40; bit; bit >>= 1) {
+			if (!(am & bit))
+				continue;
+			if (pos >= c->len)
+				return NULL;
+			pos++;
+			bits++;
+		}
+	}
+	if (!bits)
+		return NULL;
+	rule = ss_buf_try_alloc(bits * COMPACT_DO_MAX);
+	if (!rule)
+		return NULL;
+	pos = 0;
+	while (pos < c->len) {
+		am = c->data[pos++];
+		for (bit = 0x40; bit; bit >>= 1) {
+			if (!(am & bit))
+				continue;
+			rule->data[n++] = AM_BYTE;
+			rule->data[n++] = 1;
+			rule->data[n++] = (uint8_t)((am & AM_PROPRIETARY_BITS) | bit);
+			n += compact_sc(c->data[pos++], rule->data + n);
+		}
+	}
+	rule->len = n;
+	return rule;
+}
+
 void ss_access_populate(struct ss_lchan *lchan)
 {
 	struct ss_file *file = ss_get_file_from_path(&lchan->fs_path);
@@ -122,11 +220,31 @@ void ss_access_populate(struct ss_lchan *lchan)
 	if (file->access)
 		return;
 
-	/* only the reference to EF.ARR is supported; the other forms leave the
-	 * file without a rule */
-	if (ss_fcp_get_tag_min_len(file->fci, TAG_SEC_COMPACT, 0, &other) == 0 ||
-	    ss_fcp_get_tag_min_len(file->fci, TAG_SEC_EXPANDED, 0, &other) == 0)
-		SS_LOGP(SACCESS, LERROR, "compact or expanded security attributes are not supported\n");
+	/* the rule in the FCP itself: in the expanded format, or compact */
+	rule = NULL;
+	if (ss_fcp_get_tag_min_len(file->fci, TAG_SEC_EXPANDED, 1, &other) == 0) {
+		rule = ss_buf_try_alloc(other.len);
+		if (rule)
+			memcpy(rule->data, other.data, other.len);
+	} else if (ss_fcp_get_tag_min_len(file->fci, TAG_SEC_COMPACT, 1, &other) == 0) {
+		rule = compact_rule(&other);
+		if (!rule)
+			SS_LOGP(SACCESS, LERROR, "malformed compact security attributes, every access is refused\n");
+	}
+	if (rule) {
+		if (!rule_well_formed(rule)) {
+			SS_LOGP(SACCESS, LERROR, "malformed access rule %s, every access is refused\n",
+				ss_hexdump(rule->data, rule->len));
+			ss_buf_free(rule);
+			return;
+		}
+		file->access = rule;
+		file->access_se = 0xFF;
+		return;
+	}
+	if (ss_fcp_get_tag_min_len(file->fci, TAG_SEC_EXPANDED, 0, &other) == 0 ||
+	    ss_fcp_get_tag_min_len(file->fci, TAG_SEC_COMPACT, 0, &other) == 0)
+		return;
 	if (ss_fcp_get_tag_min_len(file->fci, TAG_SEC_REFERENCED, 0, &ref) < 0) {
 		SS_LOGP(SACCESS, LDEBUG, "no access rule referenced, every access is refused\n");
 		return;
@@ -358,14 +476,39 @@ static int sc_satisfied(const struct ss_apdu *apdu, const struct ber_tlv_hdr *ob
 	}
 }
 
-/* Evaluate the rule of a file for a command */
+/* Whether an AM_DO covers the command: 1, 0, -1 malformed */
+static int am_covers(const struct ss_apdu *apdu, const struct ber_tlv_hdr *obj, enum ss_access_intention intention)
+{
+	uint32_t tag = obj->tag_encoded;
+	int m;
+
+	if (tag == AM_BYTE) {
+		if (obj->value_len != 1) {
+			SS_LOGP(SACCESS, LERROR, "AM byte with %zu bytes\n", obj->value_len);
+			return -1;
+		}
+		return am_byte_covers(intention, obj->value[0]);
+	}
+	if (tag >= AM_HEADER_FIRST && tag <= AM_HEADER_LAST) {
+		m = am_header_covers(apdu, obj);
+		if (m < 0)
+			SS_LOGP(SACCESS, LERROR, "AM_DO %02x with %zu bytes\n", (unsigned int)tag, obj->value_len);
+		return m;
+	}
+	/* '9C' (proprietary state machine) never covers a command */
+	return 0;
+}
+
+/* Evaluate the rule of a file for a command: the sets of an AM_DO and its
+ * SC_DOs that cover it are an OR (TS 102 221 E.2.1, E.3.1), the SC_DOs of
+ * one set an AND; a set without SC_DO grants nothing */
 static bool rule_allows(const struct ss_apdu *apdu, const struct ss_buf *rule, enum ss_access_intention intention)
 {
 	struct ber_tlv_hdr obj;
 	size_t pos = 0;
-	bool matched = false;
+	bool covering = false, set_ok = false, any = false;
 	unsigned int n_sc = 0;
-	int rc;
+	int rc, m;
 
 	while ((rc = next_obj(rule, &pos, &obj)) == 1) {
 		uint32_t tag = obj.tag_encoded;
@@ -374,45 +517,35 @@ static bool rule_allows(const struct ss_apdu *apdu, const struct ss_buf *rule, e
 			SS_LOGP(SACCESS, LERROR, "access rule with unknown data object %02x\n", (unsigned int)tag);
 			return false;
 		}
-		if (matched) {
-			/* the SC_DOs of the matching AM_DO end at the next AM_DO */
-			if (is_am(tag))
-				break;
-			if (!sc_satisfied(apdu, &obj, 0))
+		if (is_am(tag)) {
+			/* the set before ends here */
+			if (covering && set_ok && n_sc)
+				return true;
+			if (covering && !n_sc)
+				SS_LOGP(SACCESS, LERROR, "access mode without security condition\n");
+			m = am_covers(apdu, &obj, intention);
+			if (m < 0)
 				return false;
-			n_sc++;
+			covering = m == 1;
+			any |= covering;
+			set_ok = true;
+			n_sc = 0;
 			continue;
 		}
-		/* looking for the AM_DO that covers the command; SC_DOs of other
-		 * AM_DOs are skipped */
-		if (tag == AM_BYTE) {
-			if (obj.value_len != 1) {
-				SS_LOGP(SACCESS, LERROR, "AM byte with %zu bytes\n", obj.value_len);
-				return false;
-			}
-			matched = am_byte_covers(intention, obj.value[0]);
-		} else if (tag >= AM_HEADER_FIRST && tag <= AM_HEADER_LAST) {
-			int m = am_header_covers(apdu, &obj);
-
-			if (m < 0) {
-				SS_LOGP(SACCESS, LERROR, "AM_DO %02x with %zu bytes\n", (unsigned int)tag,
-					obj.value_len);
-				return false;
-			}
-			matched = m == 1;
-		}
-		/* '9C' (proprietary state machine) never covers a command */
+		/* the SC_DOs of an AM_DO that does not cover the command */
+		if (!covering)
+			continue;
+		n_sc++;
+		if (set_ok && !sc_satisfied(apdu, &obj, 0))
+			set_ok = false;
 	}
-	if (rc < 0 || !matched) {
-		SS_LOGP(SACCESS, LDEBUG, "no access mode covers the command\n");
-		return false;
-	}
-	/* an AM_DO without SC_DO does not grant access */
-	if (n_sc == 0) {
+	if (rc == 0 && covering && set_ok && n_sc)
+		return true;
+	if (covering && !n_sc)
 		SS_LOGP(SACCESS, LERROR, "access mode without security condition\n");
-		return false;
-	}
-	return true;
+	if (!any)
+		SS_LOGP(SACCESS, LDEBUG, "no access mode covers the command\n");
+	return false;
 }
 
 /* True while the card is personalized: no MF yet, or an MF in the creation

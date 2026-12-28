@@ -230,11 +230,13 @@ static int check_create_fcp(struct ss_list *fcp, struct ss_fcp_file_descr *fd, u
 			return -EINVAL;
 		}
 	}
-	/* access rules: only the reference to EF.ARR is supported */
-	if (ss_btlv_get_ie(fcp, TS_102_221_IEI_FCP_SEC_ATTR_8C) ||
-	    ss_btlv_get_ie(fcp, TS_102_221_IEI_FCP_SEC_ATTR_AB) ||
-	    !ss_btlv_get_ie(fcp, TS_102_221_IEI_FCP_SEC_ATTR_8B)) {
-		SS_LOGP(SADMIN, LERROR, "CREATE FILE: security attributes must be '8B'\n");
+	/* security attributes: exactly one of '8C' (compact), 'AB' (expanded)
+	 * and '8B' (referenced) (TS 102 222 6.3) */
+	if (!!ss_btlv_get_ie(fcp, TS_102_221_IEI_FCP_SEC_ATTR_8C) +
+		    !!ss_btlv_get_ie(fcp, TS_102_221_IEI_FCP_SEC_ATTR_AB) +
+		    !!ss_btlv_get_ie(fcp, TS_102_221_IEI_FCP_SEC_ATTR_8B) !=
+	    1) {
+		SS_LOGP(SADMIN, LERROR, "CREATE FILE: not exactly one of the security attributes '8C', 'AB', '8B'\n");
 		return -EINVAL;
 	}
 

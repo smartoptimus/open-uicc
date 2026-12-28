@@ -3,7 +3,8 @@ AM read+update, always                        granted
 AM read+update, always (update)               granted
 AM update only: read not covered              refused
 never                                         refused
-first matching AM decides                     refused
+never or a later always                       granted
+never or never                                refused
 a later AM covers read                        granted
 always and always                             granted
 always and never                              refused
