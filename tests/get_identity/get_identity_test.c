@@ -7,10 +7,16 @@
  * the TS 33.501 C.4 test data, for profile A, profile B and the null
  * scheme, chosen by the priority list of 3F00/A00A. Also the conditions:
  * USIM not selected, services 124/125, identity contexts.
+ *
+ * The SUCI 5G NSWO context (TS 31.102 7.5.2.2): the SUCI in NAI format of
+ * TS 23.003 28.7.12, read back into the binary SUCI and deconcealed; the
+ * null scheme as a whole string; a routing indicator of three digits;
+ * service 142 off.
  */
 
 #undef NDEBUG
 #include <assert.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include <open-uicc/softsim/softsim.h>
@@ -76,6 +82,60 @@ static void deconceal(void)
 	printf("  MAC ok, MSIN %s\n", ss_hexdump(msin, msin_len));
 }
 
+/* The NAI of the 5G NSWO context in rsp ('A1' L '01' NAI) as a string */
+static const char *nswo_nai(bool show)
+{
+	static char nai[256];
+	size_t off = rsp[1] == 0x81 ? 3 : 2, len = rsp[1] == 0x81 ? rsp[2] : rsp[1];
+
+	assert(rsp[0] == 0xa1 && off + len == rsp_len && rsp[off] == 0x01 && len - 1 < sizeof(nai));
+	memcpy(nai, rsp + off + 1, len - 1);
+	nai[len - 1] = 0;
+	/* the ephemeral keys change from one SUCI to the next */
+	if (show)
+		printf("  %s\n", nai);
+	return nai;
+}
+
+/* The hexadecimal digits after label up to the next '.' or '@' into out */
+static size_t nai_hex(const char *nai, const char *label, uint8_t *out, size_t max)
+{
+	const char *p = strstr(nai, label);
+	char hex[200];
+	size_t n = 0;
+
+	assert(p);
+	p += strlen(label);
+	while (p[n] && p[n] != '.' && p[n] != '@' && n < sizeof(hex) - 1) {
+		hex[n] = p[n];
+		n++;
+	}
+	hex[n] = 0;
+	return ss_binary_from_hexstr(out, max, hex);
+}
+
+/* The binary SUCI of an NAI of profile A or B back into rsp, for
+ * deconceal() */
+static void nswo_to_suci(const char *nai, uint8_t scheme, uint8_t key_id)
+{
+	uint8_t *p = rsp + 2;
+	size_t n;
+
+	p[0] = 0x01;
+	memcpy(p + 1, "\x00\xf1\x10", 3);
+	p[4] = 0xf0;
+	p[5] = 0xff;
+	p[6] = scheme;
+	p[7] = key_id;
+	n = 8;
+	n += nai_hex(nai, ".ecckey", p + n, 64);
+	n += nai_hex(nai, ".cip", p + n, 64);
+	n += nai_hex(nai, ".mac", p + n, 64);
+	rsp[0] = 0xa1;
+	rsp[1] = (uint8_t)n;
+	rsp_len = 2 + n;
+}
+
 int main(void)
 {
 	uint8_t first_eph[33];
@@ -91,7 +151,6 @@ int main(void)
 	assert(send("SELECT USIM", "00a4040c07a0000000871002") == 0x9000);
 	assert(send("P1 01", "8078010100") == 0x6b00);
 	assert(send("context 03", "8078000300") == 0x6a86);
-	assert(send("context 5G NSWO", "8078000200") == 0x6985);
 
 	printf("== profile A (first in the list)\n");
 	assert(send("GET IDENTITY", "8078000100") == 0x9000);
@@ -101,6 +160,18 @@ int main(void)
 	assert(send("GET IDENTITY again", "8078000100") == 0x9000);
 	assert(memcmp(first_eph, rsp + 10, 32) != 0);
 	deconceal();
+
+	printf("== 5G NSWO, profile A\n");
+	assert(send("GET IDENTITY 5G NSWO", "8078000200") == 0x9000);
+	{
+		const char *nai = nswo_nai(false);
+
+		assert(strncmp(nai, "type0.rid0.schid1.hnkey1.ecckey", 31) == 0);
+		assert(strlen(nai) == 31 + 64 + 4 + 10 + 4 + 16 + 39);
+		assert(strcmp(nai + strlen(nai) - 39, "@5gc-nswo.mnc001.mcc001.3gppnetwork.org") == 0);
+		nswo_to_suci(nai, 1, 1);
+		deconceal();
+	}
 
 	assert(send("VERIFY ADM", "0020000a0831323334ffffffff") == 0x9000);
 	printf("== profile B first\n");
@@ -119,6 +190,24 @@ int main(void)
 	assert(send("GET IDENTITY", "8078000100") == 0x9000);
 	deconceal();
 
+	printf("== 5G NSWO, null scheme\n");
+	assert(send("GET IDENTITY 5G NSWO", "8078000200") == 0x9000);
+	assert(strcmp(nswo_nai(true), "type0.rid0.schid0.userid0000000001@5gc-nswo.mnc001.mcc001.3gppnetwork.org") ==
+	       0);
+	assert(send("SELECT DF.5GS", "00a40004025fc0") == 0x9000);
+	assert(send("SELECT EF.Routing_Indicator", "00a40004024f0a") == 0x9000);
+	assert(send("UPDATE BINARY: routing indicator 123", "00d600000421f3ffff") == 0x9000);
+	assert(send("SELECT USIM", "00a4040c07a0000000871002") == 0x9000);
+	assert(send("GET IDENTITY 5G NSWO", "8078000200") == 0x9000);
+	assert(strcmp(nswo_nai(true), "type0.rid123.schid0.userid0000000001@5gc-nswo.mnc001.mcc001.3gppnetwork.org") ==
+	       0);
+	assert(send("GET IDENTITY", "8078000100") == 0x9000);
+	assert(rsp[6] == 0x21 && rsp[7] == 0xf3);
+	assert(send("SELECT DF.5GS", "00a40004025fc0") == 0x9000);
+	assert(send("SELECT EF.Routing_Indicator", "00a40004024f0a") == 0x9000);
+	assert(send("UPDATE BINARY: routing indicator 0", "00d6000004f0ffffff") == 0x9000);
+	assert(send("SELECT USIM", "00a4040c07a0000000871002") == 0x9000);
+
 	printf("== profile A with a key index that does not exist: next entry\n");
 	assert(send("SELECT MF", "00a40004023f00") == 0x9000);
 	assert(send("SELECT A00A", "00a4000402a00a") == 0x9000);
@@ -127,8 +216,24 @@ int main(void)
 	assert(send("GET IDENTITY", "8078000100") == 0x9000);
 	deconceal();
 
-	printf("== service 125 off: the ME calculates the SUCI\n");
+	printf("== 5G NSWO, profile B\n");
+	assert(send("GET IDENTITY 5G NSWO", "8078000200") == 0x9000);
+	{
+		const char *nai = nswo_nai(false);
+
+		assert(strncmp(nai, "type0.rid0.schid2.hnkey2.ecckey", 31) == 0);
+		assert(strlen(nai) == 31 + 66 + 4 + 10 + 4 + 16 + 39);
+		nswo_to_suci(nai, 2, 2);
+		deconceal();
+	}
+
+	printf("== service 142 off: no 5G NSWO\n");
 	assert(send("SELECT EF.UST", "00a40004026f38") == 0x9000);
+	assert(send("UPDATE BINARY byte 18 = 00", "00d600110100") == 0x9000);
+	assert(send("GET IDENTITY 5G NSWO", "8078000200") == 0x6985);
+	assert(send("GET IDENTITY", "8078000100") == 0x9000);
+
+	printf("== service 125 off: the ME calculates the SUCI\n");
 	assert(send("UPDATE BINARY byte 16 = 2e", "00d6000f012e") == 0x9000);
 	assert(send("GET IDENTITY", "8078000100") == 0x6985);
 

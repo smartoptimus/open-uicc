@@ -49,7 +49,9 @@ What the card does
   A8_V, by default the test algorithm of TS 34.108 8.1.3 (A8_V is operator specific; an
   operator's own one is registered with `ss_uicc_vgcs_a8v_set()`).
 - DF.5GS and SUCI calculation by the USIM: GET IDENTITY with the null scheme and the
-  ECIES profiles A (X25519) and B (P-256) of TS 33.501 Annex C.
+  ECIES profiles A (X25519) and B (P-256) of TS 33.501 Annex C; in the SUCI 5G NSWO
+  context (service 142) the SUCI in NAI format of TS 23.003 28.7.12, also for the SUCI of
+  an applet's SUCICalculator (TS 31.130 9).
 - EAP clients of ETSI TS 102 310 in DF_EAPs of an application (in the test profile
   the ISIM): EAP-SIM, EAP-AKA and EAP-AKA' (RFC 4186, 4187, 9048) with pseudonyms,
   fast re-authentication, KDF negotiation, MSK and EMSK in EF.EAPKEYS; AUTHENTICATE
@@ -233,8 +235,7 @@ What the card does
   ALWAYS, no access), independent of the PIN states at the terminal interface; also
   RETRIEVE DATA and SET DATA of BER-TLV files.
 
-**Not there (yet)**: of the Java Card platform the other optional packages; of the
-`uicc.usim.*` API of TS 31.130 the SUCI of a calculator in the 5G NSWO context; TLS session
+**Not there (yet)**: of the Java Card platform the other optional packages; TLS session
 resumption (optional in RFC 5246); more than one card-owned BIP channel at a time, eUICC (SGP.22/32); COMP128-2
 and COMP128-3 for the SIM's RUN GSM ALGORITHM (described for implementers in
 [docs/comp128-2-3.md](docs/comp128-2-3.md)).

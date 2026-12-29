@@ -777,3 +777,14 @@ CC BY-SA 4.0.
   the default is the test algorithm of TS 34.108 8.1.3, `ss_uicc_vgcs_a8v_set()` registers
   another. The ISIM answers `9864`. Profile: EF.VGCS, EF.VGCSS, EF.VBS, EF.VBSS,
   EF.VGCSCA, EF.VBSCA, UST services 57, 58, 64, 65, EF `a026`. Tests: `tests/gba`.
+- SUCI 5G NSWO context of GET IDENTITY (3GPP TS 31.102 7.5.1.2, 7.5.2.2; TS 23.003 2.2B,
+  28.7.3, 28.7.12; TS 33.501 S.3): with services 124, 125 and 142 the SUCI in NAI format,
+  `01` and `type0.rid<RI>.schid<id>...@5gc-nswo.mnc<MNC>.mcc<MCC>.3gppnetwork.org` (the
+  MSIN for the null scheme; the home network public key identifier, the ephemeral key, the
+  ciphertext and the MAC tag in hexadecimal for profiles A and B; `out` for an HPLMN
+  scheme); `6985` without service 142. The SUCI of an applet's SUCICalculator is converted
+  alike (TS 31.130 9). Profile: EF.UST of 18 bytes with service 142, EF.5GNSWO_CONF.
+  Tests: `get_identity` (the NAI read back and deconcealed), `jcvm_usat`.
+- The header comment of `uicc_csim_otasp.c` listed the PUZL, 3GPD, MMS, System Tag and
+  MMSS blocks as not supported; they are (`uicc_csim_puzl.c`, `uicc_csim_3gpd.c`,
+  `uicc_csim_mms.c`, `uicc_csim_lists.c`).

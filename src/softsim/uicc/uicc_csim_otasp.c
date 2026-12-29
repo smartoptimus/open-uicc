@@ -23,8 +23,10 @@
  *
  * The session starts when the ME writes the OTA_MODE of EF.NAMLOCK (C.S0065
  * 5.2.21) or with the first OTASP command; SP_LOCK_STATE comes from
- * EF.SPCS. PUZL, 3GPD, MMS, MMD, System Tag and MMSS blocks are not
- * supported ('6A81').
+ * EF.SPCS. The PUZL, 3GPD, MMS, System Tag and MMSS blocks are in
+ * uicc_csim_puzl.c, uicc_csim_3gpd.c, uicc_csim_mms.c and
+ * uicc_csim_lists.c (C.S0065 9.4.2.4, 9.4.2.5 have no MMD kind for the
+ * CSIM).
  */
 
 #include <string.h>
@@ -1296,8 +1298,8 @@ static int sspr_configuration(struct ss_apdu *apdu, struct ss_csim_otasp *o)
 	return 0;
 }
 
-/* GENERIC CONFIGURATION REQUEST: P2 '00' CONFIGURATION, '01' SSPR
- * CONFIGURATION; the other kinds are not supported */
+/* GENERIC CONFIGURATION REQUEST (C.S0065 9.4.2.4): P2 '00' CONFIGURATION,
+ * '01' SSPR, '02' PUZL, '03' 3GPD, '04' MMS, '05' System Tag, '06' MMSS */
 int ss_csim_cmd_configuration(struct ss_apdu *apdu)
 {
 	struct ss_csim *c = ss_csim_start(apdu);
@@ -1429,8 +1431,9 @@ static uint8_t sspr_download(struct ss_csim_otasp *o, const struct ss_lchan *lch
 	return RC_OK;
 }
 
-/* GENERIC DOWNLOAD REQUEST: P2 '00' DOWNLOAD, '01' SSPR DOWNLOAD; Block
- * ID, Block Length, Param Data */
+/* GENERIC DOWNLOAD REQUEST (C.S0065 9.4.2.5): P2 '00' DOWNLOAD, '01' SSPR
+ * DOWNLOAD (Block ID, Block Length, Param Data), '02' to '06' as for the
+ * configuration */
 int ss_csim_cmd_download(struct ss_apdu *apdu)
 {
 	struct ss_csim *c = ss_csim_start(apdu);

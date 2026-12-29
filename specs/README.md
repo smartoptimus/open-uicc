@@ -63,7 +63,7 @@ ETSI TS 1xx xxx).
 | [3GPP TS 31.130](https://www.3gpp.org/ftp/Specs/archive/31_series/31.130/31130-h40.zip) | V17.4.0 | (U)SIM API for Java Card | `uicc.usim.*` (`jc_toolkit.c`, `jc_usim.c`); the Annex A sources and Annex B export files build the test applet |
 | [3GPP TS 31.133](https://www.3gpp.org/ftp/Specs/archive/31_series/31.133/31133-h00.zip) | V17.0.0 | IMS SIM (ISIM) API for Java Card | Reference |
 | [3GPP TS 31.213](https://www.3gpp.org/ftp/Specs/archive/31_series/31.213/31213-h00.zip) | V17.0.0 | Test specification for (U)SIM API for Java Card | Reference for the Java Card tests |
-| [3GPP TS 23.003](https://www.3gpp.org/ftp/Specs/archive/23_series/23.003/23003-hb0.zip) | V17.11.0 | Numbering, addressing and identification | IMSI, SUCI, NAI (`uicc_suci.c`, EAP) |
+| [3GPP TS 23.003](https://www.3gpp.org/ftp/Specs/archive/23_series/23.003/23003-hb0.zip) | V17.11.0 | Numbering, addressing and identification | IMSI, SUCI, NAI (`uicc_suci.c`, EAP); the SUCI in NAI format of 2.2B, 28.7.3 and the 5G NSWO realm of 28.7.12 (`uicc_suci.c`) |
 | [3GPP TS 23.032](https://www.3gpp.org/ftp/Specs/archive/23_series/23.032/23032-h20.zip) | V17.2.0 | Universal Geographical Area Description (GAD) | Shapes and velocity of GeoLocationInfo (`jc_usim.c`) |
 | [3GPP TS 23.038](https://www.3gpp.org/ftp/Specs/archive/23_series/23.038/23038-h00.zip) | V17.0.0 | Alphabets and language-specific information | Data coding schemes of SMS, CB and USSD |
 | [3GPP TS 23.040](https://www.3gpp.org/ftp/Specs/archive/23_series/23.040/23040-h30.zip) | V17.3.0 | Technical realization of the Short Message Service (SMS) | SMS TPDUs, concatenation (`sms.c`, `uicc_sms_rx.c`, `uicc_sms_tx.c`) |
@@ -76,7 +76,7 @@ ETSI TS 1xx xxx).
 | [3GPP TS 33.110](https://www.etsi.org/deliver/etsi_ts/133100_133199/133110/19.00.00_60/ts_133110v190000p.pdf) | V19.0.0 | Key establishment between a UICC and a terminal | Local Key Establishment: Ks_local and the MACs (`uicc_lke.c`, `tests/gba`) |
 | [3GPP TS 33.246](https://www.etsi.org/deliver/etsi_ts/133200_133299/133246/19.00.00_60/ts_133246v190000p.pdf) | V19.0.0 | Security of Multimedia Broadcast/Multicast Service (MBMS) | the MGV-F on the UICC: MSK and MTK messages, key validity, replay (`uicc_mbms.c`, `tests/gba`) |
 | [3GPP TS 33.402](https://www.3gpp.org/ftp/Specs/archive/33_series/33.402/33402-h00.zip) | V17.0.0 | 3GPP System Architecture Evolution (SAE); Security aspects of non-3GPP accesses | EAP-AKA' key derivation |
-| [3GPP TS 33.501](https://www.3gpp.org/ftp/Specs/archive/33_series/33.501/33501-hg0.zip) | V17.16.0 | Security architecture and procedures for 5G system | SUCI ECIES profiles A and B of Annex C (`uicc_suci.c`) |
+| [3GPP TS 33.501](https://www.3gpp.org/ftp/Specs/archive/33_series/33.501/33501-hg0.zip) | V17.16.0 | Security architecture and procedures for 5G system | SUCI ECIES profiles A and B of Annex C, the SUCI for 5G NSWO of Annex S.3 (`uicc_suci.c`) |
 | [3GPP TS 34.108](https://www.3gpp.org/ftp/Specs/archive/34_series/34.108/34108-f20.zip) | V15.2.0 | Common test environments for User Equipment (UE); Conformance testing | XOR test algorithm (`auth_xor`); the test A8_V of 8.1.3 (`uicc_vgcs.c`) |
 | [3GPP TS 35.206](https://www.3gpp.org/ftp/Specs/archive/35_series/35.206/35206-h00.zip) | V17.0.0 | MILENAGE algorithm set: Algorithm specification | MILENAGE (`src/softsim/milenage`) |
 | [3GPP TS 35.207](https://www.3gpp.org/ftp/Specs/archive/35_series/35.207/35207-h00.zip) | V17.0.0 | MILENAGE algorithm set: Implementers' test data | Test vectors |

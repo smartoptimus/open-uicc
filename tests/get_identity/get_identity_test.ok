@@ -3,12 +3,15 @@ GET IDENTITY at the MF: 6985
 SELECT USIM: 9000
 P1 01: 6b00
 context 03: 6a86
-context 5G NSWO: 6985
 == profile A (first in the list)
 GET IDENTITY: 9000
   type 01 PLMN 00f110 RI f0ff scheme 1 key 1
   MAC ok, MSIN 0000000010
 GET IDENTITY again: 9000
+  type 01 PLMN 00f110 RI f0ff scheme 1 key 1
+  MAC ok, MSIN 0000000010
+== 5G NSWO, profile A
+GET IDENTITY 5G NSWO: 9000
   type 01 PLMN 00f110 RI f0ff scheme 1 key 1
   MAC ok, MSIN 0000000010
 VERIFY ADM: 9000
@@ -28,6 +31,20 @@ SELECT USIM: 9000
 GET IDENTITY: 9000
   type 01 PLMN 00f110 RI f0ff scheme 0 key 0
   MSIN 0000000010
+== 5G NSWO, null scheme
+GET IDENTITY 5G NSWO: 9000
+  type0.rid0.schid0.userid0000000001@5gc-nswo.mnc001.mcc001.3gppnetwork.org
+SELECT DF.5GS: 9000
+SELECT EF.Routing_Indicator: 9000
+UPDATE BINARY: routing indicator 123: 9000
+SELECT USIM: 9000
+GET IDENTITY 5G NSWO: 9000
+  type0.rid123.schid0.userid0000000001@5gc-nswo.mnc001.mcc001.3gppnetwork.org
+GET IDENTITY: 9000
+SELECT DF.5GS: 9000
+SELECT EF.Routing_Indicator: 9000
+UPDATE BINARY: routing indicator 0: 9000
+SELECT USIM: 9000
 == profile A with a key index that does not exist: next entry
 SELECT MF: 9000
 SELECT A00A: 9000
@@ -36,8 +53,16 @@ SELECT USIM: 9000
 GET IDENTITY: 9000
   type 01 PLMN 00f110 RI f0ff scheme 2 key 2
   MAC ok, MSIN 0000000010
-== service 125 off: the ME calculates the SUCI
+== 5G NSWO, profile B
+GET IDENTITY 5G NSWO: 9000
+  type 01 PLMN 00f110 RI f0ff scheme 2 key 2
+  MAC ok, MSIN 0000000010
+== service 142 off: no 5G NSWO
 SELECT EF.UST: 9000
+UPDATE BINARY byte 18 = 00: 9000
+GET IDENTITY 5G NSWO: 6985
+GET IDENTITY: 9000
+== service 125 off: the ME calculates the SUCI
 UPDATE BINARY byte 16 = 2e: 9000
 GET IDENTITY: 6985
 done

@@ -21,6 +21,16 @@
  *
  * A SUCI calculator registered by an application for the USIM (3GPP TS
  * 31.130 9, ss_suci_calculator_set()) gives the SUCI in its place.
+ *
+ * SUCI 5G NSWO context (TS 31.102 7.5.1.2, 7.5.2.2; service 142 besides 124
+ * and 125): the same SUCI in NAI format (TS 23.003 28.7.3, 28.7.12, 2.2B):
+ * '01', then "type0.rid<RI>.schid<scheme>.userid<MSIN>" for the null scheme,
+ * "type0.rid<RI>.schid<scheme>.hnkey<key id>.ecckey<..>.cip<..>.mac<..>"
+ * for profiles A and B, ".hnkey<key id>.out<..>" for an HPLMN scheme, with
+ * "@5gc-nswo.mnc<MNC>.mcc<MCC>.3gppnetwork.org"; the scheme output in
+ * lower case hexadecimal digits. A calculator's SUCI of SUPI type IMSI is
+ * converted alike (TS 31.130 9); other SUPI types come as they are. The
+ * NID of an SNPN (service 146) is not supported.
  */
 
 #include <errno.h>
@@ -54,6 +64,7 @@
 /* USIM services (TS 31.102 4.2.8) */
 #define SERVICE_SUCI 124
 #define SERVICE_SUCI_BY_USIM 125
+#define SERVICE_5G_NSWO 142
 
 /* Identity contexts, P2 */
 #define CONTEXT_SUCI 0x01
@@ -303,6 +314,163 @@ static void choose_scheme(const struct ss_buf *info, uint8_t *scheme, uint8_t *k
 	}
 }
 
+/* NAI of the 5G NSWO context (TS 23.003 28.7.12) */
+struct nai {
+	char *p;
+	size_t len, max;
+	bool err;
+};
+
+static void nai_str(struct nai *n, const char *s)
+{
+	size_t l = strlen(s);
+
+	if (n->len + l > n->max) {
+		n->err = true;
+		return;
+	}
+	memcpy(n->p + n->len, s, l);
+	n->len += l;
+}
+
+static void nai_dec(struct nai *n, unsigned int v)
+{
+	char d[4];
+	int i = 3;
+
+	d[3] = 0;
+	do {
+		d[--i] = (char)('0' + v % 10);
+		v /= 10;
+	} while (v && i);
+	nai_str(n, d + i);
+}
+
+static void nai_hex(struct nai *n, const uint8_t *v, size_t len)
+{
+	static const char hex[] = "0123456789abcdef";
+	char h[3] = { 0 };
+	size_t i;
+
+	for (i = 0; i < len; i++) {
+		h[0] = hex[v[i] >> 4];
+		h[1] = hex[v[i] & 0x0F];
+		nai_str(n, h);
+	}
+}
+
+/* BCD digits, low nibble first, up to the first 'F'; at least min digits
+ * (a leading '0' when fewer); false for a nibble above 9 */
+static bool nai_bcd(struct nai *n, const uint8_t *v, size_t nibbles, size_t min)
+{
+	char d[2 * 8 + 1];
+	size_t i, k = 0;
+
+	for (i = 0; i < nibbles && k < sizeof(d) - 1; i++) {
+		uint8_t x = (i & 1) ? v[i / 2] >> 4 : v[i / 2] & 0x0F;
+
+		if (x == 0x0F)
+			break;
+		if (x > 9)
+			return false;
+		d[k++] = (char)('0' + x);
+	}
+	while (k < min) {
+		memmove(d + 1, d, k);
+		d[0] = '0';
+		k++;
+	}
+	d[k] = 0;
+	nai_str(n, d);
+	return true;
+}
+
+/* The SUCI of TS 24.501 9.11.3.4 from its type octet on (SUPI type IMSI)
+ * as the SUCI value of the 5G NSWO context: '01' and the NAI. The length,
+ * -1 for a SUCI that cannot be converted. */
+static int suci_nai(const uint8_t *suci, size_t len, uint8_t *out, size_t max)
+{
+	struct nai n = { .p = (char *)out + 1, .max = max - 1 };
+	const uint8_t *so = suci + 8;
+	size_t so_len = len - 8, pub_len;
+	uint8_t mcc[2], mnc[2], scheme;
+
+	if (len < 8 || max < 1 || suci[0] != 0x01)
+		return -1;
+	scheme = suci[6] & 0x0F;
+	out[0] = 0x01;
+	nai_str(&n, "type0.rid");
+	/* the routing indicator, '0' when none (TS 23.003 2.2B) */
+	if ((suci[4] & 0x0F) == 0x0F)
+		nai_str(&n, "0");
+	else if (!nai_bcd(&n, suci + 4, 4, 1))
+		return -1;
+	nai_str(&n, ".schid");
+	nai_dec(&n, scheme);
+	if (scheme == SS_SUCI_SCHEME_NULL) {
+		nai_str(&n, ".userid");
+		if (!nai_bcd(&n, so, 2 * so_len, 0))
+			return -1;
+	} else {
+		nai_str(&n, ".hnkey");
+		nai_dec(&n, suci[7]);
+		pub_len = scheme == SS_SUCI_SCHEME_PROFILE_A ? SS_X25519_LEN :
+			  scheme == SS_SUCI_SCHEME_PROFILE_B ? SS_P256_COMPRESSED_LEN :
+							       0;
+		if (pub_len) {
+			if (so_len < pub_len + MAC_TAG_LEN)
+				return -1;
+			nai_str(&n, ".ecckey");
+			nai_hex(&n, so, pub_len);
+			nai_str(&n, ".cip");
+			nai_hex(&n, so + pub_len, so_len - pub_len - MAC_TAG_LEN);
+			nai_str(&n, ".mac");
+			nai_hex(&n, so + so_len - MAC_TAG_LEN, MAC_TAG_LEN);
+		} else {
+			nai_str(&n, ".out");
+			nai_hex(&n, so, so_len);
+		}
+	}
+	/* MCC digit 2|1, MNC digit 3|MCC digit 3, MNC digit 2|1; the MNC with
+	 * three digits (TS 23.003 28.2) */
+	mcc[0] = suci[1];
+	mcc[1] = 0xF0 | (suci[2] & 0x0F);
+	mnc[0] = suci[3];
+	mnc[1] = 0xF0 | (suci[2] >> 4);
+	nai_str(&n, "@5gc-nswo.mnc");
+	if (!nai_bcd(&n, mnc, 3, 3))
+		return -1;
+	nai_str(&n, ".mcc");
+	if (!nai_bcd(&n, mcc, 3, 3))
+		return -1;
+	nai_str(&n, ".3gppnetwork.org");
+	return n.err ? -1 : (int)(1 + n.len);
+}
+
+/* rsp: 'A1' L SUCI (the length in one octet) into 'A1' L SUCI NAI */
+static int nswo_convert(struct ss_apdu *apdu)
+{
+	uint8_t nai[sizeof(apdu->rsp)];
+	int n;
+
+	if (apdu->rsp_len < 3 || apdu->rsp[0] != TAG_SUCI || apdu->rsp[1] != apdu->rsp_len - 2)
+		return SS_SW_ERR_UNKNOWN;
+	/* SUPI types other than IMSI: as the calculator gave them */
+	if ((apdu->rsp[2] & 0x70) != 0x00)
+		return 0;
+	n = suci_nai(apdu->rsp + 2, apdu->rsp_len - 2, nai, sizeof(nai) - 3);
+	if (n < 0)
+		return SS_SW_ERR_UNKNOWN;
+	apdu->rsp_len = 0;
+	apdu->rsp[apdu->rsp_len++] = TAG_SUCI;
+	if (n > 127)
+		apdu->rsp[apdu->rsp_len++] = 0x81;
+	apdu->rsp[apdu->rsp_len++] = (uint8_t)n;
+	memcpy(apdu->rsp + apdu->rsp_len, nai, (size_t)n);
+	apdu->rsp_len += (size_t)n;
+	return 0;
+}
+
 static ss_suci_calculator_fn calculator;
 
 void ss_suci_calculator_set(ss_suci_calculator_fn fn)
@@ -384,10 +552,10 @@ int ss_uicc_suci_cmd_get_identity(struct ss_apdu *apdu)
 		return sw;
 
 	ust = read_file(adf, ust_fid, 1);
-	/* the USIM calculates the SUCI only with services 124 and 125; 5G
-	 * NSWO (service 142) is not supported */
+	/* the USIM calculates the SUCI only with services 124 and 125, for
+	 * 5G NSWO with 142 too */
 	if (!service_on(ust, SERVICE_SUCI) || !service_on(ust, SERVICE_SUCI_BY_USIM) ||
-	    apdu->hdr.p2 == CONTEXT_SUCI_NSWO) {
+	    (apdu->hdr.p2 == CONTEXT_SUCI_NSWO && !service_on(ust, SERVICE_5G_NSWO))) {
 		sw = SS_SW_ERR_CONDITIONS;
 		goto out;
 	}
@@ -401,6 +569,8 @@ int ss_uicc_suci_cmd_get_identity(struct ss_apdu *apdu)
 			n = calculator(aid.data, aid.len, apdu->rsp, sizeof(apdu->rsp));
 			if (n > 0) {
 				apdu->rsp_len = (size_t)n;
+				if (apdu->hdr.p2 == CONTEXT_SUCI_NSWO)
+					sw = nswo_convert(apdu);
 				goto out;
 			}
 			/* an exception in getSUCI() (implementation specific) */
@@ -449,6 +619,8 @@ int ss_uicc_suci_cmd_get_identity(struct ss_apdu *apdu)
 	apdu->rsp[1] = (uint8_t)(8 + out_len);
 	apdu->rsp_len = 2 + 8 + (size_t)out_len;
 	SS_LOGP(SAUTH, LDEBUG, "SUCI with scheme %u, key %u\n", scheme, key_id);
+	if (apdu->hdr.p2 == CONTEXT_SUCI_NSWO)
+		sw = nswo_convert(apdu);
 
 out:
 	ss_buf_free(ust);

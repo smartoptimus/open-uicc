@@ -59,9 +59,11 @@ register 8032000000
 register-again 8032000000
 register-usim 8032000007a0000000871002
 register-isim 8032000007a0000000871004
-# the SUCI of the applet; an exception in getSUCI(), a length past the
-# buffer: '6F00'
+# the SUCI of the applet; in the 5G NSWO context the framework converts it
+# into NAI format (TS 31.130 9); an exception in getSUCI(), a length past
+# the buffer: '6F00'
 suci-applet 8178000100
+suci-applet-nswo 8178000200
 mode-exception 8034010000
 suci-exception 8178000100
 mode-length 8034020000
