@@ -53,6 +53,16 @@ int main(void)
 		n = ss_application_apdu_transact(ctx, rsp, sizeof(rsp), cmd, &len);
 		assert(n >= 2);
 		printf("%s: %02x%02x\n", s->name, rsp[n - 2], rsp[n - 1]);
+		/* '??' in the answer: any byte (a random number of the card) */
+		if (strchr(s->rsp, '?')) {
+			const char *got = ss_hexdump(rsp, n);
+			size_t k, wl = strlen(s->rsp);
+
+			assert(strlen(got) == wl);
+			for (k = 0; k < wl; k++)
+				assert(s->rsp[k] == '?' || s->rsp[k] == got[k]);
+			continue;
+		}
 		want_len = ss_binary_from_hexstr(want, sizeof(want), s->rsp);
 		if (n != want_len || memcmp(rsp, want, n) != 0) {
 			printf("  want %s\n", s->rsp);

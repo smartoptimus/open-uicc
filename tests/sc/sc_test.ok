@@ -1,0 +1,104 @@
+Retrieve UICC Endpoints: 9000
+Retrieve UICC Endpoints: P2 '80': 6b00
+MANAGE SECURE CHANNEL with P1 '05': 6b00
+next block without a first one: 6985
+Master SA without a key: command data: 6400
+VERIFY ADM: 9000
+SELECT MF: 9000
+SELECT a027: 9000
+UPDATE RECORD 1 of a027: the platform's key: 9000
+Master SA with GBA only offered: command data: 6400
+Master SA of another UICC_ID: command data: 6400
+Master SA: first block: 63f1
+Master SA: command data: 62f3
+Master SA: response: 9000
+Connection SA (AES, CMAC): command data: 62f3
+Connection SA (AES, CMAC): response: 9000
+Start Secure Channel with a wrong SSCMAC: command data: 9862
+Connection SA again: command data: 62f3
+Connection SA again: response: 9000
+Start Secure Channel: command data: 62f3
+Start Secure Channel: response: 9000
+SELECT outside the secure channel: 6989
+MANAGE CHANNEL outside the secure channel: 6989
+a command on channel 1, not open: 6881
+GET RESPONSE outside it: 6f00
+SELECT EF.ICCID: command block 1: 9201
+SELECT EF.ICCID: response block 1: 9200
+READ BINARY: command block 1: 9201
+READ BINARY: response block 1: 9200
+MANAGE CHANNEL inside: command block 1: 9201
+MANAGE CHANNEL inside: response block 1: 9200
+TRANSACT DATA before data: 6985
+a wrong counter: block 1: 9862
+a wrong checksum: block 1: 9862
+SELECT EF.DIR on channel 1: command block 1: 9201
+SELECT EF.DIR on channel 1: response block 1: 9200
+READ RECORD 2 of EF.DIR on channel 1, the last transaction: command block 1: 9201
+READ RECORD 2 of EF.DIR on channel 1, the last transaction: response block 1: 9201
+READ RECORD 2 of EF.DIR on channel 1, the last transaction: response block 2: 9200
+one transaction too many: command block 1: 9863
+SELECT after the Connection SA ended: 9000
+TRANSACT DATA of the ended session: 6985
+Connection SA (3DES 3 keys, retail MAC): command data: 62f3
+Connection SA (3DES 3 keys, retail MAC): response: 9000
+Start Secure Channel (3DES 3 keys): command data: 62f3
+Start Secure Channel (3DES 3 keys): response: 9000
+STATUS in 3DES: command block 1: 9200
+STATUS in 3DES: command block 2: 9201
+STATUS in 3DES: response block 1: 9201
+STATUS in 3DES: response block 2: 9200
+Terminate the Connection SA, a wrong MAC: command data: 9862
+Terminate the Connection SA: command data: 9000
+Terminate it again: command data: 9000
+SELECT after the termination: 9000
+Connection SA over the limit: command data: 9863
+Connection SA of the ended Master SA: command data: 6a88
+second Master SA: command data: 62f3
+second Master SA: response: 9000
+Connection SA (3DES 2 keys, CRC32): command data: 62f3
+Connection SA (3DES 2 keys, CRC32): response: 9000
+Start Secure Channel (3DES 2 keys): command data: 62f3
+Start Secure Channel (3DES 2 keys): response: 9000
+STATUS with CRC32: command block 1: 9200
+STATUS with CRC32: command block 2: 9200
+STATUS with CRC32: command block 3: 9201
+STATUS with CRC32: response block 1: 9201
+STATUS with CRC32: response block 2: 9201
+STATUS with CRC32: response block 3: 9200
+Terminate the Master SA, a wrong MAC: command data: 9862
+Terminate the Master SA: command data: 9000
+SELECT after the Master SA ended: 9000
+TRANSACT DATA after the Master SA ended: 6985
+third Master SA: the key made its two, it goes: command data: 6400
+SELECT a027 for the key: 9000
+READ RECORD 1 of a027: deleted: 9000
+UPDATE RECORD 2 of a027: the USIM's key: 9000
+Master SA of the USIM on the basic channel: command data: 6400
+SELECT ADF.USIM on channel 1: 9000
+Master SA of the platform on channel 1: command data: 6400
+Master SA of the USIM: command data: 62f3
+Master SA of the USIM: response: 9000
+Connection SA of the USIM on the basic channel: command data: 6985
+Connection SA of the USIM: command data: 62f3
+Connection SA of the USIM: response: 9000
+Start Secure Channel on channel 1: command data: 62f3
+Start Secure Channel on channel 1: response: 9000
+SELECT on channel 1 outside: 6989
+SELECT on the basic channel: 9000
+SELECT EF.IMSI in the USIM: command block 1: 9200
+SELECT EF.IMSI in the USIM: command block 2: 9201
+SELECT EF.IMSI in the USIM: response block 1: 9200
+a command for the basic channel: command block 1: 9200
+a command for the basic channel: command block 2: 9201
+a command for the basic channel: response block 1: 9200
+MANAGE CHANNEL: close 1: 9000
+TRANSACT DATA on the closed channel: 6881
+card reset
+MANAGE CHANNEL: open 1 after the reset: 9000
+SELECT ADF.USIM on channel 1 after the reset: 9000
+TRANSACT DATA after the reset: 6985
+Connection SA of the USIM's Master SA after the reset: command data: 62f3
+Connection SA of the USIM's Master SA after the reset: response: 9000
+Master SA of the USIM's key, used up: command data: 6400
+done

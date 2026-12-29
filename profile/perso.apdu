@@ -194,9 +194,21 @@
 > 00DC 0204 28 FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00FFFFFFFFFFFF
 < 9000
 # /3f00/a024  Ks_local of the Local Key Establishment (internal, uicc_lke.c):
-# 4 records of 88 bytes (application, use counter, SHA-256 of the key
-# identifier, Ks_local, Counter Limit); none here
-> 00E0 0000 1B 6219820542210058048302A0248A01058B032F0607800201608800
+# 4 records of 120 bytes (application, use counter, SHA-256 of the key
+# identifier, Ks_local, Counter Limit, SHA-256 of the Ks_Local_Ref of TS 102
+# 484, Master SAs made); none here
+> 00E0 0000 1B 6219820542210078048302A0248A01058B032F0607800201E08800
+< 9000
+# /3f00/a027  pre-agreed keys of the TS 102 484 secure channels (internal,
+# uicc_sc.c): 4 records of 84 bytes (state, Counter Limit, PSK, SHA-256 of
+# the Ks_Local_Ref, Master SAs made); none here
+> 00E0 0000 1B 6219820542210054048302A0278A01058B032F0607800201508800
+< 9000
+# /3f00/a028  Master SAs of the TS 102 484 secure channels (internal,
+# uicc_sc.c): 4 records of 96 bytes (state, key source and record, MSA_ID,
+# master secret, Connection SAs made and their limit, the transactions of
+# each, a print of the key, UICC_appli_ID)
+> 00E0 0000 1B 6219820542210060048302A0288A01058B032F0607800201808800
 < 9000
 # /3f00/a025  MBMS keys of the USIM (internal, uicc_mbms.c): 5 records of 72
 # bytes; record 1 the last MUK used, records 2 to 5 MSKs with MIKEY-RAND and

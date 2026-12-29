@@ -101,6 +101,10 @@ struct ss_context {
 	/* the TLS sessions SCP81 may resume (tls.h), NULL until the first;
 	 * RAM, gone at a reset */
 	struct ss_tls_cache *tls_cache;
+	/* the APDU secure channels of TS 102 484 (uicc_sc.c), NULL until
+	 * used; the depth of APDUs running inside one */
+	struct ss_uicc_sc *sc;
+	unsigned int sc_inner;
 };
 
 struct ss_context *ss_new_reporting_ctx(uint8_t *fs_chg_filelist);

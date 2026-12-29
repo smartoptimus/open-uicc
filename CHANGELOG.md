@@ -797,3 +797,19 @@ CC BY-SA 4.0.
   replaces it; a fatal alert drops it, and a reset all of them. Tests: `scp81` (a session
   kept, resumed, not resumed, resumed with another cipher suite, none offered after the
   alert).
+- APDU secure channels of ETSI TS 102 484 (clauses 5, 7, 9.1, 10, 11) with MANAGE SECURE
+  CHANNEL and TRANSACT DATA of TS 102 221 (8.9, 11.1.20, 11.1.21; `uicc_sc.c`): Retrieve
+  UICC Endpoints (the ICCID, the platform and the applications of EF.DIR); Establish SA -
+  Master SA with the strong pre-shared key of the Ks_Local_Ref, the Ks_local of the
+  Local Key Establishment (a024, now with the SHA-256 of its Ks_Local_Ref, one key per
+  Ks_Local_Ref) or a pre-agreed key of the new internal EF a027, MS = HMAC-SHA-256(PSK,
+  MSA_ID), the Master SAs in the new internal EF a028; Connection SA with Kexp and the
+  CSAMAC, AES-128 CBC or Triple DES with 2 or 3 keys, AES CMAC, the retail MAC or CRC32;
+  Start Secure Channel with the SSCMAC (`9862`) and the container size; Terminate secure
+  channel SA. The Platform to Platform channel on the basic channel lets only MANAGE
+  SECURE CHANNEL, TRANSACT DATA and GET RESPONSE through (`6989`), an application channel
+  so on its logical channel; TRANSACT DATA in containers both ways, the C-APDU of the
+  blob run as one of the terminal, logical channels inside, `92XX`; the counters, the
+  checksum (`9862`) and the Counter Limits (`9863`, `6400`). The command data of MANAGE
+  SECURE CHANNEL in blocks (`63F1`, `62F3`, `62F1`). Tests: `sc`, `gba` (a Master SA with
+  the LKE key).

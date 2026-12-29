@@ -22,10 +22,14 @@
  * Key Availability Check mode: control '02' and the Key Identifier; control
  * 'DB' when the Ks_local is there, else '6A88'.
  *
- * The keys live in the internal EF a024 (88-byte records, the least
+ * The keys live in the internal EF a024 (120-byte records, the least
  * recently used one replaced when all are taken):
  *   application ('00' USIM, '01' ISIM, 'FF' free), use counter (4),
- *   SHA-256 of the Key Identifier (32), Ks_local (32), Counter Limit (16)
+ *   SHA-256 of the Key Identifier (32), Ks_local (32), Counter Limit (16),
+ *   SHA-256 of the Ks_Local_Ref of TS 102 484 5.1.4 (32), the Master SAs
+ *   made with it (2, uicc_sc.c), 'FF'
+ * One Ks_local per Ks_Local_Ref (TS 102 484 5.1.4.1): a new one takes the
+ * record of the old, whose secure channels end with it (uicc_sc.c).
  */
 
 #include <stdbool.h>
@@ -46,10 +50,11 @@
 #include "uicc_gba.h"
 #include "uicc_lchan.h"
 #include "uicc_lke.h"
+#include "uicc_sc.h"
 #include "utils.h"
 
 #define LKE_FID 0xA024
-#define LKE_REC_LEN 88
+#define LKE_REC_LEN 120
 #define ICCID_FID 0x2FE2
 #define ICCID_LEN 10
 
@@ -193,6 +198,24 @@ static unsigned int lke_find(struct ss_list *path, int n, int app, const uint8_t
 	return hit;
 }
 
+/* The record of a Ks_Local_Ref digest, 0 for none */
+static unsigned int lke_find_ref(struct ss_list *path, int n, const uint8_t ref[32])
+{
+	struct ss_buf *b;
+	unsigned int no, hit = 0;
+
+	for (no = 1; no <= (unsigned int)n && !hit; no++) {
+		b = ss_fs_read_file_record(path, no);
+		if (b && b->len == LKE_REC_LEN && b->data[0] != 0xFF && !memcmp(b->data + 85, ref, 32))
+			hit = no;
+		if (b) {
+			ss_memzero(b->data, b->len);
+			ss_buf_free(b);
+		}
+	}
+	return hit;
+}
+
 static int read_iccid(uint8_t iccid[ICCID_LEN])
 {
 	struct ss_list path;
@@ -228,7 +251,8 @@ static uint16_t derive(const struct ss_lchan *lchan, int app, const uint8_t *in,
 	struct key_id k;
 	struct ss_hmac h;
 	struct ss_list path;
-	uint8_t ks_int[32], btid[255], iccid[ICCID_LEN], ks_local[32], mac[32], rec[LKE_REC_LEN], digest[32], status;
+	uint8_t ks_int[32], btid[255], iccid[ICCID_LEN], ks_local[32], mac[32], rec[LKE_REC_LEN], digest[32], ref[32],
+		status;
 	const uint8_t *kid, *limit, *req_mac;
 	size_t kid_len = 0, limit_len = 0, mac_len = 0, btid_len = 0, pos = 0;
 	unsigned int spare, hit;
@@ -292,7 +316,10 @@ static uint16_t derive(const struct ss_lchan *lchan, int app, const uint8_t *in,
 		sw = SS_SW_ERR_MEMORY;
 		goto out;
 	}
+	ss_uicc_sc_ref_digest(k.v[1], k.len[1], k.v[2], k.len[2], iccid, ICCID_LEN, k.v[3], k.len[3], ref);
 	hit = lke_find(&path, n, app, digest, &spare, &top, NULL);
+	if (!hit)
+		hit = lke_find_ref(&path, n, ref);
 	top++;
 	memset(rec, 0xFF, sizeof(rec));
 	rec[0] = (uint8_t)app;
@@ -303,6 +330,9 @@ static uint16_t derive(const struct ss_lchan *lchan, int app, const uint8_t *in,
 	memcpy(rec + 5, digest, 32);
 	memcpy(rec + 37, ks_local, 32);
 	memcpy(rec + 69, limit, COUNTER_LIMIT_LEN);
+	memcpy(rec + 85, ref, sizeof(ref));
+	rec[117] = 0;
+	rec[118] = 0;
 	if (ss_fs_write_file_record(&path, hit ? hit : spare, rec, sizeof(rec)) < 0)
 		sw = SS_SW_ERR_MEMORY;
 	ss_path_reset(&path);

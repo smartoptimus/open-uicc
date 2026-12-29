@@ -48,6 +48,7 @@
 #include "ara.h"
 #include "uicc_lchan.h"
 #include "uicc_remote_cmd.h"
+#include "uicc_sc.h"
 #include "uicc_suspend.h"
 
 /* ------------------------------------------------------------ contexts */
@@ -118,6 +119,7 @@ void ss_free_ctx(struct ss_context *ctx)
 #endif
 	ss_bip_free(ctx);
 #endif
+	ss_uicc_sc_free(ctx);
 	drop_remote_chain(ctx);
 	end_session(ctx);
 	ss_uicc_lchan_free(ctx);
@@ -140,6 +142,8 @@ void ss_reset(struct ss_context *ctx)
 		ss_ara_power_up();
 	}
 	drop_remote_chain(ctx);
+	/* the Connection SAs end (TS 102 484 5.1.3.3) */
+	ss_uicc_sc_free(ctx);
 #ifndef CONFIG_DISABLE_SMS
 	/* the card's BIP session and a script waiting for it end; the
 	 * terminal closes the channels itself (TS 102 223 7.5.10) */
@@ -710,8 +714,10 @@ static void complete_sw(struct ss_context *ctx, struct ss_apdu *apdu)
  * need not undo their selections on errors ('6Cxx' changes nothing) */
 static void restore_path(struct ss_apdu *apdu, const struct ss_list *backup)
 {
-	/* '9FXX' of the GSM interface is a success with response data */
-	if (!apdu->lchan || ss_sw_is_successful(apdu->sw) || (apdu->sw >> 8) == 0x6C || (apdu->sw >> 8) == 0x9F)
+	/* '9FXX' of the GSM interface is a success with response data, '92XX'
+	 * one of TRANSACT DATA */
+	if (!apdu->lchan || ss_sw_is_successful(apdu->sw) || (apdu->sw >> 8) == 0x6C || (apdu->sw >> 8) == 0x9F ||
+	    (apdu->sw >> 8) == 0x92)
 		return;
 	assert((apdu->sw >> 8) != 0x61);
 	ss_path_reset(&apdu->lchan->fs_path);
@@ -779,6 +785,10 @@ static int apdu_transact(struct ss_context *ctx, struct ss_apdu *apdu)
 		/* no command runs with length fields that cannot be trusted */
 		apdu->sw = SS_SW_ERR_LENGTH;
 		apdu->le = 0;
+	} else if ((apdu->sw = ss_uicc_sc_gate(ctx, apdu))) {
+		/* outside a secure channel that requires it (TS 102 484 5.3) */
+		apdu->lc = 0;
+		apdu->le = 0;
 	} else if (apdu->hdr.cla == 0xA0 && ctx->usim_session) {
 		/* TS 31.101 4.1: after a USIM session no GSM session */
 		apdu->sw = SS_SW_ERR_CLA;
@@ -791,6 +801,12 @@ static int apdu_transact(struct ss_context *ctx, struct ss_apdu *apdu)
 		/* case 2 */
 		used = APDU_HEADER_SIZE + 1;
 		get_response(apdu);
+	} else if ((ss_apdu_cla_strip(apdu->hdr.cla) & 0x80) == 0x00 &&
+		   (apdu->hdr.ins == TS_102_221_INS_MANAGE_SECURE_CHANNEL ||
+		    apdu->hdr.ins == TS_102_221_INS_TRANSACT_DATA)) {
+		/* the secure channels belong to the card, also with an
+		 * application selected */
+		used = run_command(apdu);
 	} else if (is_iso_envelope(apdu) && ss_applet_routes(apdu) &&
 		   (used = ss_applet_dispatch_envelope(apdu)) != -2) {
 		/* a part of an extended APDU over T=0 */
@@ -927,9 +943,9 @@ size_t ss_application_apdu_transact(struct ss_context *ctx, uint8_t *response_bu
 		if (apdu->lc == 0 && apdu->rsp_len && apdu->rsp_len <= (le ? le : 256u) &&
 		    ss_sw_is_successful(apdu->sw))
 			break;
-		/* data with a warning comes back with the warning: there is
-		 * no T=0 exchange on this interface */
-		if ((sw1 == 0x62 || sw1 == 0x63) && apdu->rsp_len)
+		/* data with a warning, or with '92XX' of TRANSACT DATA, comes
+		 * back with it: there is no T=0 exchange on this interface */
+		if ((sw1 == 0x62 || sw1 == 0x63 || sw1 == 0x92) && apdu->rsp_len)
 			break;
 
 		if (sw1 == 0x6C && !resent) {
@@ -967,4 +983,21 @@ size_t ss_application_apdu_transact(struct ss_context *ctx, uint8_t *response_bu
 	out = put_sw(response_buf, apdu->rsp_len, apdu->sw);
 	ss_apdu_toss(apdu);
 	return out;
+}
+
+size_t ss_uicc_sc_inner(struct ss_context *ctx, const uint8_t *capdu, size_t len, uint8_t *out, size_t max)
+{
+	uint8_t req[MAX_EXT_REQUEST], rsp[sizeof(((struct ss_apdu *)0)->rsp) + 2];
+	size_t n, req_len = len;
+
+	if (len > sizeof(req) || max < 2)
+		return 0;
+	memcpy(req, capdu, len);
+	ctx->sc_inner++;
+	n = ss_application_apdu_transact(ctx, rsp, sizeof(rsp), req, &req_len);
+	ctx->sc_inner--;
+	if (n > max)
+		n = 0;
+	memcpy(out, rsp, n);
+	return n;
 }

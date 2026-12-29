@@ -17,6 +17,7 @@ TS 33.220 B.2 and B.3 with hmac.
 import base64
 import hashlib
 import hmac
+import os
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
@@ -283,6 +284,19 @@ lke_derive("LKE Key Derivation, a wrong request MAC", ks_int, btid2, key_id(), l
 lke_check("LKE Key Availability Check before", key_id(), found=False)
 lke_derive("LKE Key Derivation", ks_int, btid2, key_id(), limit)
 lke_check("LKE Key Availability Check", key_id())
+# its Ks_local is the strong pre-shared key of the Ks_Local_Ref
+# Terminal_ID || Terminal_appli_ID || ICCID || UICC_appli_ID of TS 102 484
+# 5.1.4.1: a Master SA of the platform with GBA ('87' '81', the MSA_ID the
+# card's random number)
+ICCID = bytes.fromhex(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "files", "3f00",
+                                        "2fe2")).read().strip())
+msa = tlv(0x73, tlv(0x87, b"\x01") + tlv(0x83, b"IMEI012345") + tlv(0x84, b"platform") + tlv(0x85, ICCID)
+          + tlv(0x86, b"platform"))
+step("MANAGE SECURE CHANNEL: Master SA with the LKE key", "00730180" + lv(msa).hex(), "62f3")
+step("MANAGE SECURE CHANNEL: its response", "007301a000", "7315870181881" + "0" + "??" * 16 + "9000")
+msa = tlv(0x73, tlv(0x87, b"\x02") + tlv(0x83, b"IMEI012345") + tlv(0x84, b"platform") + tlv(0x85, ICCID)
+          + tlv(0x86, b"platform"))
+step("MANAGE SECURE CHANNEL: Master SA with a pre-agreed key only", "00730180" + lv(msa).hex(), "6400")
 lke_check("LKE Key Availability Check, another RANDx", key_id(randx=bytes(16)), found=False)
 # five keys on a card that keeps four: the least recently used one goes
 for i in range(4):

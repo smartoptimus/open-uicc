@@ -23,6 +23,7 @@
 #include "uicc_file_ops.h"
 #include "uicc_ins.h"
 #include "uicc_pin.h"
+#include "uicc_sc.h"
 #include "uicc_suci.h"
 #include "uicc_suspend.h"
 #include "uicc_term_cap.h"
@@ -75,6 +76,11 @@ static const struct ss_command commands[] = {
 	{ .name = "AUTHENTICATE ODD", .cla = 0x00, .cla_mask = 0x70, .ins = TS_102_221_INS_AUTHENTICATE_ODD,
 	  .handler = ss_uicc_auth_cmd_authenticate_odd, .case_ = SS_COMMAND_CASE_3,
 	  .case_of = ss_uicc_auth_odd_case },
+	/* TS 102 221 11.1.20, 11.1.21: TS 102 484 secure channels */
+	{ .name = "MANAGE SECURE CHANNEL", .cla = 0x00, .cla_mask = 0xB0, .ins = TS_102_221_INS_MANAGE_SECURE_CHANNEL,
+	  .handler = ss_uicc_sc_cmd_manage, .case_ = SS_COMMAND_CASE_3, .case_of = ss_uicc_sc_manage_case },
+	{ .name = "TRANSACT DATA", .cla = 0x00, .cla_mask = 0xB0, .ins = TS_102_221_INS_TRANSACT_DATA,
+	  .handler = ss_uicc_sc_cmd_transact, .case_ = SS_COMMAND_CASE_3, .case_of = ss_uicc_sc_transact_case },
 	C("TERMINAL CAPABILITY", 0x80, 0xF0, TS_102_221_INS_TERMINAL_CAPABILITY, ss_uicc_term_cap_cmd, 3),
 	/* TS 31.102 7.5 */
 	C("GET IDENTITY", 0x80, 0xB0, TS_102_221_INS_GET_IDENTITY, ss_uicc_suci_cmd_get_identity, 2),

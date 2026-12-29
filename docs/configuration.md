@@ -687,13 +687,43 @@ Default: no Ks, SHA-256 for both.
 
 #### `3f00/a024`: Ks_local of the Local Key Establishment
 
-Linear fixed, 4 records of 88 bytes, secret (EF.ARR record 7), written by AUTHENTICATE in
+Linear fixed, 4 records of 120 bytes, secret (EF.ARR record 7), written by AUTHENTICATE in
 the Local Key Establishment context, Key Derivation mode (`uicc_lke.c`): application (`00`
 USIM, `01` ISIM, `FF` free), use counter (4 bytes), SHA-256 of the key identifier (NAF_ID,
 Terminal_ID, Terminal_appli_ID, UICC_appli_ID, RANDx, each after its length on two
-bytes), Ks_local (32 bytes), Counter Limit (16 bytes). With all records taken the least
+bytes), Ks_local (32 bytes), Counter Limit (16 bytes), SHA-256 of the Ks_Local_Ref of TS
+102 484 5.1.4 (Terminal_ID, Terminal_appli_ID, ICCID, UICC_appli_ID, 32 bytes), the Master
+SAs of TS 102 484 made with the key (2 bytes), `FF`. A Ks_local of the same Ks_Local_Ref takes
+the record of the old one (TS 102 484 5.1.4.1). With all records taken the least
 recently used one is replaced (TS 31.102 7.1.1.11). Every Terminal_appli_ID/UICC_appli_ID
 association and Terminal_ID is authorized (TS 33.110 leaves the policy to the card).
+
+Default: none.
+
+#### `3f00/a027`: pre-agreed keys of the TS 102 484 secure channels
+
+Linear fixed, 4 records of 84 bytes, secret (EF.ARR record 7), read by MANAGE SECURE CHANNEL
+- Establish SA - Master SA (`uicc_sc.c`) for the key agreement "Strong pre-shared keys -
+proprietary pre-agreed keys" (TS 102 484 5.1.4.2): state (`01` strong, `02` weak, which is not
+used, `FF` free), Counter Limit (16 bytes: RFU (2), Master SAs (2), Connection SAs of each
+(4), transactions of each (8)), the PSK (32 bytes), SHA-256 of the Ks_Local_Ref Terminal_ID ||
+Terminal_appli_ID || ICCID || UICC_appli_ID (32 bytes; `platform` for both application
+identifiers of the Platform to Platform channel, the AID for an application), the Master SAs
+made (2 bytes), `FF`. A key that made its Master SAs is deleted. The proprietary mechanism that
+agrees the key is outside the card: the profile or an administrator writes the record.
+
+Default: none.
+
+#### `3f00/a028`: Master SAs of the TS 102 484 secure channels
+
+Linear fixed, 4 records of 96 bytes, secret (EF.ARR record 7), written by MANAGE SECURE
+CHANNEL (`uicc_sc.c`): state (`01` platform, `02` application, `FF` free), the key's source
+(`01` a024, `02` a027) and record, MSA_ID (16), the master secret (32), the Connection SAs made
+(4) and their limit (4), the transactions of each Connection SA (8), the first 8 bytes of the
+SHA-256 of the key (a Master SA whose key changed or went is dropped), UICC_appli_ID (length
+and 16 bytes), `FF`. The Connection SAs are in RAM and end at a reset or when their logical
+channel closes. The ATR may announce the secure channels with the first TB after T=15 (`88`,
+TS 102 221 6.3.3) in `a016`; the default ATR does not.
 
 Default: none.
 

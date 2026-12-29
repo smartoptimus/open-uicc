@@ -53,6 +53,9 @@ LKE Key Derivation: data: 62f3
 LKE Key Derivation: response: 9000
 LKE Key Availability Check: data: 62f3
 LKE Key Availability Check: response: 9000
+MANAGE SECURE CHANNEL: Master SA with the LKE key: 62f3
+MANAGE SECURE CHANNEL: its response: 9000
+MANAGE SECURE CHANNEL: Master SA with a pre-agreed key only: 6400
 LKE Key Availability Check, another RANDx: data: 62f3
 LKE Key Availability Check, another RANDx: response: 6a88
 LKE Key Derivation, application 0: data: 62f3

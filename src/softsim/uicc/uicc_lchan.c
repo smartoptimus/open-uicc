@@ -25,6 +25,7 @@
 #include "sw.h"
 #include "fcp.h"
 #include "uicc_btlv_file.h"
+#include "uicc_sc.h"
 
 void ss_uicc_lchan_dump(const struct ss_lchan *lchan)
 {
@@ -74,6 +75,8 @@ static void lchan_release(struct ss_context *ctx, uint8_t nr)
 	lchan_clear(lchan);
 	SS_FREE(lchan);
 	ctx->lchan_ext[nr - 1] = NULL;
+	/* its secure channels end with it */
+	ss_uicc_sc_channel_closed(ctx, nr);
 	SS_LOGP(SLCHAN, LINFO, "lchan %u closed\n", nr);
 }
 

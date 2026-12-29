@@ -52,6 +52,13 @@ What the card does
   ECIES profiles A (X25519) and B (P-256) of TS 33.501 Annex C; in the SUCI 5G NSWO
   context (service 142) the SUCI in NAI format of TS 23.003 28.7.12, also for the SUCI of
   an applet's SUCICalculator (TS 31.130 9).
+- APDU secure channels between the UICC and the terminal (ETSI TS 102 484, TS 102 221
+  MANAGE SECURE CHANNEL and TRANSACT DATA): the Platform to Platform channel on the basic
+  channel and application channels on the logical channel of an application, Master SAs
+  with the Ks_local of the Local Key Establishment or a pre-agreed strong key, Connection
+  SAs with AES-128 CBC or Triple DES and AES CMAC, the retail MAC or CRC32, the C-APDUs and
+  R-APDUs enciphered in containers, the Counter Limits, commands refused outside the
+  channel.
 - EAP clients of ETSI TS 102 310 in DF_EAPs of an application (in the test profile
   the ISIM): EAP-SIM, EAP-AKA and EAP-AKA' (RFC 4186, 4187, 9048) with pseudonyms,
   fast re-authentication, KDF negotiation, MSK and EMSK in EF.EAPKEYS; AUTHENTICATE
@@ -238,7 +245,8 @@ What the card does
   RETRIEVE DATA and SET DATA of BER-TLV files.
 
 **Not there (yet)**: of the Java Card platform the other optional packages; more than one
-card-owned BIP channel at a time, eUICC (SGP.22/32); COMP128-2
+card-owned BIP channel at a time, eUICC (SGP.22/32); of TS 102 484 the TLS and IPsec channels,
+the Platform to Platform CAT channel, eCAT, weak keys and certificates; COMP128-2
 and COMP128-3 for the SIM's RUN GSM ALGORITHM (described for implementers in
 [docs/comp128-2-3.md](docs/comp128-2-3.md)).
 
