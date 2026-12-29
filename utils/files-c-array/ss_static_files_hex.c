@@ -104,7 +104,7 @@ static const char f_3f00_7ff0_6f09[] = "07ffffffffffffffffffffffffffffffffffffff
 static const char f_3f00_7ff0_6f09_def[] = "62178202412183026f098a01058b036f060480020021880148";
 static const char f_3f00_7ff0_6f31[] = "05";
 static const char f_3f00_7ff0_6f31_def[] = "621d8202412183026f31a504920201008a01058b036f060580020001880190";
-static const char f_3f00_7ff0_6f38[] = "000a000c21000000180810000000003e00";
+static const char f_3f00_7ff0_6f38[] = "000a000c21000083190810000000003e00";
 static const char f_3f00_7ff0_6f38_def[] = "62178202412183026f388a01058b036f060580020011880120";
 static const char f_3f00_7ff0_6f39[] = "000000000000000000000000000000";
 static const char f_3f00_7ff0_6f39_def[] = "62208205462100030583026f39a504920201008a01058b036f06088002000f8801e0";
@@ -126,10 +126,22 @@ static const char f_3f00_7ff0_6f7e[] = "ffffffffffffff0000ff01";
 static const char f_3f00_7ff0_6f7e_def[] = "621d8202412183026f7ea504920201008a01058b036f06048002000b880158";
 static const char f_3f00_7ff0_6fad[] = "01000802";
 static const char f_3f00_7ff0_6fad_def[] = "621d8202412183026fada504920201008a01058b036f060280020004880118";
+static const char f_3f00_7ff0_6fb1[] = "21436587f1ffffff";
+static const char f_3f00_7ff0_6fb1_def[] = "62168202412183026fb18a01058b036f0605800200088800";
+static const char f_3f00_7ff0_6fb2[] = "030000000000fc";
+static const char f_3f00_7ff0_6fb2_def[] = "62168202412183026fb28a01058b036f0604800200078800";
+static const char f_3f00_7ff0_6fb3[] = "31546207";
+static const char f_3f00_7ff0_6fb3_def[] = "62168202412183026fb38a01058b036f0605800200048800";
+static const char f_3f00_7ff0_6fb4[] = "010000000000fc";
+static const char f_3f00_7ff0_6fb4_def[] = "62168202412183026fb48a01058b036f0604800200078800";
 static const char f_3f00_7ff0_6fb7[] = "ffffffffffffffffffffffffffffff00ffffffffffffffffffffffffffffff00ffffffffffffffffffffffffffffff00ffffffffffffffffffffffffffffff00ffffffffffffffffffffffffffffff00";
 static const char f_3f00_7ff0_6fb7_def[] = "621a8205422100100583026fb78a01058b036f060280020050880108";
 static const char f_3f00_7ff0_6fc4[] = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
 static const char f_3f00_7ff0_6fc4_def[] = "62168202412183026fc48a01058b036f0604800200408800";
+static const char f_3f00_7ff0_6fd4[] = "03030303";
+static const char f_3f00_7ff0_6fd4_def[] = "62168202412183026fd48a01058b036f0605800200048800";
+static const char f_3f00_7ff0_6fd5[] = "0303";
+static const char f_3f00_7ff0_6fd5_def[] = "62168202412183026fd58a01058b036f0605800200028800";
 static const char f_3f00_7ff0_6fd6[] = "000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
 static const char f_3f00_7ff0_6fd6_def[] = "62168202412183026fd68a01058b036f0604800200648800";
 static const char f_3f00_7ff0_6fd7[] = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
@@ -383,6 +395,8 @@ static const char f_3f00_a024[] = "fffffffffffffffffffffffffffffffffffffffffffff
 static const char f_3f00_a024_def[] = "6219820542210058048302a0248a01058b032f0607800201608800";
 static const char f_3f00_a025[] = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
 static const char f_3f00_a025_def[] = "6219820542210048058302a0258a01058b032f0607800201688800";
+static const char f_3f00_a026[] = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+static const char f_3f00_a026_def[] = "6219820542210026048302a0268a01058b032f0607800200988800";
 static const char f_3f00_a100[] = "0000000000000000";
 static const char f_3f00_a100_def[] = "6216820241218302a1008a01058b032f0606800200088800";
 static const char f_3f00_a101[] = "0000000000000000";
@@ -532,10 +546,22 @@ const ss_file_t ss_files_arr[] = {
 	{ .name = "/3f00/7ff0/6f7e.def", .data = (const uint8_t *)f_3f00_7ff0_6f7e_def, .size = 62 },
 	{ .name = "/3f00/7ff0/6fad", .data = (const uint8_t *)f_3f00_7ff0_6fad, .size = 8 },
 	{ .name = "/3f00/7ff0/6fad.def", .data = (const uint8_t *)f_3f00_7ff0_6fad_def, .size = 62 },
+	{ .name = "/3f00/7ff0/6fb1", .data = (const uint8_t *)f_3f00_7ff0_6fb1, .size = 16 },
+	{ .name = "/3f00/7ff0/6fb1.def", .data = (const uint8_t *)f_3f00_7ff0_6fb1_def, .size = 48 },
+	{ .name = "/3f00/7ff0/6fb2", .data = (const uint8_t *)f_3f00_7ff0_6fb2, .size = 14 },
+	{ .name = "/3f00/7ff0/6fb2.def", .data = (const uint8_t *)f_3f00_7ff0_6fb2_def, .size = 48 },
+	{ .name = "/3f00/7ff0/6fb3", .data = (const uint8_t *)f_3f00_7ff0_6fb3, .size = 8 },
+	{ .name = "/3f00/7ff0/6fb3.def", .data = (const uint8_t *)f_3f00_7ff0_6fb3_def, .size = 48 },
+	{ .name = "/3f00/7ff0/6fb4", .data = (const uint8_t *)f_3f00_7ff0_6fb4, .size = 14 },
+	{ .name = "/3f00/7ff0/6fb4.def", .data = (const uint8_t *)f_3f00_7ff0_6fb4_def, .size = 48 },
 	{ .name = "/3f00/7ff0/6fb7", .data = (const uint8_t *)f_3f00_7ff0_6fb7, .size = 160 },
 	{ .name = "/3f00/7ff0/6fb7.def", .data = (const uint8_t *)f_3f00_7ff0_6fb7_def, .size = 56 },
 	{ .name = "/3f00/7ff0/6fc4", .data = (const uint8_t *)f_3f00_7ff0_6fc4, .size = 128 },
 	{ .name = "/3f00/7ff0/6fc4.def", .data = (const uint8_t *)f_3f00_7ff0_6fc4_def, .size = 48 },
+	{ .name = "/3f00/7ff0/6fd4", .data = (const uint8_t *)f_3f00_7ff0_6fd4, .size = 8 },
+	{ .name = "/3f00/7ff0/6fd4.def", .data = (const uint8_t *)f_3f00_7ff0_6fd4_def, .size = 48 },
+	{ .name = "/3f00/7ff0/6fd5", .data = (const uint8_t *)f_3f00_7ff0_6fd5, .size = 4 },
+	{ .name = "/3f00/7ff0/6fd5.def", .data = (const uint8_t *)f_3f00_7ff0_6fd5_def, .size = 48 },
 	{ .name = "/3f00/7ff0/6fd6", .data = (const uint8_t *)f_3f00_7ff0_6fd6, .size = 200 },
 	{ .name = "/3f00/7ff0/6fd6.def", .data = (const uint8_t *)f_3f00_7ff0_6fd6_def, .size = 48 },
 	{ .name = "/3f00/7ff0/6fd7", .data = (const uint8_t *)f_3f00_7ff0_6fd7, .size = 80 },
@@ -789,6 +815,8 @@ const ss_file_t ss_files_arr[] = {
 	{ .name = "/3f00/a024.def", .data = (const uint8_t *)f_3f00_a024_def, .size = 54 },
 	{ .name = "/3f00/a025", .data = (const uint8_t *)f_3f00_a025, .size = 720 },
 	{ .name = "/3f00/a025.def", .data = (const uint8_t *)f_3f00_a025_def, .size = 54 },
+	{ .name = "/3f00/a026", .data = (const uint8_t *)f_3f00_a026, .size = 304 },
+	{ .name = "/3f00/a026.def", .data = (const uint8_t *)f_3f00_a026_def, .size = 54 },
 	{ .name = "/3f00/a100", .data = (const uint8_t *)f_3f00_a100, .size = 16 },
 	{ .name = "/3f00/a100.def", .data = (const uint8_t *)f_3f00_a100_def, .size = 48 },
 	{ .name = "/3f00/a101", .data = (const uint8_t *)f_3f00_a101, .size = 16 },
@@ -826,7 +854,7 @@ const ss_file_t ss_files_arr[] = {
 	{ .name = "/3f00/a1df1d01", .data = (const uint8_t *)f_3f00_a1df1d01, .size = 576 },
 	{ .name = "/3f00/a1df1d01.def", .data = (const uint8_t *)f_3f00_a1df1d01_def, .size = 38 },
 };
-const uint32_t ss_files_len = 405;
+const uint32_t ss_files_len = 419;
 const uint32_t ss_dirs_len = 11;
 const ss_file_t *ss_files = ss_files_arr;
 const ss_dir_t *ss_dirs = ss_dirs_arr;

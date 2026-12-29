@@ -197,7 +197,7 @@ step("SELECT EF.GBANL again", "00a4000c026fda")
 read_record("EF.GBANL record 1: NAF 1, empty B-TID", 1, gbanl(NAF1, b""))
 step("Bootstrapping Mode with a RAND of 15 bytes", auth_cmd(b"\xdd" + lv(rand2[:15]) + lv(bytes(16))), "6700")
 step("GBA with another tag", auth_cmd(b"\xdf\x00"), "6a80")
-step("context 2 (VGCS/VBS): not supported", "008800820100", "9864")
+step("context 2 (VGCS/VBS) with a short command", "008800820100", "6700")
 
 # ----------------------------------------------------------------- ISIM
 # set up for the MAC modification with SHA-1 (a023 record 2, options '01')
@@ -466,6 +466,89 @@ step("READ BINARY EF.GBABP: deleted", "00b0000003", "ffffff9000")
 mbms("MUK Deletion again", 4, muk_id, None, "6a88")
 step("NAF derivation without Ks", auth_cmd(b"\xde" + lv(NAF1) + lv(IMPI)), "6985")
 mbms("MBMS, an unknown mode", 5, b"", None, "6a80")
+
+# ------------------------------------- VGCS/VBS (TS 31.102 7.1.1.3, 7.1.2.2)
+def vservice_id(group, vgcs):
+    """Octets 2 to 5 of the Descriptive group or broadcast call reference
+    (TS 24.008 10.5.1.9): the call reference, SF, AF 0, priority 0"""
+    return ((group << 5) | (0x10 if vgcs else 0)).to_bytes(4, "big")
+
+
+def group_bcd(digits):
+    """A Group ID as EF.VGCS and EF.VBS store it (TS 31.102 4.2.73)"""
+    nib = [int(c) for c in digits] + [15] * (8 - len(digits))
+    return bytes(nib[i] | nib[i + 1] << 4 for i in range(0, 8, 2))
+
+
+# TS 31.102 annex K
+for gid, content, vbs, vgcs in (("00000000", "F0FFFFFF", "00000000", "00000010"),
+                                ("00000001", "F1FFFFFF", "00000020", "00000030"),
+                                ("00000123", "21F3FFFF", "00000F60", "00000F70"),
+                                ("00012345", "2143F5FF", "00060720", "00060730"),
+                                ("12345678", "21436587", "178C29C0", "178C29D0"),
+                                ("99999999", "99999999", "BEBC1FE0", "BEBC1FF0"),
+                                ("13452670", "31546207", "19A8AFC0", "19A8AFD0")):
+    assert group_bcd(str(int(gid))).hex().upper() == content
+    assert vservice_id(int(gid), False).hex().upper() == vbs
+    assert vservice_id(int(gid), True).hex().upper() == vgcs
+
+
+def a8v_test(v_ki, vstk_rand):
+    """TS 34.108 8.1.3.1 on bit strings: EXPAND = '1111' || VSTK_RAND (36
+    bits), EXP_RAND = EXPAND x 3 || '11111111', VSTK = V_Ki XOR EXP_RAND"""
+    bits = "".join(format(b, "08b") for b in vstk_rand)[:36]
+    expand = "1111" + bits
+    exp_rand = int(expand * 3 + "11111111", 2).to_bytes(16, "big")
+    return xor(v_ki, exp_rand)
+
+
+def vgcs_cmd(group, vgcs, vk_id, vstk_rand):
+    data = lv(vservice_id(group, vgcs)) + lv(bytes([vk_id])) + lv(vstk_rand)
+    return bytes.fromhex("00880082") + lv(data) + b"\x00"
+
+
+VKI_A1 = bytes(range(0x40, 0x50))
+VKI_A2 = bytes(range(0x50, 0x60))
+VKI_B1 = bytes(range(0x60, 0x70))
+VSTK_RAND = bytes.fromhex("1234567890")  # 36 bits '123456789', the last four zero
+
+step("SELECT ADF.USIM for VGCS/VBS", "00a4040c10" + USIM_AID.hex())
+step("VGCS before any V_Ki", vgcs_cmd(12345678, True, 1, VSTK_RAND), "6a88")
+step("VERIFY ADM for the V_Ki", "0020000a0831323334ffffffff")
+step("SELECT MF for the V_Ki", "00a4000c023f00")
+step("SELECT a026", "00a4000c02a026")
+step("UPDATE RECORD 1 of a026: VGCS group 12345678",
+     "00dc010426" + (b"\x01\x01" + group_bcd("12345678") + VKI_A1 + VKI_A2).hex())
+step("UPDATE RECORD 2 of a026: VBS group 13452670",
+     "00dc020426" + (b"\x01\x00" + group_bcd("13452670") + VKI_B1 + bytes(16)).hex())
+step("SELECT ADF.USIM with the V_Ki", "00a4040c10" + USIM_AID.hex())
+for name, group, vgcs, vk, key in (("VGCS, the first V_Ki", 12345678, True, 1, VKI_A1),
+                                   ("VGCS, the second V_Ki", 12345678, True, 2, VKI_A2),
+                                   ("VBS, the first V_Ki", 13452670, False, 1, VKI_B1)):
+    step(name, vgcs_cmd(group, vgcs, vk, VSTK_RAND),
+         (b"\xdb" + lv(a8v_test(key, VSTK_RAND))).hex() + "9000")
+rnd2 = bytes.fromhex("fedcba9870")
+step("VGCS, another VSTK_RAND", vgcs_cmd(12345678, True, 1, rnd2),
+     (b"\xdb" + lv(a8v_test(VKI_A1, rnd2))).hex() + "9000")
+step("VGCS group 1: listed, no V_Ki", vgcs_cmd(1, True, 1, VSTK_RAND), "6a88")
+step("VGCS group 99999999: not in EF.VGCS", vgcs_cmd(99999999, True, 1, VSTK_RAND), "6a88")
+step("VBS with the VGCS group 12345678", vgcs_cmd(12345678, False, 1, VSTK_RAND), "6a88")
+step("VGCS with the VBS group 13452670", vgcs_cmd(13452670, True, 1, VSTK_RAND), "6a88")
+step("VK_Id 3", vgcs_cmd(12345678, True, 3, VSTK_RAND), "6a80")
+step("VSTK_RAND of more than 36 bits", vgcs_cmd(12345678, True, 1, bytes.fromhex("1234567891")), "6a80")
+step("VSTK_RAND of 4 bytes", vgcs_cmd(12345678, True, 1, VSTK_RAND[:4]), "6700")
+step("SELECT EF.UST", "00a4000c026f38")
+ust = bytes.fromhex("000a000c21000083190810000000003e00")
+step("READ BINARY EF.UST", "00b0000011", ust.hex() + "9000")
+step("UPDATE BINARY EF.UST: no VBS security (service 65)", "00d6000801" + bytes([ust[8] & 0xFE]).hex())
+step("VBS without service 65", vgcs_cmd(13452670, False, 1, VSTK_RAND), "9864")
+step("VGCS still with services 57 and 64", vgcs_cmd(12345678, True, 1, VSTK_RAND),
+     (b"\xdb" + lv(a8v_test(VKI_A1, VSTK_RAND))).hex() + "9000")
+step("UPDATE BINARY EF.UST: service 65 again", "00d6000801" + ust[8:9].hex())
+step("VBS again", vgcs_cmd(13452670, False, 1, VSTK_RAND),
+     (b"\xdb" + lv(a8v_test(VKI_B1, VSTK_RAND))).hex() + "9000")
+step("SELECT ADF.ISIM for VGCS", "00a4040c10" + ISIM_AID.hex())
+step("ISIM: VGCS/VBS context not supported", vgcs_cmd(12345678, True, 1, VSTK_RAND), "9864")
 
 print("/* SPDX-License-Identifier: CC-BY-SA-4.0 */")
 print("/* made by gen_vectors.py: name, command, response (data and SW) */")

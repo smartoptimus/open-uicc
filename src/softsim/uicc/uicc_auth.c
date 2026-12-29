@@ -39,6 +39,7 @@
 #include "uicc_auth_odd.h"
 #include "uicc_eap.h"
 #include "uicc_gba.h"
+#include "uicc_vgcs.h"
 #include "uicc_lchan.h"
 #include "uicc_pin.h"
 #include "utils.h"
@@ -58,6 +59,7 @@
 /* Authentication context, P2 b3..b1 (TS 31.102 table 7.1.2-1) */
 #define CTX_GSM 0x00
 #define CTX_3G 0x01
+#define CTX_VGCS 0x02
 #define CTX_GBA 0x04
 
 /* Service 27 of the UST: byte 4, bit b3 */
@@ -136,6 +138,11 @@ static bool table_service(const struct ss_lchan *lchan, uint16_t fid, unsigned i
 static bool ust_service(const struct ss_lchan *lchan, unsigned int service)
 {
 	return table_service(lchan, UST_FID, service);
+}
+
+bool ss_uicc_auth_ust_service(const struct ss_lchan *lchan, unsigned int service)
+{
+	return ust_service(lchan, service);
 }
 
 /* Read a whole internal file of the MF into out (exactly len bytes, more
@@ -562,9 +569,9 @@ int ss_uicc_auth_cmd_authenticate_even_fn(struct ss_apdu *apdu)
 	if (app == APP_USIM)
 		gsm_access = ust_service(apdu->lchan, UST_SERVICE_GSM_ACCESS);
 	context = apdu->hdr.p2 & 0x07;
-	/* TS 31.102 7.1.1: the contexts VGCS/VBS and GSM without service 27
-	 * are not supported ('9864'), MBMS and local key establishment come
-	 * with the ODD instruction; '03' and '07' are RFU */
+	/* TS 31.102 7.1.1: GSM without service 27 is not supported ('9864'),
+	 * MBMS and local key establishment come with the ODD instruction;
+	 * '03' and '07' are RFU */
 	if (context == 0x03 || context == 0x07) {
 		apdu->sw = SS_SW_ERR_P1P2;
 		return 0;
@@ -577,6 +584,15 @@ int ss_uicc_auth_cmd_authenticate_even_fn(struct ss_apdu *apdu)
 			return 0;
 		}
 		return ss_uicc_gba_authenticate(apdu, (int)app);
+	}
+	/* VGCS/VBS (TS 31.102 7.1.1.3): the USIM only; the services are
+	 * checked with the service flag of Vservice_Id */
+	if (context == CTX_VGCS) {
+		if (app != APP_USIM) {
+			apdu->sw = SS_SW_ERR_AUTH_CONTEXT;
+			return 0;
+		}
+		return ss_uicc_vgcs_authenticate(apdu);
 	}
 	if (!(context == CTX_3G || (context == CTX_GSM && gsm_access))) {
 		apdu->sw = SS_SW_ERR_AUTH_CONTEXT;

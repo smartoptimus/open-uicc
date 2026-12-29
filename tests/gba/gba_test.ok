@@ -26,7 +26,7 @@ SELECT EF.GBANL again: 9000
 EF.GBANL record 1: NAF 1, empty B-TID: 9000
 Bootstrapping Mode with a RAND of 15 bytes: 6700
 GBA with another tag: 6a80
-context 2 (VGCS/VBS): not supported: 9864
+context 2 (VGCS/VBS) with a short command: 6700
 VERIFY ADM: 9000
 SELECT MF: 9000
 SELECT a023: 9000
@@ -137,4 +137,32 @@ MUK Deletion again: response: 6a88
 NAF derivation without Ks: 6985
 MBMS, an unknown mode: data: 62f3
 MBMS, an unknown mode: response: 6a80
+SELECT ADF.USIM for VGCS/VBS: 9000
+VGCS before any V_Ki: 6a88
+VERIFY ADM for the V_Ki: 9000
+SELECT MF for the V_Ki: 9000
+SELECT a026: 9000
+UPDATE RECORD 1 of a026: VGCS group 12345678: 9000
+UPDATE RECORD 2 of a026: VBS group 13452670: 9000
+SELECT ADF.USIM with the V_Ki: 9000
+VGCS, the first V_Ki: 9000
+VGCS, the second V_Ki: 9000
+VBS, the first V_Ki: 9000
+VGCS, another VSTK_RAND: 9000
+VGCS group 1: listed, no V_Ki: 6a88
+VGCS group 99999999: not in EF.VGCS: 6a88
+VBS with the VGCS group 12345678: 6a88
+VGCS with the VBS group 13452670: 6a88
+VK_Id 3: 6a80
+VSTK_RAND of more than 36 bits: 6a80
+VSTK_RAND of 4 bytes: 6700
+SELECT EF.UST: 9000
+READ BINARY EF.UST: 9000
+UPDATE BINARY EF.UST: no VBS security (service 65): 9000
+VBS without service 65: 9864
+VGCS still with services 57 and 64: 9000
+UPDATE BINARY EF.UST: service 65 again: 9000
+VBS again: 9000
+SELECT ADF.ISIM for VGCS: 9000
+ISIM: VGCS/VBS context not supported: 9864
 done

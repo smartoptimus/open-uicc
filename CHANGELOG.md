@@ -768,3 +768,12 @@ CC BY-SA 4.0.
   and MUK Deletion (the Ks_int_NAF, its record of EF.GBANL, the Ks of the B-TID and EF.GBABP
   with the MUK). Profile: EF.MSK, EF.MUK, UST service 69, EF `a025`. Tests: `tests/gba`
   against a BM-SC written in Python. RFC 3830 and RFC 4563 in `specs/rfc`.
+- VGCS/VBS security context of the USIM (3GPP TS 31.102 7.1.1.3, 7.1.2.2; TS 43.020
+  F.4.4.1): AUTHENTICATE with P2 `82` (`uicc_vgcs.c`). The Group_Id and the service flag
+  come from Vservice_Id (TS 24.008 10.5.1.9, the examples of TS 31.102 annex K checked);
+  the group must be in EF.VGCS or EF.VBS and have a V_Ki in the new internal EF `a026`
+  (`6A88` otherwise), VK_Id `01` or `02`, VSTK_RAND 36 bits in 5 bytes (`6A80`), services
+  57 and 64 or 58 and 65 (`9864`); the response `DB 10` VSTK. A8_V is operator specific:
+  the default is the test algorithm of TS 34.108 8.1.3, `ss_uicc_vgcs_a8v_set()` registers
+  another. The ISIM answers `9864`. Profile: EF.VGCS, EF.VGCSS, EF.VBS, EF.VBSS,
+  EF.VGCSCA, EF.VBSCA, UST services 57, 58, 64, 65, EF `a026`. Tests: `tests/gba`.

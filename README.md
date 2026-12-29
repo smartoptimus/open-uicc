@@ -44,7 +44,10 @@ What the card does
   Check. The MBMS security context of the USIM (TS 33.246, the MGV-F on the card): MIKEY
   messages of RFC 3830 with the Key ID extension of RFC 4563, MSK Update with the MUK
   (the Ks_int_NAF of the BM-SC) and the verification message, MTK Generation within the
-  MTK ID interval, MSK and MUK Deletion, EF.MSK and EF.MUK.
+  MTK ID interval, MSK and MUK Deletion, EF.MSK and EF.MUK. The VGCS/VBS security context
+  of the USIM (TS 43.020): the VSTK of a group of EF.VGCS or EF.VBS from its V_Ki with
+  A8_V, by default the test algorithm of TS 34.108 8.1.3 (A8_V is operator specific; an
+  operator's own one is registered with `ss_uicc_vgcs_a8v_set()`).
 - DF.5GS and SUCI calculation by the USIM: GET IDENTITY with the null scheme and the
   ECIES profiles A (X25519) and B (P-256) of TS 33.501 Annex C.
 - EAP clients of ETSI TS 102 310 in DF_EAPs of an application (in the test profile

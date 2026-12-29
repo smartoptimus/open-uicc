@@ -93,6 +93,7 @@ values change the behaviour of the card.
 | `3f00/7f20/6f07`, `6f38`, `6fae` | EF.IMSI, EF.SST, EF.Phase | The SIM's IMSI (test profile: the USIM's, 001010000000001), services (1 CHV1 disable, 7 PLMN selector, 17 SPN, 25–27 data download and menu selection, 29 proactive SIM, 38 GPRS), phase `03` (phase 2, PROFILE DOWNLOAD required). EF.LP, EF.Kc, EF.PLMNsel, EF.HPPLMN, EF.SPN, EF.BCCH, EF.ACC, EF.FPLMN, EF.LOCI, EF.AD, EF.KcGPRS, EF.LOCIGPRS hold the values of TS 51.011 for a new card; the access conditions are those of TS 51.011 by records 2, 4 and 5 of the MF's EF.ARR | TS 51.011 §10.3 |
 | `3f00/7ff0/6f07` | EF.IMSI | Subscriber identity | TS 31.102 §4.2.2 |
 | `3f00/7ff0/6f38` | EF.UST | Services of the USIM. Service 27 (GSM access): AUTHENTICATE in the GSM context is refused (`9864`, security context not supported) without it, and the 3G context returns Kc only with it | TS 31.102 §4.2.8, §7.1.2 |
+| `3f00/7ff0/6fb1` to `6fb4`, `6fd4`, `6fd5` | EF.VGCS, EF.VGCSS, EF.VBS, EF.VBSS, EF.VGCSCA, EF.VBSCA | VGCS/VBS (UST services 57, 58, 64, 65): the VGCS groups 12345678 and 1, the VBS group 13452670, all active, A5/3 for each V_Ki. The V_Ki are in [`a026`](#3f00a026-v_ki-of-vgcsvbs) | TS 31.102 §4.2.73 to §4.2.78 |
 | `3f00/7ff0/6fd7`, `6fd8` | EF.MSK, EF.MUK | MBMS (UST service 69): Key Domain ID and two MSK IDs with their timestamps (2 records of 20 bytes); MUK ID and the timestamp of MSK messages (2 records of 100 bytes) | TS 31.102 §4.2.80, §4.2.81 |
 | `3f00/7ff0/6fdd`, `3f00/7ff1/6fdd` | EF.NAFKCA | The NAF Key Centre of the Local Key Establishment (UST services 68 and 76, IST services 2 and 4): `nafkc.example.org` | TS 31.102 §4.2.87, TS 31.103 §4.2.11 |
 | `3f00/7ff0/6fd6`, `6fda` | EF.GBABP, EF.GBANL | GBA_U of the USIM (UST service 68): RAND of the last bootstrapping (B-TID and key lifetime written by the ME), the NAF_IDs with their B-TID (2 records of 100 bytes) | TS 31.102 §4.2.79, §4.2.83 |
@@ -702,6 +703,17 @@ the MBMS context (`uicc_mbms.c`). Record 1: the last MUK used (state `01`, MUK, 
 the MUK ID: Idr and Idi after their lengths on two bytes), against which a message under a
 MUK that is not the last generated one is checked (`9865`). Records 2 to 5: MSKs (state
 `01`, `FF` free; Key Domain ID, MSK ID, MSK, MIKEY-RAND length and value, SEQl, SEQu).
+
+Default: none.
+
+#### `3f00/a026`: V_Ki of VGCS/VBS
+
+Linear fixed, 4 records of 38 bytes, secret (EF.ARR record 7), read by AUTHENTICATE in the
+VGCS/VBS context (`uicc_vgcs.c`). A record: state (`01`, `FF` free), service flag (`01`
+VGCS, `00` VBS), the Group ID coded as in EF.VGCS and EF.VBS (4 bytes of BCD, `F` for the
+unused digits), the first and the second V_Ki (VK_Id `01` and `02`, 16 bytes each). A8_V is
+operator specific (TS 43.020 F.4.4.1): the card uses the test algorithm of TS 34.108 8.1.3
+unless the integrator registers its own with `ss_uicc_vgcs_a8v_set()`.
 
 Default: none.
 

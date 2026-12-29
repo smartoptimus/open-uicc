@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 struct ss_apdu;
@@ -37,3 +38,6 @@ int ss_uicc_auth_gsm(int app, const uint8_t rand[16], uint8_t sres[4], uint8_t k
 /* IK = f4K(RAND) with the keys of the application, AUTN not checked (the
  * MAC modification of GBA_U); 0 or -1 */
 int ss_uicc_auth_ik(int app, const uint8_t rand[16], uint8_t ik[16]);
+/* Whether a service of EF.UST is available in the USIM active on the
+ * channel */
+bool ss_uicc_auth_ust_service(const struct ss_lchan *lchan, unsigned int service);
