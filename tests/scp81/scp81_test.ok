@@ -917,4 +917,45 @@ TLS session after the fatal alert: close_notify: SEND DATA: 9000
 TLS session after the fatal alert: close_notify: TERMINAL RESPONSE: 910b
 TLS session after the fatal alert: CLOSE CHANNEL: 9000
 TLS session after the fatal alert: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+PUSH channel: SMS-PP with PUSH '01': 9124
+PUSH channel: OPEN CHANNEL: 9000
+PUSH channel: OPEN CHANNEL: TERMINAL RESPONSE, channel 1: 9137
+PUSH channel: SEND SHORT MESSAGE with the response packet: 9000
+PUSH channel: SEND SHORT MESSAGE: TERMINAL RESPONSE: 9000
+SCP81 beside the PUSH channel: SMS-PP with the triggering parameters: 911e
+SCP81 beside the PUSH channel: OPEN CHANNEL: 9000
+SCP81 beside the PUSH channel: OPEN CHANNEL: TERMINAL RESPONSE: 914d
+SCP81 beside the PUSH channel: ClientHello: SEND DATA: 9000
+SCP81 beside the PUSH channel: ClientHello: TERMINAL RESPONSE: 9000
+SCP81 beside the PUSH channel: ServerHello, ServerHelloDone: Data available: 910e
+SCP81 beside the PUSH channel: ServerHello, ServerHelloDone: RECEIVE DATA: 9000
+SCP81 beside the PUSH channel: ServerHello, ServerHelloDone: TERMINAL RESPONSE: 917f
+SCP81 beside the PUSH channel: ClientKeyExchange, ChangeCipherSpec, Finished: SEND DATA: 9000
+SCP81 beside the PUSH channel: ClientKeyExchange, ChangeCipherSpec, Finished: TERMINAL RESPONSE: 9000
+SCP81 beside the PUSH channel: server ChangeCipherSpec, Finished: Data available: 910e
+SCP81 beside the PUSH channel: server ChangeCipherSpec, Finished: RECEIVE DATA: 9000
+SCP81 beside the PUSH channel: server ChangeCipherSpec, Finished: TERMINAL RESPONSE: 91d4
+SCP81 beside the PUSH channel: first POST: SEND DATA: 9000
+SCP81 beside the PUSH channel: first POST: TERMINAL RESPONSE: 9000
+SCP81 beside the PUSH channel (GET DATA): a script: Data available: 910e
+SCP81 beside the PUSH channel (GET DATA): a script: RECEIVE DATA: 9000
+SCP81 beside the PUSH channel (GET DATA): a script: TERMINAL RESPONSE: 910e
+SCP81 beside the PUSH channel (GET DATA): a script: RECEIVE DATA: 9000
+SCP81 beside the PUSH channel (GET DATA): a script: TERMINAL RESPONSE: 91d7
+SCP81 beside the PUSH channel (GET DATA): POST with the response string: SEND DATA: 9000
+SCP81 beside the PUSH channel (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
+SCP81 beside the PUSH channel (GET DATA): POST with the response string: SEND DATA: 9000
+SCP81 beside the PUSH channel (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+SCP81 beside the PUSH channel (GET DATA): POST with the response string: SEND DATA: 9000
+SCP81 beside the PUSH channel (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
+SCP81 beside the PUSH channel: 204, the end: Data available: 910e
+SCP81 beside the PUSH channel: 204, the end: RECEIVE DATA: 9000
+SCP81 beside the PUSH channel: 204, the end: TERMINAL RESPONSE: 9152
+SCP81 beside the PUSH channel: close_notify: SEND DATA: 9000
+SCP81 beside the PUSH channel: close_notify: TERMINAL RESPONSE: 910b
+SCP81 beside the PUSH channel: CLOSE CHANNEL: 9000
+SCP81 beside the PUSH channel: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+PUSH channel: Channel status, link dropped: 910b
+PUSH channel: CLOSE CHANNEL: 9000
+PUSH channel: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
 done

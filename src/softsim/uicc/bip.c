@@ -4,8 +4,11 @@
  * The card's own BIP channel for remote management (ETSI TS 102 226 9, TS
  * 102 225 6 and 7, TS 102 127, TS 102 223 6.4.27 to 6.4.31, 7.5.10, 7.5.11).
  *
- * One channel at a time: PUSH '01' opens it with OPEN CHANNEL (the PUSH's
- * data objects), PUSH '02' opens a CAT_TP link on a UDP channel, PUSH '03'
+ * Two channels at a time: that of the remote commands (PUSH) and that of
+ * an SCP81 administration session, each with its own state, timer and
+ * queue; their proactive commands go out one at a time, the sessions in
+ * turn. PUSH '01' opens a channel with OPEN CHANNEL (the PUSH's data
+ * objects), PUSH '02' opens a CAT_TP link on a UDP channel, PUSH '03'
  * a TCP connection (OPEN CHANNEL, TCP in client mode), PUSH '04' sends the
  * identification packet on it. The script that sent the PUSH waits for its
  * result (uicc_remote_cmd.c). Data available leads to RECEIVE DATA; what
@@ -288,16 +291,23 @@ static void push_failed(struct ss_context *ctx, struct ss_bip *b, uint8_t reason
 	push_result(ctx, b, SS_SW_ERR_UNKNOWN, &reason, 1);
 }
 
-/* The session is over: the PUSH it served fails, the state goes */
-static void session_end(struct ss_context *ctx)
+/* Whether the session is still there */
+static bool alive(const struct ss_context *ctx, const struct ss_bip *b)
 {
-	struct ss_bip *b = ctx->bip;
+	return b && (ctx->bip == b || ctx->bip_agent == b);
+}
 
-	if (!b)
+/* The session is over: the PUSH it served fails, the state goes */
+static void session_end(struct ss_context *ctx, struct ss_bip *b)
+{
+	if (!alive(ctx, b))
 		return;
 	if (b->channel && ctx->cat_re.channel_owner[b->channel] == SS_BIP_CHANNEL_OWNER)
 		ctx->cat_re.channel_owner[b->channel] = 0;
-	ctx->bip = NULL;
+	if (ctx->bip == b)
+		ctx->bip = NULL;
+	else
+		ctx->bip_agent = NULL;
 	if (b->push)
 		ss_uicc_remote_cmd_push_done(ctx, SS_SW_ERR_UNKNOWN, NULL, 0);
 #ifndef CONFIG_DISABLE_GP
@@ -421,17 +431,17 @@ static void data_in(struct ss_context *ctx, struct ss_bip *b, const uint8_t *dat
 			if (rsp)
 				send_data(b, b->packet, rsp);
 		}
-		if (ctx->bip != b)
+		if (!alive(ctx, b))
 			return;
 		memmove(b->in, b->in + need, b->in_len - need);
 		b->in_len -= need;
 	}
 }
 
-/* TERMINAL RESPONSE of the card's command */
+/* TERMINAL RESPONSE of the card's command: of the session that issued it */
 static void term_resp(struct ss_context *ctx, uint8_t *tr, uint8_t len)
 {
-	struct ss_bip *b = ctx->bip;
+	struct ss_bip *b = ctx->bip && ctx->bip->cur_pending ? ctx->bip : ctx->bip_agent;
 	struct proactive_cmd c;
 	const uint8_t *v;
 	size_t l;
@@ -459,7 +469,8 @@ static void term_resp(struct ss_context *ctx, uint8_t *tr, uint8_t len)
 				rl = 0;
 			}
 			push_result(ctx, b, SS_SW_ERR_UNKNOWN, rd, rl);
-			session_end(ctx);
+			session_end(ctx, b);
+			issue(ctx);
 			return;
 		}
 		b->channel = v[0] & 0x07;
@@ -472,7 +483,7 @@ static void term_resp(struct ss_context *ctx, uint8_t *tr, uint8_t len)
 #ifndef CONFIG_DISABLE_GP
 		if (b->agent)
 			ss_scp81_opened(ctx, true);
-		if (ctx->bip != b)
+		if (!alive(ctx, b))
 			return;
 #endif
 		break;
@@ -505,12 +516,13 @@ static void term_resp(struct ss_context *ctx, uint8_t *tr, uint8_t len)
 			b->avail = v[0];
 		if (ok && ss_tk_find_tlv(tr, len, TAG_CHANNEL_DATA, &v, &l) && l)
 			data_in(ctx, b, v, l);
-		if (ctx->bip != b)
+		if (!alive(ctx, b))
 			return;
 		receive_more(b);
 		break;
 	case TOC_CLOSE:
-		session_end(ctx);
+		session_end(ctx, b);
+		issue(ctx);
 		return;
 	case TOC_TIMER:
 		if (!ok)
@@ -525,17 +537,28 @@ static void term_resp(struct ss_context *ctx, uint8_t *tr, uint8_t len)
 	default:
 		break;
 	}
-	if (ctx->bip == b)
-		issue(ctx);
+	issue(ctx);
 }
 
-/* Issue the next queued command when the terminal is free for it */
+/* Issue the next queued command when the terminal is free for it: one of
+ * the card's commands at a time, the sessions in turn */
 static void issue(struct ss_context *ctx)
 {
-	struct ss_bip *b = ctx->bip;
+	struct ss_bip *s[2] = { ctx->bip, ctx->bip_agent }, *b = NULL;
+	unsigned int i, first = ctx->bip_turn;
 
-	if (!b || b->cur_pending || !b->q_len || !ss_proactive_rts(ctx))
+	for (i = 0; i < 2; i++)
+		if (s[i] && s[i]->cur_pending)
+			return;
+	for (i = 0; i < 2 && !b; i++) {
+		struct ss_bip *c = s[(first + i) % 2];
+
+		if (c && c->q_len)
+			b = c;
+	}
+	if (!b || !ss_proactive_rts(ctx))
 		return;
+	ctx->bip_turn = (uint8_t)(b == ctx->bip ? 1 : 0);
 	b->cur = b->q[0];
 	if (ss_proactive_put(ctx, term_resp, b->cur.tlv, b->cur.len) < 0)
 		return;
@@ -549,14 +572,17 @@ void ss_bip_poll(struct ss_context *ctx)
 	issue(ctx);
 }
 
-static struct ss_bip *session_new(struct ss_context *ctx)
+static struct ss_bip *session_new(struct ss_context *ctx, bool agent)
 {
 	struct ss_bip *b = SS_ALLOC(*b);
 
 	if (!b)
 		return NULL;
 	memset(b, 0, sizeof(*b));
-	ctx->bip = b;
+	if (agent)
+		ctx->bip_agent = b;
+	else
+		ctx->bip = b;
 	return b;
 }
 
@@ -615,7 +641,7 @@ static uint16_t open_channel(struct ss_context *ctx, uint8_t p2, const uint8_t *
 		return SS_SW_ERR_DATA;
 	memcpy(cmd + n, data, len);
 	n += len;
-	b = session_new(ctx);
+	b = session_new(ctx, false);
 	if (!b)
 		return SS_SW_ERR_MEMORY;
 	b->state = BIP_OPENING;
@@ -761,6 +787,16 @@ uint16_t ss_bip_push(struct ss_context *ctx, const uint8_t *tar, uint8_t p2, con
 	}
 }
 
+/* The session of the channel of an event */
+static struct ss_bip *of_channel(struct ss_context *ctx, uint8_t channel)
+{
+	if (ctx->bip && ctx->bip->channel == channel)
+		return ctx->bip;
+	if (ctx->bip_agent && ctx->bip_agent->channel == channel)
+		return ctx->bip_agent;
+	return NULL;
+}
+
 void ss_bip_cancel(struct ss_context *ctx)
 {
 	if (ctx->bip)
@@ -769,11 +805,14 @@ void ss_bip_cancel(struct ss_context *ctx)
 
 bool ss_bip_channel_event(struct ss_context *ctx, int event, const uint8_t *env, size_t len)
 {
-	struct ss_bip *b = ctx->bip;
+	struct ss_bip *b;
 	const uint8_t *v;
 	size_t l;
 
-	if (!b || !ss_tk_find_tlv(env, len, TAG_CHANNEL_STATUS, &v, &l) || l < 2 || (v[0] & 0x07) != b->channel)
+	if (!ss_tk_find_tlv(env, len, TAG_CHANNEL_STATUS, &v, &l) || l < 2 || !(v[0] & 0x07))
+		return false;
+	b = of_channel(ctx, v[0] & 0x07);
+	if (!b)
 		return false;
 	if (event == SS_TK_EVENT_EVENT_DOWNLOAD_DATA_AVAILABLE) {
 		if (ss_tk_find_tlv(env, len, TAG_CHANNEL_DATA_LEN, &v, &l) && l == 1)
@@ -795,7 +834,7 @@ bool ss_bip_channel_event(struct ss_context *ctx, int event, const uint8_t *env,
 
 bool ss_bip_timer(struct ss_context *ctx, uint8_t timer)
 {
-	struct ss_bip *b = ctx->bip;
+	struct ss_bip *b = ctx->bip && ctx->bip->timer == timer ? ctx->bip : ctx->bip_agent;
 	bool closed;
 	size_t n;
 
@@ -829,16 +868,16 @@ uint16_t ss_bip_agent_open(struct ss_context *ctx, const uint8_t *tlvs, size_t l
 	size_t n, l;
 	struct ss_bip *b;
 
-	if (ctx->bip)
+	if (ctx->bip_agent)
 		return SS_SW_ERR_CONDITIONS;
 	if (!ss_tk_find_tlv(tlvs, len, TAG_TRANSPORT, &v, &l) || l != 3 || v[0] != PROTO_TCP)
 		return SS_SW_ERR_DATA;
-	b = session_new(ctx);
+	b = session_new(ctx, true);
 	if (!b)
 		return SS_SW_ERR_MEMORY;
 	n = cmd_head(b->open_cmd, TOC_OPEN, OPEN_IMMEDIATE, DEV_TERMINAL);
 	if (n + len > sizeof(b->open_cmd)) {
-		session_end(ctx);
+		session_end(ctx, b);
 		return SS_SW_ERR_DATA;
 	}
 	memcpy(b->open_cmd + n, tlvs, len);
@@ -862,7 +901,7 @@ uint16_t ss_bip_agent_open(struct ss_context *ctx, const uint8_t *tlvs, size_t l
 
 bool ss_bip_agent_send(struct ss_context *ctx, const uint8_t *data, size_t len)
 {
-	struct ss_bip *b = ctx->bip;
+	struct ss_bip *b = ctx->bip_agent;
 
 	if (!b || !b->agent || !send_data(b, data, len))
 		return false;
@@ -872,30 +911,41 @@ bool ss_bip_agent_send(struct ss_context *ctx, const uint8_t *data, size_t len)
 
 void ss_bip_agent_close(struct ss_context *ctx)
 {
-	struct ss_bip *b = ctx->bip;
+	struct ss_bip *b = ctx->bip_agent;
 
 	if (!b || !b->agent)
 		return;
 	if (!b->channel) {
-		session_end(ctx);
+		session_end(ctx, b);
+		issue(ctx);
 		return;
 	}
 	close_channel(b);
 	issue(ctx);
 }
 
-uint8_t ss_bip_timer_id(const struct ss_context *ctx)
+uint8_t ss_bip_timers(const struct ss_context *ctx)
 {
-	return ctx->bip ? ctx->bip->timer : 0;
+	uint8_t used = 0;
+
+	if (ctx->bip && ctx->bip->timer)
+		used |= (uint8_t)(1 << (ctx->bip->timer - 1));
+	if (ctx->bip_agent && ctx->bip_agent->timer)
+		used |= (uint8_t)(1 << (ctx->bip_agent->timer - 1));
+	return used;
 }
 
 void ss_bip_free(struct ss_context *ctx)
 {
-	struct ss_bip *b = ctx->bip;
+	struct ss_bip *s[2] = { ctx->bip, ctx->bip_agent };
+	unsigned int i;
 
-	if (!b)
-		return;
 	ctx->bip = NULL;
-	ss_memzero(b, sizeof(*b));
-	SS_FREE(b);
+	ctx->bip_agent = NULL;
+	for (i = 0; i < 2; i++) {
+		if (!s[i])
+			continue;
+		ss_memzero(s[i], sizeof(*s[i]));
+		SS_FREE(s[i]);
+	}
 }

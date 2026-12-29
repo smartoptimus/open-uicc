@@ -132,7 +132,8 @@ What the card does
   Triple DES); Immediate and Error Actions (DISPLAY TEXT, PLAY TONE, REFRESH, also from
   EF.RMA), early response, Script Chaining with the file context and PIN status kept, for RFM
   also across a card reset (`11`).
-- The card's own BIP channel for remote management: PUSH (ETSI TS 102 226 §9) opens a
+- The card's own BIP channels for remote management, two at a time (one of the remote
+  commands, one of an SCP81 session, each with its own timer): PUSH (ETSI TS 102 226 §9) opens a
   UDP channel (OPEN CHANNEL with the PUSH's data objects), a CAT_TP link on it (ETSI TS
   102 127: SYN with the identification, window of one PDU, segmentation, retransmission
   with TIMER MANAGEMENT, RST), a TCP connection, or sends the identification packet; the
@@ -245,7 +246,7 @@ What the card does
   RETRIEVE DATA and SET DATA of BER-TLV files.
 
 **Not there (yet)**: of the Java Card platform the other optional packages; more than one
-card-owned BIP channel at a time, eUICC (SGP.22/32); of TS 102 484 the TLS and IPsec channels,
+card-owned BIP channel of the same kind at a time, eUICC (SGP.22/32); of TS 102 484 the TLS and IPsec channels,
 the Platform to Platform CAT channel, eCAT, weak keys and certificates; COMP128-2
 and COMP128-3 for the SIM's RUN GSM ALGORITHM (described for implementers in
 [docs/comp128-2-3.md](docs/comp128-2-3.md)).

@@ -1144,11 +1144,16 @@ uint8_t ss_cat_re_free_timer(struct ss_context *ctx)
 	uint8_t used = 0;
 	int i, n = rec_count(), t;
 
-	(void)ctx;
 	for (i = 0; i < n; i++) {
 		if (rec_read(i, &rec))
 			used |= rec.timers;
 	}
+#ifndef CONFIG_DISABLE_SMS
+	/* nor those of the card's other BIP session */
+	used |= ss_bip_timers(ctx);
+#else
+	(void)ctx;
+#endif
 	for (t = TK_TIMERS - 1; t >= 0; t--) {
 		if (!(used & (1 << t)))
 			return (uint8_t)(t + 1);
@@ -1163,8 +1168,8 @@ int ss_tk_allocate_timer(struct ss_toolkit *tk)
 
 #ifndef CONFIG_DISABLE_SMS
 	/* not the one the card uses */
-	if (tk->ctx && ss_bip_timer_id(tk->ctx))
-		used |= (uint8_t)(1 << (ss_bip_timer_id(tk->ctx) - 1));
+	if (tk->ctx)
+		used |= ss_bip_timers(tk->ctx);
 #endif
 	if (bits(tk->rec.timers) >= tk->rec.max_timers)
 		return -ENOSPC;

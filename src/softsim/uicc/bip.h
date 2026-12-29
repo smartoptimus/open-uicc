@@ -2,7 +2,8 @@
  * SPDX-License-Identifier: CC-BY-SA-4.0
  *
  * The card's own use of the Bearer Independent Protocol (ETSI TS 102 223
- * 6.4.27 to 6.4.31) for remote management: the PUSH command of TS 102 226
+ * 6.4.27 to 6.4.31) for remote management, two channels at a time (one for
+ * the remote commands, one for SCP81): the PUSH command of TS 102 226
  * 9 opens a channel, a CAT_TP link (TS 102 127) on it or a TCP connection,
  * or sends an identification packet; command packets that come on the link
  * or the connection (TS 102 225 6, 7) are run as those of an SM and their
@@ -48,8 +49,8 @@ bool ss_bip_timer(struct ss_context *ctx, uint8_t timer);
 uint16_t ss_bip_agent_open(struct ss_context *ctx, const uint8_t *tlvs, size_t len, const uint8_t *delay);
 bool ss_bip_agent_send(struct ss_context *ctx, const uint8_t *data, size_t len);
 void ss_bip_agent_close(struct ss_context *ctx);
-/* The card's timer, 0 for none */
-uint8_t ss_bip_timer_id(const struct ss_context *ctx);
+/* The timers of the card's sessions, bit t - 1 for timer t */
+uint8_t ss_bip_timers(const struct ss_context *ctx);
 /* The next proactive command of the card's BIP session, if there is room */
 void ss_bip_poll(struct ss_context *ctx);
 /* Drop the session (card reset); the terminal closes its channels itself */

@@ -1117,6 +1117,28 @@ get_data(t, 3, name)
 end(name, 3, t)
 
 
+# ----------------------- two channels of the card at a time (TS 102 223 8.7)
+# PUSH '01' (TS 102 226 9.2.1) to the ISD opens a UDP channel for the remote
+# commands; while it is open an SCP81 session runs on a second channel
+name = "PUSH channel"
+PUSH_OPEN = bytes.fromhex("350702030403041f02" "39020578" "3c0301ad9c" "3e0521c0a80101")
+oc_udp = proactive(0x40, 0x01, 0x82, PUSH_OPEN)
+step(name + ": SMS-PP with PUSH '01'", envelope_sms(sms_packet(35, bytes.fromhex("80ec0101") + lv(PUSH_OPEN),
+                                                                spi2=0x39)), announce(oc_udp))
+fetch(name + ": OPEN CHANNEL", oc_udp)
+step(name + ": OPEN CHANNEL: TERMINAL RESPONSE, channel 1",
+     tr(0x40, 0x01, b"\x00", status(1), tlv(0x35, PUSH_OPEN[2:9]), tlv(0x39, b"\x05\x78")), "91??")
+step(name + ": SEND SHORT MESSAGE with the response packet", "fetch",
+     ".." + response(35, 0x00, bytes.fromhex("019000")).hex() + "9000")
+step(name + ": SEND SHORT MESSAGE: TERMINAL RESPONSE", tr(0x13, 0x00))
+session("SCP81 beside the PUSH channel", 36, 2, 0x00AE, get_data, trig=TRIG41, psk=PSK41C)
+ev = tlv(0x99, b"\x0a") + tlv(0x82, b"\x82\x81") + tlv(0xB8, bytes([0x01, 0x05]))
+step(name + ": Channel status, link dropped", bytes.fromhex("80c20000") + bytes([2 + len(ev), 0xD6, len(ev)]) + ev,
+     announce(close_channel(1)))
+fetch(name + ": CLOSE CHANNEL", close_channel(1))
+step(name + ": CLOSE CHANNEL: TERMINAL RESPONSE", tr(0x41, 0x00))
+
+
 print("static const struct step {\n\tconst char *name;\n\tconst char *apdu;\n\tconst char *rsp;\n} steps[] = {")
 for name, apdu, rsp in steps:
     r = f'"{rsp}"' if rsp else "NULL"

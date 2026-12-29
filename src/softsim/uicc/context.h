@@ -95,6 +95,10 @@ struct ss_context {
 	 * (uicc_remote_cmd.c) */
 	struct ss_bip *bip;
 	struct ss_ota_push *ota_push;
+	/* the card's BIP channel of an SCP81 administration session, NULL
+	 * while there is none; the session whose command goes out next */
+	struct ss_bip *bip_agent;
+	uint8_t bip_turn;
 	/* an SCP81 administration session of the ISD (scp81.c), NULL for
 	 * none */
 	struct ss_scp81 *scp81;

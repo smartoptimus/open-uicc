@@ -813,3 +813,9 @@ CC BY-SA 4.0.
   checksum (`9862`) and the Counter Limits (`9863`, `6400`). The command data of MANAGE
   SECURE CHANNEL in blocks (`63F1`, `62F3`, `62F1`). Tests: `sc`, `gba` (a Master SA with
   the LKE key).
+- Two card-owned BIP channels at a time (`bip.c`): the channel of the remote commands
+  (PUSH, TS 102 226 9) and that of an SCP81 administration session each have their own
+  state, queue and timer (`ss_cat_re_free_timer()` leaves out the timer of the other);
+  their proactive commands go out one at a time, the sessions in turn, and a TERMINAL
+  RESPONSE or an event goes to the session of its command or channel. Tests: `scp81` (an
+  SCP81 session on channel 2 while the PUSH channel 1 is open).
