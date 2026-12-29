@@ -135,6 +135,7 @@ after accepting its license.
 | Specification | Version | In open-uicc |
 |---|---|---|
 | [GlobalPlatform Card Specification](https://globalplatform.org/specs-library/card-specification-v2-3-1/) | 2.3.1 | ISD and Supplementary Security Domains (7.2), INSTALL (also [for extradition]), LOAD, DELETE, STORE DATA (key loading 11.11.4), privileges, life cycles, SCP02, Delegated Management with tokens and receipts (9.3.2, 9.5, 11.1.6, annex C) (`gp_isd.c`) |
+| [Confidential Card Content Management, Amendment A](https://globalplatform.org/specs-library/confidential-card-content-management-amendment-a-v1-2) | 1.2 | The Controlling Authority Security Domain, its certificate store and CASD data, Scenario #2.B (Push Model without Application Provider Certificate), Forwarded CASD Data (`gp_casd.c`, `gp_isd.c`) |
 | [Secure Channel Protocol '03', Amendment D](https://globalplatform.org/specs-library/secure-channel-protocol-03-amendment-d-v1-2/) | 1.2 | SCP03 (`scp03.c`) |
 | [Remote Application Management over HTTP, Amendment B](https://globalplatform.org/specs-library/remote-application-management-over-http-amendment-b/) | 1.1.2 | SCP81: administration sessions, PSK TLS key sets, the ISD's administration session parameters (`scp81.c`, `tls.c`, `gp_isd.c`) |
 | [GlobalPlatform Card API (`org.globalplatform`)](https://globalplatform.org/specs-library/globalplatform-card-api-org-globalplatform/) | 1.8 | `jc_gp.c`; its export files build the test applets |

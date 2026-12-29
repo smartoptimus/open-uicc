@@ -194,6 +194,14 @@ What the card does
   with them, INSTALL [for extradition], load files and applications associated with the
   security domain that made them; an application's SecureChannel uses its security domain's
   keys.
+- Confidential setup of security domains (Amendment A v1.2, TS 102 226 10.3): the
+  Controlling Authority Security Domain (`A00000015153504341534400`, installed before the
+  card is SECURED) with SK.CASD.CT (RSA-1024 to RSA-2048 in the CRT format), its
+  certificate store (`7F21`) and CASD data (`66` with the CASD Capability Information);
+  Scenario #2.B: an Application Provider Security Domain takes its keys from DGI `00A6` and
+  `8010` (RSAES-PKCS1-v1_5 or RSAES-OAEP under PK.CASD.CT) in its own secure channel
+  session, in place of its temporary key set; Forwarded CASD Data (GET DATA `BF30`) in every
+  security domain.
 - Card applications in C next to the file system, selected by AID on any channel,
   and an interface for a virtual machine to load code.
 - A Java Card virtual machine and runtime environment (Java Card 3.2 Classic): CAP
@@ -250,7 +258,8 @@ What the card does
 
 **Not there (yet)**: of the Java Card platform the other optional packages; more than one
 card-owned BIP channel of the same kind at a time, eUICC (SGP.22/32); of Delegated Management RSA and
-ECC tokens and receipts, INSTALL [for registry update]; of TS 102 484 the TLS and IPsec channels,
+ECC tokens and receipts, INSTALL [for registry update]; of Amendment A the Pull Model, Scenario #2.A,
+the key agreement scenarios, confidential loading (`D4`); of TS 102 484 the TLS and IPsec channels,
 the Platform to Platform CAT channel, eCAT, weak keys and certificates; COMP128-2
 and COMP128-3 for the SIM's RUN GSM ALGORITHM (described for implementers in
 [docs/comp128-2-3.md](docs/comp128-2-3.md)).

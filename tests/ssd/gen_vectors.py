@@ -36,6 +36,7 @@ ISD = bytes.fromhex("a000000151000000")
 KEYS20 = bytes.fromhex("404142434445464748494a4b4c4d4e4f")
 SD_ELF = bytes.fromhex("a0000001515350")
 SD_MODULE = bytes.fromhex("a000000151535041")
+CASD_ELF = bytes.fromhex("a000000151535043415344")
 ARA_ELF = bytes.fromhex("a00000015141434c")
 ARA_M = bytes.fromhex("a00000015141434c00")
 SSD1 = bytes.fromhex("a00000015153443101")
@@ -225,8 +226,10 @@ step("SELECT SSD2 while INSTALLED", "00a4040009" + SSD2.hex(), "6a82")
 step("INSTALL [for make selectable] SSD2", s.wrap(0xE6, 0x08, 0x00, b"\0\0" + lv(SSD2) + b"\0\0\0"), "009000")
 step("GET STATUS of the SSDs", s.wrap(0xF2, 0x40, 0x02, tlv(0x4F, SSD1[:8])),
      (entry(SSD1, 0x07, SD_PRIV, SD_ELF, ISD) + entry(SSD2, 0x07, b"\x80\0\0", SD_ELF, ISD)).hex() + "9000")
-step("GET STATUS of the load file of the SSDs", s.wrap(0xF2, 0x20, 0x02, tlv(0x4F, SD_ELF)),
-     tlv(0xE3, tlv(0x4F, SD_ELF) + tlv(0x9F70, b"\x01") + tlv(0xCC, ISD)).hex() + "9000")
+# the AID of the load file of the CASD (GP Amendment A 3.1) begins with it
+step("GET STATUS of the load files of the SSDs", s.wrap(0xF2, 0x20, 0x02, tlv(0x4F, SD_ELF)),
+     (tlv(0xE3, tlv(0x4F, SD_ELF) + tlv(0x9F70, b"\x01") + tlv(0xCC, ISD))
+      + tlv(0xE3, tlv(0x4F, CASD_ELF) + tlv(0x9F70, b"\x01") + tlv(0xCC, ISD))).hex() + "9000")
 
 # ------------------------------------------------------------- SSD1 without keys
 step("MANAGE CHANNEL open 1", "0070000001", "019000")

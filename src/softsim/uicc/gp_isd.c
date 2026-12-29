@@ -55,6 +55,7 @@
 #include "sw.h"
 #include "utils.h"
 #include "ota_keyset.h"
+#include "gp_casd.h"
 #ifndef CONFIG_DISABLE_SMS
 #include "uicc_remote_cmd.h"
 #endif
@@ -312,6 +313,18 @@ struct isd_session {
 	size_t lf_hdr_len, lf_left;
 	bool lf_in_c4, lf_seen_c4;
 	uint8_t load_token_id[16], load_token_id_len;
+	/* STORE DATA in the DGI format with a DGI split over commands
+	 * (11.11.2.3): its tag, its value so far, its whole length */
+	uint8_t *dgi_buf;
+	uint16_t dgi_tag;
+	size_t dgi_have, dgi_need;
+	/* Amendment A Scenario #2.B: the key attributes of DGI '00A6' until
+	 * the Secure Channel Keys of its DGI '8010' (3.5.3) */
+	bool kat;
+	uint8_t kat_kvn, kat_type, kat_len, kat_seq[3];
+	/* the parts of SK.CASD.CT that DGI '00B9' announced (b1 DGI '8121'
+	 * to b5 '8125') and their lengths */
+	uint8_t casd_parts, casd_part_len[5];
 };
 
 /* ------------------------------------------------------------------------
@@ -912,6 +925,23 @@ static void keyset_to_keys(struct ss_scp03_keys *keys, const struct keyset_rec *
 /*! SELECT of the ISD: FCI (GP 11.9.3.1) with the AID, the security domain
  *  management data (card recognition data) and the maximum length of the
  *  command data field. */
+/* a DGI split over STORE DATA commands is dropped */
+static void dgi_reset(struct isd_session *isd)
+{
+	if (isd->dgi_buf) {
+		ss_memzero(isd->dgi_buf, isd->dgi_need);
+		SS_FREE(isd->dgi_buf);
+	}
+	isd->dgi_buf = NULL;
+	isd->dgi_have = isd->dgi_need = 0;
+}
+
+/* the Controlling Authority Security Domain (GP Amendment A 3.1) */
+static bool sd_casd(const struct sd_ref *sd)
+{
+	return sd->aid_len == sizeof(ss_gp_casd_aid) && !memcmp(sd->aid, ss_gp_casd_aid, sizeof(ss_gp_casd_aid));
+}
+
 uint16_t ss_gp_isd_select(struct ss_applet_session *s, uint8_t *rsp, size_t *rsp_len)
 {
 	struct isd_session *isd;
@@ -988,6 +1018,7 @@ void ss_gp_isd_deselect(struct ss_applet_session *s)
 {
 	if (!s->priv)
 		return;
+	dgi_reset(s->priv);
 	ss_memzero(s->priv, sizeof(struct isd_session));
 	SS_FREE(s->priv);
 	s->priv = NULL;
@@ -1023,6 +1054,9 @@ static void session_abort(struct isd_session *isd)
 	isd->status_pending = false;
 	isd->load_pending = false;
 	isd->perso = false;
+	dgi_reset(isd);
+	isd->kat = false;
+	isd->casd_parts = 0;
 }
 
 static uint16_t initialize_update_ota(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data);
@@ -1416,6 +1450,61 @@ static size_t dm_lv(uint8_t *out, const uint8_t *v, size_t len)
 	return 1 + len;
 }
 
+/* the room for a response: that of the command less that of an R-MAC and
+ * the padding of R-ENCRYPTION */
+static size_t rsp_room(const struct ss_applet_cmd *cmd)
+{
+	return cmd->rsp_max > 32 ? cmd->rsp_max - 32 : 0;
+}
+
+/* GET DATA 'BF30', Forwarded CASD Data (GP Amendment A 3.3.4; TS 102 226
+ * 10.3): of the CASD its data '66' or its certificate store '7F21', in a
+ * 'BF30' with a GlobalPlatform class byte, else as it is */
+static uint16_t forwarded_casd_data(struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+{
+	struct sd_ref casd;
+	uint16_t tag;
+	size_t max = rsp_room(cmd), h;
+	int n;
+
+	if (lc == 3 && data[0] == 0x5C && data[1] == 0x01 && data[2] == 0x66)
+		tag = 0x66;
+	else if (lc == 4 && data[0] == 0x5C && data[1] == 0x02 && data[2] == 0x7F && data[3] == 0x21)
+		tag = 0x7F21;
+	else
+		return SS_SW_ERR_DATA;
+	if (sd_find(&casd, ss_gp_casd_aid, sizeof(ss_gp_casd_aid)) < 0)
+		return SS_SW_ERR_REF_NOT_FOUND;
+	if (max < 5)
+		return SS_SW_ERR_MEMORY;
+	n = ss_gp_casd_get(tag, cmd->rsp + 5, max - 5);
+	if (n == -2)
+		return SS_SW_ERR_MEMORY;
+	if (n < 0)
+		return SS_SW_ERR_REF_NOT_FOUND;
+	if (!(cmd->cla & 0x80)) {
+		memmove(cmd->rsp, cmd->rsp + 5, (size_t)n);
+		cmd->rsp_len = (size_t)n;
+		return SS_SW_OK;
+	}
+	h = n < 0x80 ? 3 : n < 0x100 ? 4 : 5;
+	memmove(cmd->rsp + h, cmd->rsp + 5, (size_t)n);
+	cmd->rsp[0] = 0xBF;
+	cmd->rsp[1] = 0x30;
+	if (h == 3) {
+		cmd->rsp[2] = (uint8_t)n;
+	} else if (h == 4) {
+		cmd->rsp[2] = 0x81;
+		cmd->rsp[3] = (uint8_t)n;
+	} else {
+		cmd->rsp[2] = 0x82;
+		cmd->rsp[3] = (uint8_t)(n >> 8);
+		cmd->rsp[4] = (uint8_t)n;
+	}
+	cmd->rsp_len = h + (size_t)n;
+	return SS_SW_OK;
+}
+
 static uint16_t get_data(const struct sd_ref *sd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
 {
 	uint8_t *rsp = cmd->rsp;
@@ -1425,8 +1514,21 @@ static uint16_t get_data(const struct sd_ref *sd, struct ss_applet_cmd *cmd, con
 
 	if (cmd->p1 == 0x00 && cmd->p2 == TAG_ADMIN_PARAMS)
 		return admin_params_get(sd, cmd, data, lc);
+	if (cmd->p1 == 0xBF && cmd->p2 == 0x30)
+		return forwarded_casd_data(cmd, data, lc);
 	if (lc != 0)
 		return SS_SW_ERR_LENGTH;
+	/* the data of the CASD: '66', the certificate store '7F21', the
+	 * objects of its DGI '0070' */
+	if (sd_casd(sd) && ((cmd->p1 << 8) | cmd->p2) != 0x00E0 && ((cmd->p1 << 8) | cmd->p2) != 0x00C1) {
+		n = ss_gp_casd_get((uint16_t)((cmd->p1 << 8) | cmd->p2), rsp, rsp_room(cmd));
+		if (n == -2)
+			return SS_SW_ERR_MEMORY;
+		if (n < 0)
+			return SS_SW_ERR_REF_NOT_FOUND;
+		cmd->rsp_len = (size_t)n;
+		return SS_SW_OK;
+	}
 
 	switch ((cmd->p1 << 8) | cmd->p2) {
 	case 0x0066: /* card data with the card recognition data */
@@ -2748,7 +2850,7 @@ static uint16_t install_for_install(struct ss_context *ctx, const struct sd_ref 
 	/* a Supplementary Security Domain is an instance of the security
 	 * domain module with the Security Domain privilege, and only it has
 	 * that privilege */
-	if (!(val[3][0] & SS_GP_PRIV_SD) != (m != &ss_gp_sd_module))
+	if (!(val[3][0] & SS_GP_PRIV_SD) != !ss_gp_sd_module_is(m))
 		return SS_SW_ERR_DATA;
 	/* Delegated Management excludes Authorized Management, Token
 	 * Verification and Receipt Generation (6.6.1) */
@@ -2934,7 +3036,7 @@ static uint16_t install_for_personalization(struct isd_session *isd, struct ss_a
 	m = ss_applet_module_find(NULL, 0, inst.module_aid, inst.module_aid_len);
 	/* an application with STORE DATA, or a Supplementary Security Domain
 	 * whose keys this one loads */
-	if (!m || (!m->ops->process_data && m != &ss_gp_sd_module) || (inst.lifecycle & SS_GP_APP_LOCKED))
+	if (!m || (!m->ops->process_data && !ss_gp_sd_module_is(m)) || (inst.lifecycle & SS_GP_APP_LOCKED))
 		return SS_SW_ERR_CONDITIONS;
 	isd->store_mask = 0;
 	isd->perso = true;
@@ -3246,6 +3348,454 @@ out:
  * passed on without the secure messaging of the security domain; keys of a
  * Supplementary Security Domain, of the one of INSTALL [for
  * personalization] or the selected one itself */
+/* ------------------------------------------------------------------------
+ * Confidential setup of security domains (GP Amendment A v1.2; TS 102 226
+ * 10.3): the CASD's own data, and Scenario #2.B at an Application Provider
+ * Security Domain
+ * ---------------------------------------------------------------------- */
+
+#define DGI_VALUE_MAX 1024
+#define KVN_CASD 0x74
+#define KID_CASD_CT 0x03
+#define KEY_USAGE_CASD_CT 0x48
+#define SCENARIO_PUSH_NO_CERT 0x04
+#define KUQ_THREE_KEYS 0x10
+
+/* a DGI's value: SS_SW_OK, or an error */
+typedef uint16_t (*dgi_fn)(struct isd_session *isd, const struct sd_ref *target, uint16_t dgi, uint8_t *v, size_t len);
+
+/* 0 (the functions of gp_casd.c) for SS_SW_OK */
+static uint16_t sw_of(uint16_t rc)
+{
+	return rc ? rc : SS_SW_OK;
+}
+
+/* The DGIs of a STORE DATA command to fn, each once complete: the value of
+ * the last one may go on in the next commands (GP 11.11.2.3). Not at the
+ * last block. */
+static uint16_t dgi_walk(struct isd_session *isd, const struct sd_ref *target, const struct ss_applet_cmd *cmd,
+			 uint8_t *data, size_t lc, dgi_fn fn)
+{
+	size_t pos = 0, len, n;
+	uint16_t dgi, sw = SS_SW_OK;
+
+	if ((cmd->p1 & 0x18) != 0x08) {
+		sw = SS_SW_ERR_P1P2_INCORRECT;
+		goto out;
+	}
+	if (isd->dgi_buf) {
+		n = isd->dgi_need - isd->dgi_have < lc ? isd->dgi_need - isd->dgi_have : lc;
+		memcpy(isd->dgi_buf + isd->dgi_have, data, n);
+		isd->dgi_have += n;
+		pos = n;
+		if (isd->dgi_have == isd->dgi_need) {
+			sw = fn(isd, target, isd->dgi_tag, isd->dgi_buf, isd->dgi_need);
+			dgi_reset(isd);
+			if (sw != SS_SW_OK)
+				goto out;
+		}
+	}
+	while (pos < lc) {
+		if (pos + 3 > lc) {
+			sw = SS_SW_ERR_DATA;
+			goto out;
+		}
+		dgi = (uint16_t)(data[pos] << 8 | data[pos + 1]);
+		len = data[pos + 2];
+		pos += 3;
+		if (len == 0xFF) {
+			if (pos + 2 > lc) {
+				sw = SS_SW_ERR_DATA;
+				goto out;
+			}
+			len = (size_t)data[pos] << 8 | data[pos + 1];
+			pos += 2;
+		}
+		if (pos + len <= lc) {
+			sw = fn(isd, target, dgi, data + pos, len);
+			if (sw != SS_SW_OK)
+				goto out;
+			pos += len;
+			continue;
+		}
+		/* the rest of the value comes in the next commands */
+		if (len > DGI_VALUE_MAX) {
+			sw = SS_SW_ERR_NO_SPACE;
+			goto out;
+		}
+		isd->dgi_buf = SS_ALLOC_N(len);
+		if (!isd->dgi_buf) {
+			sw = SS_SW_ERR_MEMORY;
+			goto out;
+		}
+		isd->dgi_tag = dgi;
+		isd->dgi_need = len;
+		isd->dgi_have = lc - pos;
+		memcpy(isd->dgi_buf, data + pos, lc - pos);
+		pos = lc;
+	}
+	if ((cmd->p1 & 0x80) && isd->dgi_buf)
+		sw = SS_SW_ERR_DATA;
+out:
+	if (sw != SS_SW_OK)
+		dgi_reset(isd);
+	return sw;
+}
+
+/* the static keys behind the DEK of the session in a secure channel
+ * session (dek_decrypt()); -1 without one */
+static int session_dek_keys(const struct isd_session *isd, struct ss_scp03_keys *keys)
+{
+	struct keyset_rec cur;
+
+	memset(keys, 0, sizeof(*keys));
+	if (isd->remote)
+		return -1;
+	if (isd->scp02.state == SS_SCP02_AUTHENTICATED)
+		return 0;
+	if (isd->scp.state != SS_SCP03_AUTHENTICATED || isd->key_rec < 0 ||
+	    ks_read(key_sd(isd), (unsigned int)isd->key_rec, &cur) < 0)
+		return -1;
+	keyset_to_keys(keys, &cur);
+	ss_memzero(&cur, sizeof(cur));
+	return 0;
+}
+
+/* DGI '00B9' of SK.CASD.CT in the CRT format (GP 11.11.4.2.1.3, Amendment
+ * A 3.3.2): five CRTs, KVN '74', KID '03', key usage '48', each part once,
+ * p and q of one length; its parts then come in DGIs '8121' to '8125' */
+static uint16_t casd_key_crts(struct isd_session *isd, const uint8_t *v, size_t len)
+{
+	/* the DGI of each key type 'A4' to 'A8' */
+	static const uint8_t dgi_of[5] = { 4, 3, 0, 2, 1 };
+	uint8_t lens[5] = { 0 }, seen = 0;
+	size_t pos = 0;
+
+	while (pos < len) {
+		const uint8_t *t = v + pos + 2;
+		uint8_t type = 0, kvn = 0, kid = 0, usage = 0, have = 0;
+		size_t tl, i, kl = 0;
+
+		if (pos + 2 > len || v[pos] != 0xB9 || v[pos + 1] > 0x7F || pos + 2 + v[pos + 1] > len)
+			return SS_SW_ERR_DATA;
+		tl = v[pos + 1];
+		for (i = 0; i + 2 <= tl; i += 2u + t[i + 1]) {
+			uint8_t l = t[i + 1];
+			const uint8_t *x = t + i + 2;
+
+			if (i + 2 + l > tl)
+				return SS_SW_ERR_DATA;
+			switch (t[i]) {
+			case 0x95:
+				if (l != 1 && l != 2)
+					return SS_SW_ERR_DATA;
+				usage = x[0];
+				have |= 0x01;
+				break;
+			case 0x96:
+				if (l != 1)
+					return SS_SW_ERR_DATA;
+				break;
+			case 0x80:
+				if (l != 1)
+					return SS_SW_ERR_DATA;
+				type = x[0];
+				have |= 0x02;
+				break;
+			case 0x81:
+				if (l != 1 && l != 2)
+					return SS_SW_ERR_DATA;
+				kl = l == 1 ? x[0] : ((size_t)x[0] << 8 | x[1]);
+				have |= 0x04;
+				break;
+			case 0x82:
+				if (l != 1)
+					return SS_SW_ERR_DATA;
+				kid = x[0];
+				have |= 0x08;
+				break;
+			case 0x83:
+				if (l != 1)
+					return SS_SW_ERR_DATA;
+				kvn = x[0];
+				have |= 0x10;
+				break;
+			default:
+				return SS_SW_ERR_DATA;
+			}
+		}
+		/* only the decryption key of the Push Model */
+		if (i != tl || have != 0x1F || kvn != KVN_CASD || kid != KID_CASD_CT || usage != KEY_USAGE_CASD_CT ||
+		    type < SS_GP_CASD_KEY_P || type > SS_GP_CASD_KEY_DQ || (seen & (1u << (type - SS_GP_CASD_KEY_P))) ||
+		    !kl || kl > SS_GP_CASD_HALF_MAX)
+			return SS_SW_ERR_DATA;
+		seen |= (uint8_t)(1u << (type - SS_GP_CASD_KEY_P));
+		lens[type - SS_GP_CASD_KEY_P] = (uint8_t)kl;
+		pos += 2 + tl;
+	}
+	/* p, q, q^-1 mod p, dp, dq: p and q of one length, the others not
+	 * longer */
+	if (seen != 0x1F || lens[1] != lens[0] || lens[2] > lens[0] || lens[3] > lens[0] || lens[4] > lens[0])
+		return SS_SW_ERR_DATA;
+	for (unsigned int i = 0; i < 5; i++)
+		isd->casd_part_len[dgi_of[i]] = lens[i];
+	isd->casd_parts = 0x1F;
+	return sw_of(ss_gp_casd_key_begin(lens[0]));
+}
+
+/* DGI '8121' (q^-1 mod p) to '8125' (p): a part of SK.CASD.CT, encrypted
+ * with the DEK of the session and padded to its block size */
+static uint16_t casd_key_part(struct isd_session *isd, uint16_t dgi, uint8_t *v, size_t len)
+{
+	static const uint8_t type_of[5] = { SS_GP_CASD_KEY_QINV, SS_GP_CASD_KEY_DQ, SS_GP_CASD_KEY_DP, SS_GP_CASD_KEY_Q,
+					    SS_GP_CASD_KEY_P };
+	unsigned int idx = dgi - 0x8121u;
+	struct ss_scp03_keys keys;
+	size_t l, bs;
+	uint16_t sw;
+
+	if (!(isd->casd_parts & (1u << idx)))
+		return SS_SW_ERR_CONDITIONS;
+	if (session_dek_keys(isd, &keys) < 0)
+		return SS_SW_ERR_CONDITIONS;
+	l = isd->casd_part_len[idx];
+	bs = dek_decrypt(isd, &keys, v, len, true);
+	if (!bs || len < l || len >= l + bs || !dek_decrypt(isd, &keys, v, len, false)) {
+		ss_memzero(&keys, sizeof(keys));
+		return SS_SW_ERR_DATA;
+	}
+	ss_memzero(&keys, sizeof(keys));
+	sw = sw_of(ss_gp_casd_key_part(type_of[idx], v, l));
+	ss_memzero(v, len);
+	if (sw == SS_SW_OK)
+		isd->casd_parts &= (uint8_t) ~(1u << idx);
+	return sw;
+}
+
+/* the DGIs of the CASD: its private key, its certificate store, its data */
+static uint16_t casd_dgi(struct isd_session *isd, const struct sd_ref *target, uint16_t dgi, uint8_t *v, size_t len)
+{
+	(void)target;
+	switch (dgi) {
+	case 0x7F21:
+		return sw_of(ss_gp_casd_store_certs(v, len));
+	case 0x0070:
+		return sw_of(ss_gp_casd_store_data(v, len));
+	case 0x00B9:
+		return casd_key_crts(isd, v, len);
+	case 0x8121:
+	case 0x8122:
+	case 0x8123:
+	case 0x8124:
+	case 0x8125:
+		return casd_key_part(isd, dgi, v, len);
+	default:
+		return SS_SW_ERR_DATA;
+	}
+}
+
+/* the keys of the CASD's own secure channel: DGI '8113', or a DGI '00B9'
+ * of symmetric keys (store_keys()) */
+static bool casd_symmetric(const uint8_t *data, size_t lc)
+{
+	size_t l;
+	const uint8_t *t;
+
+	if (lc < 3)
+		return false;
+	if (data[0] == 0x81 && data[1] == 0x13)
+		return true;
+	if (data[0] != 0x00 || data[1] != 0xB9 || data[2] == 0xFF || lc < 5u + data[2] || data[3] != 0xB9)
+		return false;
+	t = tlv_find(data + 5, data[4] <= data[2] - 2u ? data[4] : 0, 0x80, &l);
+	return t && l == 1 && (t[0] < SS_GP_CASD_KEY_P || t[0] > SS_GP_CASD_KEY_DQ);
+}
+
+/* DGI '00A6' (table 3-17): the key attributes of the Push Model without
+ * Application Provider Certificate. Three keys ('95' '10') of one type and
+ * length, KID 1, the KVN of a secure channel protocol of the card: SCP02
+ * (KVN '20' to '2F', Triple DES of 16 bytes, a sequence counter of 2
+ * bytes) or SCP03 ('30' to '3F', AES, 3 bytes). */
+static uint16_t apsd_kat(struct isd_session *isd, const uint8_t *v, size_t len)
+{
+	uint8_t scenario = 0, kuq = 0, type = 0, klen = 0, kid = 0x01, kvn = 0, have = 0;
+	const uint8_t *seq = NULL;
+	size_t seq_len = 0, pos = 2, n, at;
+	bool scp02;
+
+	isd->kat = false;
+	if (len < 2 || v[0] != 0xA6 || v[1] != len - 2)
+		return SS_SW_ERR_DATA;
+	while (pos < len) {
+		at = pos + 1;
+		if (!ber_length(v, len, &at, &n) || at + n > len)
+			return SS_SW_ERR_DATA;
+		switch (v[pos]) {
+		case 0x90:
+			/* byte 2 only for Scenario #3 and #5 */
+			if (n != 1)
+				return SS_SW_ERR_DATA;
+			scenario = v[at];
+			have |= 0x01;
+			break;
+		case 0x95:
+			if (n != 1)
+				return SS_SW_ERR_DATA;
+			kuq = v[at];
+			have |= 0x02;
+			break;
+		case 0x80:
+			if (n != 1)
+				return SS_SW_ERR_DATA;
+			type = v[at];
+			have |= 0x04;
+			break;
+		case 0x81:
+			if (n != 1)
+				return SS_SW_ERR_DATA;
+			klen = v[at];
+			have |= 0x08;
+			break;
+		case 0x82:
+			if (n != 1)
+				return SS_SW_ERR_DATA;
+			kid = v[at];
+			break;
+		case 0x83:
+			if (n != 1)
+				return SS_SW_ERR_DATA;
+			kvn = v[at];
+			have |= 0x10;
+			break;
+		case 0x91:
+			seq = v + at;
+			seq_len = n;
+			break;
+		case 0x96:
+			if (n != 1 || v[at] > 0x02)
+				return SS_SW_ERR_DATA;
+			break;
+		case 0x45:
+			break;
+		default:
+			/* a HostID ('84') only in Scenario #3 */
+			return SS_SW_ERR_DATA;
+		}
+		pos = at + n;
+	}
+	scp02 = kvn >= KVN_SCP02_MIN && kvn <= KVN_SCP02_MAX;
+	if (have != 0x1F || scenario != SCENARIO_PUSH_NO_CERT || kuq != KUQ_THREE_KEYS || kid != KID_ENC ||
+	    (!scp02 && (kvn < KVN_MIN || kvn > KVN_MAX)) ||
+	    (scp02 ? type != KEY_TYPE_DES || klen != SCP02_KEY_LEN :
+		     type != KEY_TYPE_AES || !ss_scp03_key_len_valid(klen)) ||
+	    (seq && seq_len != (scp02 ? 2u : 3u)))
+		return SS_SW_ERR_DATA;
+	isd->kat_kvn = kvn;
+	isd->kat_type = type;
+	isd->kat_len = klen;
+	memset(isd->kat_seq, 0, sizeof(isd->kat_seq));
+	if (seq)
+		memcpy(isd->kat_seq + 3 - seq_len, seq, seq_len);
+	isd->kat = true;
+	return SS_SW_OK;
+}
+
+/* DGI '8010' (tables 3-22, 3-23): ENC, MAC and DEK under PK.CASD.CT; the
+ * CASD decrypts them, they become the key set of the attributes of DGI
+ * '00A6' and replace the temporary key set of the session */
+static uint16_t apsd_keys(struct isd_session *isd, const struct sd_ref *target, const uint8_t *v, size_t len)
+{
+	uint8_t plain[3 * SCP03_KEY_MAX + 1];
+	struct keyset_rec cur;
+	struct sd_ref casd;
+	size_t k;
+	uint16_t sw;
+	int n;
+
+	if (!isd->kat)
+		return SS_SW_ERR_CONDITIONS;
+	isd->kat = false;
+	k = ss_gp_casd_key_len();
+	if (sd_find(&casd, ss_gp_casd_aid, sizeof(ss_gp_casd_aid)) < 0 || !k)
+		return SS_SW_ERR_REF_NOT_FOUND;
+	if (len != k)
+		return SS_SW_ERR_DATA;
+	n = ss_gp_casd_decrypt(v, len, plain, sizeof(plain));
+	if (n != 3 * isd->kat_len) {
+		ss_memzero(plain, sizeof(plain));
+		return SS_SW_ERR_DATA;
+	}
+	memset(&isd->store_ks, 0, sizeof(isd->store_ks));
+	isd->store_ks.kvn = isd->kat_kvn;
+	isd->store_ks.key_len = isd->kat_type == KEY_TYPE_DES ? (uint8_t)(KEYSET_DES | isd->kat_len) : isd->kat_len;
+	memcpy(isd->store_ks.seq, isd->kat_seq, 3);
+	memcpy(isd->store_ks.enc, plain, isd->kat_len);
+	memcpy(isd->store_ks.mac, plain + isd->kat_len, isd->kat_len);
+	memcpy(isd->store_ks.dek, plain + 2 * isd->kat_len, isd->kat_len);
+	ss_memzero(plain, sizeof(plain));
+	sw = store_keyset(isd, target);
+	ss_memzero(&isd->store_ks, sizeof(isd->store_ks));
+	if (sw != SS_SW_OK)
+		return sw;
+	/* the temporary key set of the session is replaced */
+	if (!isd->remote && !isd->sc_other && isd->key_rec >= 0 &&
+	    ks_read(target, (unsigned int)isd->key_rec, &cur) == 0 && keyset_valid(&cur) && cur.kvn != isd->kat_kvn) {
+		memset(&cur, 0, sizeof(cur));
+		if (ks_write(target, (unsigned int)isd->key_rec, &cur) < 0)
+			sw = SS_SW_ERR_MEMORY;
+		isd->key_rec = -1;
+	}
+	ss_memzero(&cur, sizeof(cur));
+	return sw;
+}
+
+static uint16_t apsd_dgi(struct isd_session *isd, const struct sd_ref *target, uint16_t dgi, uint8_t *v, size_t len)
+{
+	switch (dgi) {
+	case 0x00A6:
+		return apsd_kat(isd, v, len);
+	case 0x8010:
+		return apsd_keys(isd, target, v, len);
+	default:
+		return SS_SW_ERR_DATA;
+	}
+}
+
+/* STORE DATA of Amendment A to a security domain: the CASD's own data, or
+ * Scenario #2.B to an Application Provider Security Domain in its own
+ * secure channel session (3.5.3: the session authenticates the command).
+ * -1 for other data. */
+static int confidential_store(struct isd_session *isd, const struct sd_ref *target, struct ss_applet_cmd *cmd,
+			      uint8_t *data, size_t lc, uint16_t *sw)
+{
+	bool apsd = lc >= 2 && ((data[0] == 0x00 && data[1] == 0xA6) || (data[0] == 0x80 && data[1] == 0x10));
+
+	if (sd_casd(target)) {
+		if (!isd->dgi_buf && !isd->casd_parts && casd_symmetric(data, lc))
+			return -1;
+		*sw = dgi_walk(isd, target, cmd, data, lc, casd_dgi);
+		/* all parts of the key by the last block */
+		if (*sw == SS_SW_OK && (cmd->p1 & 0x80) && isd->casd_parts)
+			*sw = SS_SW_ERR_DATA;
+		if (*sw != SS_SW_OK || (cmd->p1 & 0x80))
+			isd->casd_parts = 0;
+		return 0;
+	}
+	if (target->rec < 0 || (!apsd && !isd->kat && !isd->dgi_buf))
+		return -1;
+	if (isd->perso || isd->sc_other ||
+	    (isd->remote && (isd->unwrap_sd.rec != target->rec || isd->unwrap_sd.rec < 0))) {
+		*sw = SS_SW_ERR_CONDITIONS;
+	} else {
+		*sw = dgi_walk(isd, target, cmd, data, lc, apsd_dgi);
+		if (*sw == SS_SW_OK && (cmd->p1 & 0x80) && isd->kat)
+			*sw = SS_SW_ERR_DATA;
+	}
+	if (*sw != SS_SW_OK || (cmd->p1 & 0x80))
+		isd->kat = false;
+	return 0;
+}
+
 static uint16_t store_data(struct isd_session *isd, struct ss_applet_cmd *cmd, uint8_t *data, size_t lc)
 {
 	const struct ss_applet_module *m;
@@ -3261,24 +3811,27 @@ static uint16_t store_data(struct isd_session *isd, struct ss_applet_cmd *cmd, u
 		if ((cmd->p1 & 0x18) != 0x08 && (isd->admin_total || (lc && data[0] == TAG_ADMIN_PARAMS)))
 			return admin_params_block(isd, &isd->sd, cmd, data, lc);
 		isd->admin_total = 0;
+		if (confidential_store(isd, &isd->sd, cmd, data, lc, &sw) == 0)
+			return sw;
 		/* keys of the security domain itself (11.11.4.1) */
 		return store_keys(isd, &isd->sd, cmd, data, lc);
 	}
 	if (ss_applet_registry_find(isd->perso_aid, isd->perso_aid_len, &inst) < 0 ||
 	    !(m = ss_applet_module_find(NULL, 0, inst.module_aid, inst.module_aid_len)) ||
-	    (!m->ops->process_data && m != &ss_gp_sd_module)) {
+	    (!m->ops->process_data && !ss_gp_sd_module_is(m))) {
 		isd->perso = false;
 		return SS_SW_ERR_CONDITIONS;
 	}
-	if (m == &ss_gp_sd_module) {
+	if (ss_gp_sd_module_is(m)) {
 		if (sd_find(&target, isd->perso_aid, isd->perso_aid_len) < 0) {
 			isd->perso = false;
 			return SS_SW_ERR_CONDITIONS;
 		}
-		/* its administration session parameters, or keys */
+		/* its administration session parameters, the data of the
+		 * CASD, or keys */
 		if ((cmd->p1 & 0x18) != 0x08 && (isd->admin_total || (lc && data[0] == TAG_ADMIN_PARAMS)))
 			sw = admin_params_block(isd, &target, cmd, data, lc);
-		else
+		else if (confidential_store(isd, &target, cmd, data, lc, &sw) != 0)
 			sw = store_keys(isd, &target, cmd, data, lc);
 		if ((cmd->p1 & 0x80) || sw != SS_SW_OK)
 			isd->perso = false;
@@ -4460,6 +5013,47 @@ const struct ss_applet_module ss_gp_sd_module = {
 	.module_aid_len = 8,
 	.ops = &sd_module_ops,
 };
+
+/* The Controlling Authority Security Domain (GP Amendment A 3.1): one
+ * instance, of its own AID, installed before the card is SECURED; its key
+ * sets and its data (EF A02A) go with it */
+static uint16_t casd_module_install(const uint8_t *aid, size_t aid_len, const uint8_t *params, size_t params_len)
+{
+	uint8_t lc = ss_gp_card_lifecycle();
+
+	if (aid_len != sizeof(ss_gp_casd_aid) || memcmp(aid, ss_gp_casd_aid, aid_len))
+		return SS_SW_ERR_DATA;
+	if (lc != SS_GP_CARD_OP_READY && lc != SS_GP_CARD_INITIALIZED)
+		return SS_SW_ERR_CONDITIONS;
+	ss_gp_casd_clear();
+	return sd_module_install(aid, aid_len, params, params_len);
+}
+
+static void casd_module_uninstall(const uint8_t *aid, size_t aid_len)
+{
+	ss_gp_casd_clear();
+	sd_module_uninstall(aid, aid_len);
+}
+
+static const struct ss_applet_ops casd_module_ops = {
+	.install = casd_module_install,
+	.uninstall = casd_module_uninstall,
+	.delete_check = sd_module_delete_check,
+};
+
+const struct ss_applet_module ss_gp_casd_module = {
+	.name = "controlling authority security domain",
+	.elf_aid = { 0xA0, 0x00, 0x00, 0x01, 0x51, 0x53, 0x50, 0x43, 0x41, 0x53, 0x44 },
+	.elf_aid_len = 11,
+	.module_aid = { 0xA0, 0x00, 0x00, 0x01, 0x51, 0x53, 0x50, 0x43, 0x41, 0x53, 0x44, 0x00 },
+	.module_aid_len = 12,
+	.ops = &casd_module_ops,
+};
+
+bool ss_gp_sd_module_is(const struct ss_applet_module *m)
+{
+	return m && (m == &ss_gp_sd_module || m == &ss_gp_casd_module);
+}
 
 #ifndef CONFIG_DISABLE_SMS
 /* The PSK of the PSK TLS key set kvn, KID 1, of a security domain (SCP81) */

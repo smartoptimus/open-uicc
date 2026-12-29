@@ -666,6 +666,22 @@ KID 1, loaded with PUT KEY), as the GlobalPlatform UICC Configuration numbers th
 
 Default: counter 0, IIN `894901`.
 
+#### `3f00/a02a`: the Controlling Authority Security Domain
+
+Linear fixed, 6 records of 250 bytes, read as one area of 1500 bytes (`gp_casd.c`; GP
+Amendment A v1.2). At 0 SK.CASD.CT (KVN `74`, KID `03`): the parts present (b1 p, b2 q, b3 dp,
+b4 dq, b5 q^-1 mod p; `FF` none), the length of p and q (64 to 128 bytes: RSA-1024 to
+RSA-2048), the five parts of 128 bytes each, right aligned; at 642 the length and the value of
+DGI `0070` (BER-TLV data objects, up to 127 bytes; its `66` is GET DATA `66` of the CASD); at
+770 the length (2 bytes) and the certificate store (DGI and GET DATA `7F21`, up to 728 bytes).
+Written by STORE DATA to the CASD (its own secure channel, or its parent's after INSTALL [for
+personalization]), the parts encrypted with the DEK; cleared when the CASD is installed or
+deleted. The CASD itself is an instance of the built-in module `A00000015153504341534400` of
+the load file `A000000151535043415344`, with the AID of the module, installed by the ISD
+while the card is OP_READY or INITIALIZED; its own key sets are in `a020`.
+
+Default: all `FF` (no CASD installed).
+
 #### `3f00/a022`: administration session parameters of the security domains (SCP81)
 
 Linear fixed, records of 200 bytes (4 in the profile). Record 1 is the ISD's: the TLV `85`

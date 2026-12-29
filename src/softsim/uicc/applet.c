@@ -39,7 +39,8 @@ const uint8_t ss_gp_isd_aid[8] = { 0xA0, 0x00, 0x00, 0x01, 0x51, 0x00, 0x00, 0x0
 static const struct ss_applet_module *modules[SS_APPLET_MODULES_MAX];
 
 /* modules built into the firmware, after the registered ones */
-static const struct ss_applet_module *const builtin[SS_APPLET_BUILTIN] = { &ss_ara_module, &ss_gp_sd_module };
+static const struct ss_applet_module *const builtin[SS_APPLET_BUILTIN] = { &ss_ara_module, &ss_gp_sd_module,
+									   &ss_gp_casd_module };
 static const struct ss_applet_loader *loader;
 
 /*! Register an executable module.
@@ -337,7 +338,7 @@ static int applet_select(struct ss_apdu *apdu)
 			return SS_SW_ERR_FILE_NOT_FOUND;
 		}
 		module = ss_applet_module_find(NULL, 0, inst.module_aid, inst.module_aid_len);
-		if (module == &ss_gp_sd_module) {
+		if (ss_gp_sd_module_is(module)) {
 			/* a Supplementary Security Domain: the ISD's commands
 			 * with its own keys */
 			is_isd = true;
@@ -459,6 +460,9 @@ bool ss_applet_accepts_sm(const struct ss_lchan *lchan)
  *  \returns the number of bytes of the request the command consumed, or -1
  *  if it was rejected before. */
 /* The selected instance takes extended length APDUs */
+/* the response buffer of GET DATA of a security domain */
+#define SD_RSP_MAX 1024
+
 static bool session_extended(const struct ss_applet_session *s)
 {
 	return !s->is_isd && s->module->ops->extended_length && s->module->ops->extended_length(s->priv);
@@ -495,7 +499,7 @@ static int applet_dispatch(struct ss_apdu *apdu)
 	/* extended length only for an instance that takes it (Runtime
 	 * Environment Specification 9.4.4): more than 256 bytes of data, or
 	 * the extended form to an applet that says no */
-	if ((apdu->ext_lc && !ext) || (apdu->extended && s->module->ops->extended_length && !ext)) {
+	if ((apdu->ext_lc && !ext) || (apdu->extended && !s->is_isd && s->module->ops->extended_length && !ext)) {
 		apdu->lc = 0;
 		apdu->sw = SS_SW_ERR_LENGTH;
 		return processed;
@@ -526,6 +530,15 @@ static int applet_dispatch(struct ss_apdu *apdu)
 			cmd.rsp = big;
 			cmd.rsp_max = SS_APDU_EXT_MAX;
 		}
+	} else if (s->is_isd && cmd.ins == 0xCA) {
+		/* GET DATA of a security domain: the certificate store of
+		 * the CASD (GP Amendment A 3.3.2) can take more than 256
+		 * bytes */
+		big = SS_ALLOC_N(SD_RSP_MAX);
+		if (big) {
+			cmd.rsp = big;
+			cmd.rsp_max = SD_RSP_MAX;
+		}
 	}
 
 	if (s->is_isd)
@@ -533,7 +546,7 @@ static int applet_dispatch(struct ss_apdu *apdu)
 	else
 		sw = s->module->ops->process(s->priv, &cmd);
 
-	if (big && cmd.rsp_len > sizeof(apdu->rsp) && cmd.rsp_len <= SS_APDU_EXT_MAX) {
+	if (big && cmd.rsp_len > sizeof(apdu->rsp) && cmd.rsp_len <= cmd.rsp_max) {
 		/* fetched by GET RESPONSE, or sent whole on the application
 		 * interface */
 		apdu->ext_rsp = big;

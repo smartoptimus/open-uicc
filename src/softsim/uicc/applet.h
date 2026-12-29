@@ -17,7 +17,7 @@ struct ss_context;
 #define SS_APPLET_MODULES_MAX 32
 /* modules built into the firmware: the ARA (ara.c), the Supplementary
  * Security Domains (gp_isd.c) */
-#define SS_APPLET_BUILTIN 2
+#define SS_APPLET_BUILTIN 3
 #define SS_APPLET_MODULES_ALL (SS_APPLET_MODULES_MAX + SS_APPLET_BUILTIN)
 
 /* Proprietary EFs under the MF */
@@ -88,6 +88,11 @@ extern const uint8_t ss_gp_isd_aid[8];
 /* the module of the Supplementary Security Domains: load file
  * 'A0000001515350', module 'A000000151535041' (gp_isd.c) */
 extern const struct ss_applet_module ss_gp_sd_module;
+/* the module of the Controlling Authority Security Domain (GP Amendment A
+ * 3.1), a security domain too */
+extern const struct ss_applet_module ss_gp_casd_module;
+/* whether m makes security domains */
+bool ss_gp_sd_module_is(const struct ss_applet_module *m);
 
 #ifndef CONFIG_DISABLE_GP
 /* whether an SCP03 session is open on a logical channel (gp_isd.c) */

@@ -835,3 +835,23 @@ CC BY-SA 4.0.
   (11.6.3.1). RSA and ECC tokens and receipts, INSTALL [for registry update] and the
   combined load and install are not supported. Tests: `ssd` against an off-card entity
   written in Python, `applet`, `ota_expanded`.
+- The Controlling Authority Security Domain and the confidential setup of security domains
+  (GlobalPlatform Card Specification v2.3 Amendment A v1.2, Scenario #2.B as TS 102 226 10.3
+  requires it; `gp_casd.c`, `gp_isd.c`): the built-in CASD module (load file
+  `A000000151535043415344`), one instance with the AID of the module, installed only while
+  the card is OP_READY or INITIALIZED; in the new internal EF `a02a` SK.CASD.CT (DGI `00B9`
+  with the five CRTs of the CRT format, KVN `74`, KID `03`, and DGIs `8121` to `8125`
+  encrypted with the DEK; RSA-1024 to RSA-2048), the certificate store (DGI and GET DATA
+  `7F21`, all certificates at once) and DGI `0070` (GET DATA `66` as stored, else table 3-1
+  with the CASD Capability Information of the key). An Application Provider Security Domain
+  takes DGI `00A6` (Scenario `04`, three keys, KID 1, the KVN of SCP02 or SCP03, `91`
+  sequence counter, `96`, `45`) and DGI `8010` in its own secure channel session (not by its
+  parent, `6985`): the CASD decrypts the keys (RSAES-PKCS1-v1_5 with RSA-1024, RSAES-OAEP
+  with SHA-256 above, GP B.3), the key set is stored and replaces the temporary key set of
+  the session. GET DATA `BF30` (Forwarded CASD Data) in every security domain, in a `BF30`
+  with a GlobalPlatform class byte. STORE DATA in the DGI format takes a DGI value over
+  several commands (GP 11.11.2.3). GET DATA of a security domain answers with up to 1024
+  bytes. Fixed: an APDU in the extended form to a security domain crashed the card. Not
+  supported: the Pull Model, Scenario #2.A and the key agreement scenarios, confidential
+  loading. Tests: `casd` (an off-card entity in Python; RSA from a seeded generator,
+  the cryptograms checked against the package `cryptography`), `ssd`, `applet`.

@@ -1,0 +1,97 @@
+SELECT ISD: 9000
+ISD: INITIALIZE UPDATE: 9000
+ISD: EXTERNAL AUTHENTICATE (SL 01): 9000
+INSTALL the CASD while the card is SECURED: 6985
+the card INITIALIZED
+INSTALL the CASD module with another AID: 6a80
+INSTALL the CASD module without the Security Domain privilege: 6a80
+INSTALL [for install and make selectable] the CASD: 9000
+INSTALL a second CASD: 6a80
+SET STATUS the card SECURED: 9000
+INSTALL [for personalization] the CASD: 9000
+STORE DATA: the CASD's own key set KVN 30: 9000
+MANAGE CHANNEL open 1: 9000
+SELECT the CASD on channel 1: 9000
+CASD: GET DATA '66' without a key: 9000
+CASD: GET DATA '7F21' without certificates: 6a88
+CASD: INITIALIZE UPDATE: 9000
+CASD: EXTERNAL AUTHENTICATE (SL 01): 9000
+CASD: STORE DATA a part of the key before its CRT: 6985
+CASD: STORE DATA the CRTs of SK.CASD.AUT (KID 02): 6a80
+CASD: STORE DATA the CRTs without the parts at the last block: 6a80
+CASD: GET DATA '66': no key yet: 9000
+CASD: STORE DATA SK.CASD.CT (RSA-1024): the CRTs and p: 9000
+CASD: STORE DATA q and dp: 9000
+CASD: STORE DATA dq and the first half of q^-1 mod p: 9000
+CASD: STORE DATA the rest of q^-1 mod p: 9000
+CASD: STORE DATA a certificate store that is not one: 6a80
+CASD: STORE DATA the certificate store (last block): 9000
+CASD: GET DATA '66': Scenario #2.B with RSA1024: 9000
+CASD: GET DATA '7F21': 9000
+CASD: STORE DATA DGI '00A6' to the CASD: 6a80
+INSTALL [for install and make selectable] the APSD: 9000
+INSTALL [for personalization] the APSD: 9000
+STORE DATA: the temporary key set KVN 30 of the APSD: 9000
+INSTALL [for personalization] the APSD: 9000
+STORE DATA: DGI '00A6' by the ISD for the APSD: 6985
+MANAGE CHANNEL open 2: 9000
+SELECT the APSD on channel 2: 9000
+APSD: GET DATA 'BF30' the CASD data (ISO class byte): 9000
+APSD: GET DATA 'BF30' the certificate store: 9000
+APSD: GET DATA 'BF30' of another tag: 6a80
+APSD: GET DATA 'BF30' of two tags: 6a80
+APSD: GET DATA 'BF30' without a tag: 6a80
+APSD: STORE DATA without a session: 6982
+APSD (temporary keys): INITIALIZE UPDATE: 9000
+APSD (temporary keys): EXTERNAL AUTHENTICATE (SL 01): 9000
+APSD: GET DATA 'BF30' in the session: 9000
+APSD: STORE DATA DGI '8010' without its '00A6': 6985
+APSD: STORE DATA Scenario #2.A: 6a80
+APSD: STORE DATA one secure channel base key ('95' '5C'): 6a80
+APSD: STORE DATA a KVN of no secure channel protocol: 6a80
+APSD: STORE DATA a HostID: 6a80
+APSD: STORE DATA DGI '00A6' alone at the last block: 6a80
+APSD: STORE DATA keys under a block of type 1: 6a80
+APSD: STORE DATA two keys for three: 6a80
+APSD: GET DATA key information: the temporary keys: 9000
+APSD: STORE DATA Scenario #2.B: KVN 31 (AES-128) under PK.CASD.CT: 9000
+APSD: GET DATA key information: KVN 31 for KVN 30: 9000
+APSD: INITIALIZE UPDATE of the temporary key set: 6a88
+APSD (KVN 31): INITIALIZE UPDATE: 9000
+APSD (KVN 31): EXTERNAL AUTHENTICATE (SL 01): 9000
+CASD: STORE DATA SK.CASD.CT (RSA-2048): the CRTs and p: 9000
+CASD: STORE DATA q and the beginning of dp: 9000
+CASD: STORE DATA the rest of dp and dq: 9000
+CASD: STORE DATA q^-1 mod p: 9000
+CASD: STORE DATA the certificate store: its beginning: 9000
+CASD: STORE DATA the certificate store: more: 9000
+CASD: STORE DATA the certificate store: its end (last block): 9000
+CASD: GET DATA '66': Scenario #2.B with a longer key: 9000
+APSD: STORE DATA Scenario #2.B: KVN 32 (AES-256), the cryptogram's beginning: 9000
+APSD: STORE DATA the cryptogram's end: 9000
+APSD: GET DATA key information: KVN 32 for KVN 31: 9000
+APSD (KVN 32): INITIALIZE UPDATE: 9000
+APSD (KVN 32): EXTERNAL AUTHENTICATE (SL 01): 9000
+APSD: STORE DATA a 1024-bit cryptogram for the 2048-bit key: 6a80
+APSD: STORE DATA a sequence counter of 3 bytes for SCP02: 6a80
+APSD: STORE DATA Scenario #2.B: KVN 21 (SCP02), the beginning: 9000
+APSD: STORE DATA the end: 9000
+APSD: GET DATA key information: KVN 21 for KVN 32: 9000
+APSD (KVN 21, SCP02): INITIALIZE UPDATE: 9000
+APSD (KVN 21, SCP02): EXTERNAL AUTHENTICATE (SL 01): 9000
+APSD: GET DATA 'BF30' in the SCP02 session: 9000
+CASD: STORE DATA DGI '0070' with the sequence counter: 6a80
+CASD: STORE DATA DGI '0070': 9000
+CASD: GET DATA '66' as stored: 9000
+CASD: GET DATA '42': 9000
+CASD: GET DATA key information: 9000
+MANAGE CHANNEL close 1: 9000
+MANAGE CHANNEL open 1: 9000
+SELECT the CASD on channel 1: 9000
+CASD: GET DATA '7F21' of more than 256 bytes (extended length): 9000
+MANAGE CHANNEL close 1: 9000
+DELETE the CASD: 9000
+APSD: GET DATA 'BF30' without a CASD: 6a88
+INSTALL the CASD again in the SECURED card: 6985
+MANAGE CHANNEL close 2: 9000
+done

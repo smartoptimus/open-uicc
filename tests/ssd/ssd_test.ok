@@ -9,7 +9,7 @@ INSTALL [for install] SSD2 (SD): 9000
 SELECT SSD2 while INSTALLED: 6a82
 INSTALL [for make selectable] SSD2: 9000
 GET STATUS of the SSDs: 9000
-GET STATUS of the load file of the SSDs: 9000
+GET STATUS of the load files of the SSDs: 9000
 MANAGE CHANNEL open 1: 9000
 SELECT SSD1 on channel 1: 9000
 SSD1: INITIALIZE UPDATE without key sets: 6a88
