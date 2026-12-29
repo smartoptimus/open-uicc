@@ -41,7 +41,10 @@ What the card does
   recently used record replaced. GBA-based Local Key Establishment (TS 33.110; the ODD
   AUTHENTICATE with the data object `73` in blocks): Key Derivation of Ks_local from the
   Ks_int_NAF of the NAF Key Centre with the request and response MACs, Key Availability
-  Check.
+  Check. The MBMS security context of the USIM (TS 33.246, the MGV-F on the card): MIKEY
+  messages of RFC 3830 with the Key ID extension of RFC 4563, MSK Update with the MUK
+  (the Ks_int_NAF of the BM-SC) and the verification message, MTK Generation within the
+  MTK ID interval, MSK and MUK Deletion, EF.MSK and EF.MUK.
 - DF.5GS and SUCI calculation by the USIM: GET IDENTITY with the null scheme and the
   ECIES profiles A (X25519) and B (P-256) of TS 33.501 Annex C.
 - EAP clients of ETSI TS 102 310 in DF_EAPs of an application (in the test profile

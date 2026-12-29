@@ -27,6 +27,7 @@
 #include "uicc_lchan.h"
 #include "utils.h"
 #include "uicc_lke.h"
+#include "uicc_mbms.h"
 
 #define SW_MORE_DATA_EXPECTED 0x63F1
 #define SW_DATA_COMPLETE 0x62F3
@@ -249,6 +250,8 @@ uint16_t ss_uicc_auth_odd_run(const struct ss_lchan *lchan, int app, uint8_t con
 	switch (context) {
 	case SS_AUTH_CTX_LKE:
 		return ss_uicc_lke_run(lchan, app, in, in_len, out, out_len);
+	case SS_AUTH_CTX_MBMS:
+		return ss_uicc_mbms_run(lchan, in, in_len, out, out_len);
 	default:
 		return SS_SW_ERR_AUTH_CONTEXT;
 	}

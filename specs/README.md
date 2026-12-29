@@ -74,6 +74,7 @@ ETSI TS 1xx xxx).
 | [3GPP TS 33.102](https://www.3gpp.org/ftp/Specs/archive/33_series/33.102/33102-h00.zip) | V17.0.0 | 3G security; Security architecture | AKA, SQN management of Annex C (`uicc_auth.c`) |
 | [3GPP TS 33.220](https://www.3gpp.org/ftp/Specs/archive/33_series/33.220/33220-h40.zip) | V17.4.0 | Generic Authentication Architecture (GAA); Generic Bootstrapping Architecture (GBA) | GBA_U: the MAC modification (5.3.2), the KDF and the NAF specific keys (Annex B) (`uicc_gba.c`, `tests/gba`) |
 | [3GPP TS 33.110](https://www.etsi.org/deliver/etsi_ts/133100_133199/133110/19.00.00_60/ts_133110v190000p.pdf) | V19.0.0 | Key establishment between a UICC and a terminal | Local Key Establishment: Ks_local and the MACs (`uicc_lke.c`, `tests/gba`) |
+| [3GPP TS 33.246](https://www.etsi.org/deliver/etsi_ts/133200_133299/133246/19.00.00_60/ts_133246v190000p.pdf) | V19.0.0 | Security of Multimedia Broadcast/Multicast Service (MBMS) | the MGV-F on the UICC: MSK and MTK messages, key validity, replay (`uicc_mbms.c`, `tests/gba`) |
 | [3GPP TS 33.402](https://www.3gpp.org/ftp/Specs/archive/33_series/33.402/33402-h00.zip) | V17.0.0 | 3GPP System Architecture Evolution (SAE); Security aspects of non-3GPP accesses | EAP-AKA' key derivation |
 | [3GPP TS 33.501](https://www.3gpp.org/ftp/Specs/archive/33_series/33.501/33501-hg0.zip) | V17.16.0 | Security architecture and procedures for 5G system | SUCI ECIES profiles A and B of Annex C (`uicc_suci.c`) |
 | [3GPP TS 34.108](https://www.3gpp.org/ftp/Specs/archive/34_series/34.108/34108-f20.zip) | V15.2.0 | Common test environments for User Equipment (UE); Conformance testing | XOR test algorithm (`auth_xor`) |
@@ -191,6 +192,8 @@ All in [`rfc/`](rfc); the links lead to the RFC Editor.
 | [RFC 3012](https://www.rfc-editor.org/info/rfc3012) | Mobile IPv4 Challenge/Response Extensions | CSIM Mobile IP |
 | [RFC 3711](https://www.rfc-editor.org/info/rfc3711) | The Secure Real-time Transport Protocol (SRTP) | BCMCS keys |
 | [RFC 3748](https://www.rfc-editor.org/info/rfc3748) | Extensible Authentication Protocol (EAP) | `uicc_eap.c` |
+| [RFC 3830](https://www.rfc-editor.org/info/rfc3830) | MIKEY: Multimedia Internet KEYing | the MBMS context: payloads, PRF, AES-CM, HMAC-SHA-1, verification message (`uicc_mbms.c`) |
+| [RFC 4563](https://www.rfc-editor.org/info/rfc4563) | The Key ID Information Type for the General Extension Payload in MIKEY | the MSK, MTK and Key Domain IDs (`uicc_mbms.c`) |
 | [RFC 3986](https://www.rfc-editor.org/info/rfc3986) | Uniform Resource Identifier (URI): Generic Syntax | CSIM application authentication |
 | [RFC 4186](https://www.rfc-editor.org/info/rfc4186) | EAP-SIM | `uicc_eap.c` |
 | [RFC 4187](https://www.rfc-editor.org/info/rfc4187) | EAP-AKA | `uicc_eap.c` |

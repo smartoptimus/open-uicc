@@ -70,5 +70,71 @@ LKE: the second one kept: response: 9000
 LKE: the response before the data: 6985
 LKE: another tag: 6a80
 ODD AUTHENTICATE in the ADF with P2 '00': 6b00
-ODD AUTHENTICATE, MBMS context: not supported: 9864
+SELECT ADF.USIM for MBMS: 9000
+MSK Update before the NAF derivation of the BM-SC: data: 62f3
+MSK Update before the NAF derivation of the BM-SC: response: 6985
+NAF Derivation Mode for the BM-SC: 9000
+MSK Update, a wrong MAC: data: 62f3
+MSK Update, a wrong MAC: response: 9862
+MSK Update Mode: data: 62f3
+MSK Update Mode: response: 9000
+SELECT 6FD8 for EF.MUK: the MUK ID and the timestamp: 9000
+EF.MUK: the MUK ID and the timestamp: 9000
+SELECT 6FD7 for EF.MSK: the MSK ID: 9000
+EF.MSK: the MSK ID: 9000
+MSK Update replayed: data: 62f3
+MSK Update replayed: response: 9865
+MTK Generation Mode: data: 62f3
+MTK Generation Mode: response: 9000
+SELECT 6FD7 for EF.MSK: the timestamp of the MTK message: 9000
+EF.MSK: the timestamp of the MTK message: 9000
+MTK ID not above SEQl: data: 62f3
+MTK ID not above SEQl: response: 9865
+MTK ID above SEQu: data: 62f3
+MTK ID above SEQu: response: 9865
+MTK, a wrong MAC: data: 62f3
+MTK, a wrong MAC: response: 9862
+MTK of an unknown MSK: data: 62f3
+MTK of an unknown MSK: response: 6a88
+MTK ID 6: data: 62f3
+MTK ID 6: response: 9000
+MSK Update with the V bit: the verification message: data: 62f3
+MSK Update with the V bit: the verification message: response: 9000
+SELECT 6FD7 for EF.MSK: two MSK IDs, the newer first: 9000
+EF.MSK: two MSK IDs, the newer first: 9000
+MTK of the second MSK: data: 62f3
+MTK of the second MSK: response: 9000
+Bootstrapping Mode for a new MUK: 9000
+SELECT EF.GBABP for MBMS: 9000
+UPDATE BINARY EF.GBABP: the new B-TID: 9000
+NAF Derivation Mode for the BM-SC again: 9000
+MSK Update under the last MUK used: key freshness failure: data: 62f3
+MSK Update under the last MUK used: key freshness failure: response: 9865
+the same with a wrong MAC: data: 62f3
+the same with a wrong MAC: response: 9862
+MSK Update with an unknown MUK: data: 62f3
+MSK Update with an unknown MUK: response: 6a88
+MSK Update with the new MUK, its timestamp from 1: data: 62f3
+MSK Update with the new MUK, its timestamp from 1: response: 9000
+SELECT 6FD8 for EF.MUK: the new MUK ID: 9000
+EF.MUK: the new MUK ID: 9000
+MSK Deletion Mode: data: 62f3
+MSK Deletion Mode: response: 9000
+SELECT 6FD7 for EF.MSK: free: 9000
+EF.MSK: free: 9000
+MSK Deletion again: data: 62f3
+MSK Deletion again: response: 6a88
+MTK of a deleted MSK: data: 62f3
+MTK of a deleted MSK: response: 6a88
+MUK Deletion Mode: data: 62f3
+MUK Deletion Mode: response: 9000
+SELECT 6FD8 for EF.MUK: free: 9000
+EF.MUK: free: 9000
+SELECT EF.GBABP after the MUK deletion: 9000
+READ BINARY EF.GBABP: deleted: 9000
+MUK Deletion again: data: 62f3
+MUK Deletion again: response: 6a88
+NAF derivation without Ks: 6985
+MBMS, an unknown mode: data: 62f3
+MBMS, an unknown mode: response: 6a80
 done

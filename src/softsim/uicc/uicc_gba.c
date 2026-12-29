@@ -560,3 +560,128 @@ int ss_uicc_gba_ks_int_naf(int app, const uint8_t *naf, size_t naf_len, uint8_t 
 	ss_memzero(rec, sizeof(rec));
 	return rc;
 }
+
+/* ------------------------------------------------------------------------
+ * MBMS (uicc_mbms.c): the MUK is the Ks_int_NAF of the BM-SC, identified
+ * by the FQDN of the BM-SC (NAF_ID without the 5 bytes of the Ua security
+ * protocol identifier) and the B-TID (TS 33.246 6.1)
+ * ---------------------------------------------------------------------- */
+
+#define UA_ID_LEN 5
+
+/* The record of EF.GBANL whose NAF_ID is fqdn and a Ua security protocol
+ * identifier; its B-TID to btid (255 bytes) */
+static unsigned int gbanl_find_fqdn(const struct ss_lchan *lchan, int app, const uint8_t *fqdn, size_t fqdn_len,
+				    uint8_t *btid, size_t *btid_len)
+{
+	struct ss_list path;
+	struct ss_buf *b;
+	unsigned int r, found = 0;
+	int n;
+
+	*btid_len = 0;
+	if (adf_ef(lchan, app == SS_AUTH_APP_ISIM ? ISIM_GBANL_FID : USIM_GBANL_FID, &path) < 0)
+		return 0;
+	{
+		struct ss_file *f = ss_get_file_from_path(&path);
+
+		n = f && f->fcp_file_descr ? f->fcp_file_descr->number_of_records : 0;
+	}
+	for (r = 1; r <= (unsigned int)n && !found; r++) {
+		b = ss_fs_read_file_record(&path, r);
+		if (!b)
+			continue;
+		if (b->len >= 2 && b->data[0] == TAG_NAF_ID && b->data[1] == fqdn_len + UA_ID_LEN &&
+		    b->len >= 4u + b->data[1] && !memcmp(b->data + 2, fqdn, fqdn_len) &&
+		    b->data[2 + b->data[1]] == TAG_BTID && 4u + b->data[1] + b->data[3 + b->data[1]] <= b->len) {
+			found = r;
+			*btid_len = b->data[3 + b->data[1]];
+			memcpy(btid, b->data + 4 + b->data[1], *btid_len);
+		}
+		ss_buf_free(b);
+	}
+	ss_path_reset(&path);
+	return found;
+}
+
+int ss_uicc_gba_muk(const struct ss_lchan *lchan, int app, const uint8_t *fqdn, size_t fqdn_len, const uint8_t *btid,
+		    size_t btid_len, uint8_t key[32])
+{
+	uint8_t rec[GBA_REC_LEN], b[255];
+	unsigned int gbanl_rec, r;
+	size_t bl;
+	int k, rc = -1;
+
+	gbanl_rec = gbanl_find_fqdn(lchan, app, fqdn, fqdn_len, b, &bl);
+	if (!gbanl_rec)
+		return -1;
+	if (bl != btid_len || memcmp(b, btid, bl))
+		return 1;
+	k = key_rec_count();
+	for (r = GBA_REC_NAF_FIRST; k > 0 && r <= (unsigned int)k; r++) {
+		uint32_t top;
+
+		if (key_rec_read(r, rec) < 0 || rec[0] != (uint8_t)app || rec[1] != gbanl_rec)
+			continue;
+		memcpy(key, rec + 6, 32);
+		naf_key_slot(app, gbanl_rec, &top);
+		top++;
+		rec[2] = (uint8_t)(top >> 24);
+		rec[3] = (uint8_t)(top >> 16);
+		rec[4] = (uint8_t)(top >> 8);
+		rec[5] = (uint8_t)top;
+		rc = key_rec_write(r, rec) < 0 ? -1 : 0;
+		break;
+	}
+	ss_memzero(rec, sizeof(rec));
+	return rc;
+}
+
+void ss_uicc_gba_delete_muk(const struct ss_lchan *lchan, int app, const uint8_t *fqdn, size_t fqdn_len,
+			    const uint8_t *btid, size_t btid_len)
+{
+	uint8_t rec[GBA_REC_LEN], b[255], rand[16], cur[255];
+	unsigned int gbanl_rec, r;
+	size_t bl, rl = 0, cl = 0;
+	struct ss_list path;
+	int k;
+
+	/* the Ks_int_NAF of the NAF_ID and its record of EF.GBANL */
+	gbanl_rec = gbanl_find_fqdn(lchan, app, fqdn, fqdn_len, b, &bl);
+	if (gbanl_rec) {
+		k = key_rec_count();
+		for (r = GBA_REC_NAF_FIRST; k > 0 && r <= (unsigned int)k; r++) {
+			if (key_rec_read(r, rec) < 0 || rec[0] != (uint8_t)app || rec[1] != gbanl_rec)
+				continue;
+			memset(rec, 0xFF, sizeof(rec));
+			key_rec_write(r, rec);
+		}
+		if (adf_ef(lchan, app == SS_AUTH_APP_ISIM ? ISIM_GBANL_FID : USIM_GBANL_FID, &path) == 0) {
+			struct ss_file *f = ss_get_file_from_path(&path);
+			uint8_t ff[255];
+
+			if (f && f->fcp_file_descr && f->fcp_file_descr->record_len <= sizeof(ff)) {
+				memset(ff, 0xFF, sizeof(ff));
+				ss_fs_write_file_record(&path, gbanl_rec, ff, f->fcp_file_descr->record_len);
+			}
+			ss_path_reset(&path);
+		}
+	}
+	/* Ks of the same B-TID, and EF.GBABP */
+	if (gbabp_read(lchan, app, rand, &rl, cur, &cl) && cl == btid_len && !memcmp(cur, btid, cl) &&
+	    key_rec_read((unsigned int)app + 1, rec) == 0) {
+		memset(rec, 0xFF, 33);
+		key_rec_write((unsigned int)app + 1, rec);
+		if (adf_ef(lchan, app == SS_AUTH_APP_ISIM ? ISIM_GBABP_FID : USIM_GBABP_FID, &path) == 0) {
+			size_t len = ss_storage_get_file_len(&path);
+			uint8_t ff[GBABP_MAX];
+
+			if (len <= sizeof(ff)) {
+				memset(ff, 0xFF, len);
+				ss_storage_write_file(&path, ff, 0, len);
+			}
+			ss_path_reset(&path);
+		}
+	}
+	ss_memzero(rec, sizeof(rec));
+}

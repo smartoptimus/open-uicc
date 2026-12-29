@@ -34,6 +34,7 @@ set(uicc_collection
 	uicc_eap.c
 	uicc_gba.c
 	uicc_lke.c
+	uicc_mbms.c
 	uicc_suci.c
 	uicc_term_cap.c
 	uicc_cat.c

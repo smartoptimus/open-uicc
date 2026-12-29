@@ -754,3 +754,17 @@ CC BY-SA 4.0.
   without the key). A Ks_int_NAF in use becomes the most recent one of EF.GBANL. Profile:
   EF.NAFKCA in both applications, UST service 76, IST service 4, EF `a024`. In an ADF the
   ODD AUTHENTICATE with P2 `00` is `6B00` (was `6985`). Tests: `tests/gba`, `tests/eap`.
+- MBMS security context of the USIM (3GPP TS 31.102 7.1.1.6 to 7.1.1.10, 7.1.2.5; TS 33.246
+  6.3 to 6.5; RFC 3830, RFC 4563): the MGV-F on the card (`uicc_mbms.c`), ODD AUTHENTICATE
+  with the data object `53`. MSK Update: the MIKEY message of the pre-shared key method
+  (HDR, EXT with the Key ID sub-payloads, T counter, RAND, IDi, IDr, KEMAC with AES-CM-128
+  and HMAC-SHA-1-160; the PRF of RFC 3830 4.1.2), its MUK the Ks_int_NAF of the BM-SC (IDi)
+  and the B-TID (IDr); under another MUK the last one used decides (`9865`, `9862`), else
+  `6A88`, `6985` without a key of the BM-SC; replays `9865`; the MSK with MIKEY-RAND and
+  the MTK ID interval kept in the new internal EF `a025`, EF.MSK (two MSK IDs per Key Domain
+  ID and Key Group, the newer first) and EF.MUK updated (`9866`, `9867`); with the V bit the
+  verification message. MTK Generation: `6A88` without the MSK, `6985` for an invalid one,
+  `9865` outside the interval, `9862`; MTK and salt out, SEQl and the timestamp updated. MSK
+  and MUK Deletion (the Ks_int_NAF, its record of EF.GBANL, the Ks of the B-TID and EF.GBABP
+  with the MUK). Profile: EF.MSK, EF.MUK, UST service 69, EF `a025`. Tests: `tests/gba`
+  against a BM-SC written in Python. RFC 3830 and RFC 4563 in `specs/rfc`.

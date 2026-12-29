@@ -67,6 +67,8 @@
 #define UST_SERVICE_GBA 68
 #define IST_SERVICE_GBA 2
 #define UST_SERVICE_LKE 76
+#define UST_SERVICE_MBMS 69
+#define TAG_DATA 0x53
 #define IST_SERVICE_LKE 4
 #define TAG_BER_TLV_DATA 0x73
 
@@ -522,6 +524,11 @@ uint8_t ss_uicc_auth_odd_context(const struct ss_lchan *lchan, int app, uint8_t 
 				      table_service(lchan, IST_FID, IST_SERVICE_GBA) &&
 					      table_service(lchan, IST_FID, IST_SERVICE_LKE))
 			return TAG_BER_TLV_DATA;
+		return 0;
+	case SS_AUTH_CTX_MBMS:
+		/* TS 31.102 7.1.1.6: the USIM with service 69 */
+		if (app == APP_USIM && ust_service(lchan, UST_SERVICE_MBMS))
+			return TAG_DATA;
 		return 0;
 	default:
 		return 0;

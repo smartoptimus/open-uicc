@@ -292,7 +292,180 @@ lke_check("LKE: the second one kept", key_id(u_app=b"app0"))
 step("LKE: the response before the data", "0089a08600", "6985")
 step("LKE: another tag", "0089808605" + "5303800101", "6a80")
 step("ODD AUTHENTICATE in the ADF with P2 '00'", "0089800005" + "7303800101", "6b00")
-step("ODD AUTHENTICATE, MBMS context: not supported", "0089808505" + "5303800101", "9864")
+
+
+
+# ------------------------------------------- MBMS (TS 33.246, RFC 3830)
+def mikey_prf(inkey, const, csb, rnd, n):
+    """the default PRF of RFC 3830 4.1.2 for an inkey of at most 256 bits:
+    P(s, label, m) of HMAC-SHA-1, label = constant || 0xFF || CSB ID || RAND
+    (4.1.4)"""
+    label = const.to_bytes(4, "big") + b"\xff" + csb + rnd
+    a, out = label, b""
+    while len(out) < n:
+        a = hmac.new(inkey, a, hashlib.sha1).digest()
+        out += hmac.new(inkey, a + label, hashlib.sha1).digest()
+    return out[:n]
+
+
+C_ENCR, C_AUTH, C_SALT = 0x150533E1, 0x2D22AC75, 0x29B88916
+
+
+def aes_cm(key, salt, csb, ts, data):
+    """AES-CM-128 of RFC 3830 4.2.3: IV = (S XOR (0x0000 || CSB ID || T))
+    || 0x0000, T the 64-bit timestamp"""
+    iv = xor(salt, bytes(2) + csb + ts.to_bytes(8, "big")) + bytes(2)
+    e = Cipher(algorithms.AES(key), modes.CTR(iv)).encryptor()
+    return e.update(data) + e.finalize()
+
+
+def mikey_msg(key, csb, ts, ext, key_data, rnd=None, ids=None, v=False, mac_ok=True):
+    """HDR, EXT (Key ID, RFC 4563), T (counter), [RAND, IDi, IDr], KEMAC
+    (AES-CM-128, HMAC-SHA-1-160) of the pre-shared key method"""
+    seq = [(21, b"\x03" + len(ext).to_bytes(2, "big") + ext), (5, b"\x02" + ts.to_bytes(4, "big"))]
+    if rnd:
+        seq.append((11, bytes([len(rnd)]) + rnd))
+    if ids:
+        for i in ids:
+            seq.append((6, b"\x00" + len(i).to_bytes(2, "big") + i))
+    r = rnd if rnd else MSK_RAND
+    ek = mikey_prf(key, C_ENCR, csb, r, 16)
+    salt = mikey_prf(key, C_SALT, csb, r, 14)
+    encr = aes_cm(ek, salt, csb, ts, key_data)
+    seq.append((1, None))
+    msg = bytes([0x01, 0x00, seq[0][0], 0x80 if v else 0x00]) + csb + b"\x00\x01"
+    for i, (t, body) in enumerate(seq[:-1]):
+        msg += bytes([seq[i + 1][0]]) + body
+    msg += b"\x00\x01" + len(encr).to_bytes(2, "big") + encr + b"\x01"
+    auth = mikey_prf(key, C_AUTH, csb, r, 20)
+    mac = hmac.new(auth, msg, hashlib.sha1).digest()
+    if not mac_ok:
+        mac = bytes([mac[0] ^ 1]) + mac[1:]
+    return msg + mac, auth
+
+
+def kid(t, v):
+    return bytes([t, len(v)]) + v
+
+
+KDID = bytes.fromhex("00f110")  # MCC || MNC
+BMSC = b"bmsc.example.org"
+BMSC_NAF = BMSC + bytes.fromhex("0100000001")
+MSK_RAND = bytes(range(0x40, 0x50))
+
+
+def msk_key_data(msk, lo, hi):
+    """TEK (type 2), KV interval (2): the MTK IDs from lo to hi"""
+    return b"\x00\x22" + len(msk).to_bytes(2, "big") + msk + b"\x02" + lo.to_bytes(2, "big") + b"\x02" + hi.to_bytes(
+        2, "big")
+
+
+def mtk_key_data(mtk, salt):
+    """TEK+SALT (type 3), KV null"""
+    return b"\x00\x30" + len(mtk).to_bytes(2, "big") + mtk + len(salt).to_bytes(2, "big") + salt
+
+
+def ber_tlv(t, v):
+    return bytes([t]) + (bytes([len(v)]) if len(v) < 0x80 else bytes([0x81, len(v)])) + v
+
+
+def mbms(name, mode, data, rsp=None, sw="9000"):
+    odd(name, 0x85, ber_tlv(0x53, bytes([mode]) + data), rsp, sw)
+
+
+def read_record_ef(name, fid, no, data):
+    step("SELECT %04X" % fid + " for " + name, "00a4000c02%04x" % fid)
+    read_record(name, no, data)
+
+
+def muk_rec(btid, ts, n=100):
+    v = b"\xa0" + lv(b"\x80" + lv(btid) + b"\x82" + lv(BMSC)) + b"\x81\x04" + ts.to_bytes(4, "big")
+    return v + b"\xff" * (n - len(v))
+
+
+def msk_rec(ids):
+    v = KDID + bytes([len(ids)]) + b"".join(i + t.to_bytes(4, "big") for i, t in ids)
+    return v + b"\xff" * (20 - len(v))
+
+
+step("SELECT ADF.USIM for MBMS", "00a4040c10" + USIM_AID.hex())
+CSB = bytes.fromhex("11223344")
+MSK1, MSK_ID1 = bytes(range(0x60, 0x70)), bytes.fromhex("00010001")
+ext1 = kid(0, KDID) + kid(1, MSK_ID1)
+msg, _ = mikey_msg(bytes(32), CSB, 1, ext1, msk_key_data(MSK1, 1, 100), MSK_RAND, [BMSC, btid2])
+mbms("MSK Update before the NAF derivation of the BM-SC", 1, msg, None, "6985")
+naf("NAF Derivation Mode for the BM-SC", ks2, rand2, BMSC_NAF)
+muk = kdf(ks2, 0x01, b"gba-u", rand2, IMPI, BMSC_NAF)
+msg, _ = mikey_msg(muk, CSB, 1, ext1, msk_key_data(MSK1, 1, 100), MSK_RAND, [BMSC, btid2], mac_ok=False)
+mbms("MSK Update, a wrong MAC", 1, msg, None, "9862")
+msg1, _ = mikey_msg(muk, CSB, 1, ext1, msk_key_data(MSK1, 1, 100), MSK_RAND, [BMSC, btid2])
+mbms("MSK Update Mode", 1, msg1, b"\x53\x01\xdb")
+read_record_ef("EF.MUK: the MUK ID and the timestamp", 0x6FD8, 1, muk_rec(btid2, 1))
+read_record_ef("EF.MSK: the MSK ID", 0x6FD7, 1, msk_rec([(MSK_ID1, 0)]))
+mbms("MSK Update replayed", 1, msg1, None, "9865")
+
+
+def mtk_msg(msk, mtk_id, ts, mtk, salt, mac_ok=True, msk_id=MSK_ID1):
+    ext = kid(0, KDID) + kid(1, msk_id) + kid(2, mtk_id.to_bytes(2, "big"))
+    m, _ = mikey_msg(msk, CSB, ts, ext, mtk_key_data(mtk, salt), mac_ok=mac_ok)
+    return m
+
+
+MTK, MTK_SALT = bytes(range(0x80, 0x90)), bytes(range(0x90, 0x9E))
+mbms("MTK Generation Mode", 2, mtk_msg(MSK1, 5, 7, MTK, MTK_SALT), b"\x53" + lv(b"\xdb" + MTK + MTK_SALT))
+read_record_ef("EF.MSK: the timestamp of the MTK message", 0x6FD7, 1, msk_rec([(MSK_ID1, 7)]))
+mbms("MTK ID not above SEQl", 2, mtk_msg(MSK1, 5, 8, MTK, MTK_SALT), None, "9865")
+mbms("MTK ID above SEQu", 2, mtk_msg(MSK1, 101, 8, MTK, MTK_SALT), None, "9865")
+mbms("MTK, a wrong MAC", 2, mtk_msg(MSK1, 6, 8, MTK, MTK_SALT, mac_ok=False), None, "9862")
+mbms("MTK of an unknown MSK", 2, mtk_msg(MSK1, 6, 8, MTK, MTK_SALT, msk_id=bytes.fromhex("00010009")), None, "6a88")
+MTK2 = bytes(range(0xA0, 0xB0))
+mbms("MTK ID 6", 2, mtk_msg(MSK1, 6, 9, MTK2, MTK_SALT), b"\x53" + lv(b"\xdb" + MTK2 + MTK_SALT))
+
+# a second MSK of the Key Group, the V bit: the verification message
+MSK2, MSK_ID2 = bytes(range(0x70, 0x80)), bytes.fromhex("00010002")
+ext2 = kid(0, KDID) + kid(1, MSK_ID2)
+msg2, auth = mikey_msg(muk, CSB, 2, ext2, msk_key_data(MSK2, 1, 50), MSK_RAND, [BMSC, btid2], v=True)
+ver = (bytes([0x01, 0x01, 0x05, 0x00]) + CSB + b"\x00\x01" + b"\x06\x02" + (2).to_bytes(4, "big") + b"\x09\x00"
+       + len(btid2).to_bytes(2, "big") + btid2 + b"\x00\x01")
+ver += hmac.new(auth, ver + BMSC + btid2 + (2).to_bytes(4, "big"), hashlib.sha1).digest()
+mbms("MSK Update with the V bit: the verification message", 1, msg2, ber_tlv(0x53, b"\xdb" + ver))
+read_record_ef("EF.MSK: two MSK IDs, the newer first", 0x6FD7, 1, msk_rec([(MSK_ID2, 0), (MSK_ID1, 9)]))
+MTK3 = bytes(range(0xB0, 0xC0))
+mbms("MTK of the second MSK", 2, mtk_msg(MSK2, 2, 10, MTK3, MTK_SALT, msk_id=MSK_ID2),
+     b"\x53" + lv(b"\xdb" + MTK3 + MTK_SALT))
+
+# a new bootstrapping and NAF derivation: the MUK of the old B-TID is no
+# longer the last one generated; checked with the last MUK used
+rand4 = bytes(range(0xD0, 0xE0))
+ks4 = bootstrap("Bootstrapping Mode for a new MUK", useq, rand4)
+btid4 = base64.b64encode(rand4) + b"@bsf.example.org"
+step("SELECT EF.GBABP for MBMS", "00a4000c026fd6")
+step("UPDATE BINARY EF.GBABP: the new B-TID", "00d60000" + lv(lv(rand4) + lv(btid4) + lv(life)).hex())
+naf("NAF Derivation Mode for the BM-SC again", ks4, rand4, BMSC_NAF)
+msg, _ = mikey_msg(muk, CSB, 3, ext1, msk_key_data(MSK1, 6, 100), MSK_RAND, [BMSC, btid2])
+mbms("MSK Update under the last MUK used: key freshness failure", 1, msg, None, "9865")
+msg, _ = mikey_msg(muk, CSB, 3, ext1, msk_key_data(MSK1, 6, 100), MSK_RAND, [BMSC, btid2], mac_ok=False)
+mbms("the same with a wrong MAC", 1, msg, None, "9862")
+msg, _ = mikey_msg(muk, CSB, 3, ext1, msk_key_data(MSK1, 6, 100), MSK_RAND, [BMSC, b"other@bsf.example.org"])
+mbms("MSK Update with an unknown MUK", 1, msg, None, "6a88")
+muk4 = kdf(ks4, 0x01, b"gba-u", rand4, IMPI, BMSC_NAF)
+msg, _ = mikey_msg(muk4, CSB, 1, ext1, msk_key_data(MSK1, 6, 100), MSK_RAND, [BMSC, btid4])
+mbms("MSK Update with the new MUK, its timestamp from 1", 1, msg, b"\x53\x01\xdb")
+read_record_ef("EF.MUK: the new MUK ID", 0x6FD8, 1, muk_rec(btid4, 1))
+
+# deletion
+mbms("MSK Deletion Mode", 3, KDID + MSK_ID1[:2], b"\x53\x01\xdb")
+read_record_ef("EF.MSK: free", 0x6FD7, 1, b"\xff" * 20)
+mbms("MSK Deletion again", 3, KDID + MSK_ID1[:2], None, "6a88")
+mbms("MTK of a deleted MSK", 2, mtk_msg(MSK2, 3, 11, MTK3, MTK_SALT, msk_id=MSK_ID2), None, "6a88")
+muk_id = b"\xa0" + lv(b"\x80" + lv(btid4) + b"\x82" + lv(BMSC))
+mbms("MUK Deletion Mode", 4, muk_id, b"\x53\x01\xdb")
+read_record_ef("EF.MUK: free", 0x6FD8, 1, b"\xff" * 100)
+step("SELECT EF.GBABP after the MUK deletion", "00a4000c026fd6")
+step("READ BINARY EF.GBABP: deleted", "00b0000003", "ffffff9000")
+mbms("MUK Deletion again", 4, muk_id, None, "6a88")
+step("NAF derivation without Ks", auth_cmd(b"\xde" + lv(NAF1) + lv(IMPI)), "6985")
+mbms("MBMS, an unknown mode", 5, b"", None, "6a80")
 
 print("/* SPDX-License-Identifier: CC-BY-SA-4.0 */")
 print("/* made by gen_vectors.py: name, command, response (data and SW) */")

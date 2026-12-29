@@ -35,3 +35,14 @@ int ss_uicc_gba_authenticate(struct ss_apdu *apdu, int app);
  * NULL); 0, -1 for none */
 int ss_uicc_gba_ks_int_naf(int app, const uint8_t *naf, size_t naf_len, uint8_t key[32], uint8_t *btid,
 			   size_t *btid_len, const struct ss_lchan *lchan);
+
+/* MBMS (TS 33.246 6.1): the MUK of a BM-SC, the Ks_int_NAF of the record of
+ * EF.GBANL whose NAF_ID is fqdn and a Ua security protocol identifier: 0
+ * with key when its B-TID is btid (it becomes the one used last), 1 when
+ * the record has another B-TID, -1 for none */
+int ss_uicc_gba_muk(const struct ss_lchan *lchan, int app, const uint8_t *fqdn, size_t fqdn_len, const uint8_t *btid,
+		    size_t btid_len, uint8_t key[32]);
+/* MUK Deletion Mode (TS 31.102 7.1.1.10): the Ks_int_NAF of the BM-SC and
+ * its record of EF.GBANL go, the Ks of the B-TID and EF.GBABP too */
+void ss_uicc_gba_delete_muk(const struct ss_lchan *lchan, int app, const uint8_t *fqdn, size_t fqdn_len,
+			    const uint8_t *btid, size_t btid_len);
