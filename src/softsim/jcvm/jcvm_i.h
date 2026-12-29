@@ -449,6 +449,9 @@ enum jc_exc {
 	JC_EXC_SIM_TOOLKIT,
 	JC_EXC_SIM_VIEW,
 	JC_EXC_SERVICE,
+	/* the optional packages (jc_x.c) */
+	JC_EXC_UTIL,
+	JC_EXC_DATETIME,
 	JC_EXC_COUNT
 };
 
@@ -555,6 +558,13 @@ extern const struct jc_native jc_natives_uicc[];
 extern const struct jc_native jc_natives_toolkit[];
 extern const struct jc_native jc_natives_gp[];
 extern const struct jc_native jc_natives_usim[];
+/* the optional packages: javacardx.framework.util, .util.intx, .math,
+ * .time, javacardx.security.util (jc_x.c) */
+extern const struct jc_native jc_natives_x[];
+/* JCSystem.makeTransient<type>Array, makeArrayView of a type for other
+ * classes (jc_framework.c) */
+int jc_make_transient_array(struct jc_vm *vm, jc_word *a, jc_word *r, uint8_t type);
+int jc_make_array_view(struct jc_vm *vm, jc_word *a, jc_word *r, uint8_t type);
 /* the TLV list of a ViewHandler as an FCP template (or BER-TLV) */
 /* the CAT Runtime Environment (jc_toolkit.c): trigger an applet; a status
  * word to answer with (> 0), 0 when it returned, -1 on an uncaught

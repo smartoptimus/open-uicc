@@ -104,3 +104,8 @@ void ss_uint64_store_to_be(uint8_t *storage, uint64_t number);
 /*! Length of the string s if it ends within the first maxlen characters,
  *  otherwise 0. */
 size_t ss_strnlen(const char *s, size_t maxlen);
+
+/*! Microseconds since power-up, for javacardx.framework.time.SysTime of the
+ *  Java Card VM. A port may provide it; the library's default (weak) answers
+ *  0, the host build counts from its first call. */
+uint64_t ss_port_uptime_us(void);

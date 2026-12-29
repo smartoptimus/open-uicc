@@ -51,6 +51,8 @@ static const char *const exc_class[JC_EXC_COUNT] = {
 	[JC_EXC_SIM_TOOLKIT] = "sim/toolkit/ToolkitException",
 	[JC_EXC_SIM_VIEW] = "sim/access/SIMViewException",
 	[JC_EXC_SERVICE] = "javacard/framework/service/ServiceException",
+	[JC_EXC_UTIL] = "javacardx/framework/util/UtilException",
+	[JC_EXC_DATETIME] = "javacardx/framework/time/DateTimeException",
 };
 
 const char *jc_exc_class_name(enum jc_exc e)

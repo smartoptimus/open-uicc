@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+# tests/javacard X: the optional packages javacardx.framework.util (and
+# intx), javacardx.framework.math, javacardx.security.util and
+# javacardx.framework.time. Each command runs a series of calls (a number
+# 'A0' and up before each): their results, an exception as 'EE', its class
+# (01 UtilException, 02 DateTimeException, 03 SystemException, 06
+# ArithmeticException, 07 ArrayIndexOutOfBoundsException, 08
+# NullPointerException, 09 another) and its reason. Answers of the
+# reference implementation, but where it contradicts the specification:
+# BCDUtil.convertToBCD of a value with leading zero bytes (the shortest BCD
+# here) and BigNumber.multiply beyond the size (ArithmeticException here).
+load x
+install F055494343D0 F055494343D001 F055494343D001
+select 00A4040007F055494343D001
+arraylogic 0001000000
+arraylogic2 0007000000
+ints 0002000000
+bcd 0003000000
+bignumber 0004000000
+counter 0005000000
+counter-again 0005000000
+time 0006000000
+offsets 0009000000
+bcd-1 000800000101
+bcd-100 000800000164
+bcd-12345 000800000400003039
+bcd-ffffffff 0008000004FFFFFFFF
+bcd-0000 00080000020000
+hex-0012 00080100020012
+hex-99999 0008010003099999
+restart
+select-again 00A4040007F055494343D001
+counter-restart 0005000000
+delete F055494343D0

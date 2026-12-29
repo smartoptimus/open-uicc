@@ -855,3 +855,15 @@ CC BY-SA 4.0.
   supported: the Pull Model, Scenario #2.A and the key agreement scenarios, confidential
   loading. Tests: `casd` (an off-card entity in Python; RSA from a seeded generator,
   the cryptograms checked against the package `cryptography`), `ssd`, `applet`.
+- Optional packages of the Java Card platform 3.2 in the virtual machine (`jc_x.c`):
+  `javacardx.framework.util` (ArrayLogic: repack, fill, compare and find over byte, short
+  and int arrays as their big-endian bytes; UtilException), `javacardx.framework.util.intx`
+  (JCint with transient int arrays and int array views), `javacardx.framework.math`
+  (BCDUtil up to 32 bytes, ParityBit, BigNumber up to 32 bytes with its maximum),
+  `javacardx.security.util` (MonotonicCounter, persistent or transient) and
+  `javacardx.framework.time` (TimeDuration as signed microseconds, SysTime with the new port
+  function `ss_port_uptime_us()`, DateTimeException); their export files appended to the API
+  tables. Tests: the applet X of `tests/javacard` and the script `javacardx` with the answers
+  of the reference implementation, except two places where it contradicts the
+  specification (listed in `tests/javacard/README.md`); the scripts `ext` and `rmi` delete
+  their packages at the end.

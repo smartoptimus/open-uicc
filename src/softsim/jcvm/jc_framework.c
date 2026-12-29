@@ -650,6 +650,16 @@ static int make_view(struct jc_vm *vm, jc_word *a, jc_word *r, uint8_t want)
 	return 0;
 }
 
+int jc_make_transient_array(struct jc_vm *vm, jc_word *a, jc_word *r, uint8_t type)
+{
+	return make_transient(vm, a, r, type);
+}
+
+int jc_make_array_view(struct jc_vm *vm, jc_word *a, jc_word *r, uint8_t type)
+{
+	return make_view(vm, a, r, type);
+}
+
 static int sys_view(ARGS)
 {
 	return make_view(vm, a, r, 0);

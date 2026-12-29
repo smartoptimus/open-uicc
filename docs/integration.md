@@ -242,6 +242,14 @@ Without `CONFIG_USE_SYSTEM_HEAP`, provide `void *port_malloc(size_t)` and
 `void port_free(void *)`. `port_free(NULL)` must be a no-op — cleanup paths free
 unconditionally ([`mem.h`](../include/open-uicc/softsim/mem.h)).
 
+### Clock
+
+`javacardx.framework.time.SysTime` of the Java Card VM asks
+`uint64_t ss_port_uptime_us(void)` ([`utils.h`](../include/open-uicc/softsim/utils.h))
+for the microseconds since power-up. Provide it where the platform has a clock; the
+library's own definition is weak and answers 0, the host build counts from its first call
+(`CLOCK_MONOTONIC`).
+
 ### Logging
 
 With `CONFIG_USE_LOGS`, provide `ss_logp()` against

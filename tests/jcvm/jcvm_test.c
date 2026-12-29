@@ -85,6 +85,7 @@ static const struct {
 	{ "sim", cap_sim, sizeof(cap_sim) },
 	{ "ext", cap_ext, sizeof(cap_ext) },
 	{ "rmi", cap_rmi, sizeof(cap_rmi) },
+	{ "x", cap_x, sizeof(cap_x) },
 };
 
 #ifdef JCVM_TEST_SUSPEND
@@ -129,7 +130,8 @@ static const char *const scripts[] = { "basic",
 				       "uicc_toolkit",
 				       "gp_api",
 				       "ext",
-				       "rmi" };
+				       "rmi",
+				       "javacardx" };
 #endif
 
 static size_t unhex(uint8_t *out, size_t max, const char *s)

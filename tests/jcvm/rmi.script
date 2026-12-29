@@ -63,3 +63,4 @@ select-after-restart>6 00A4040007F055494343C00100
 balance-after-restart 8038020204@6ECA800
 counter-after-restart>7 8038020204@6AEE400
 next-after-restart 8038020204@7764900
+delete F055494343C0
