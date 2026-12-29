@@ -788,3 +788,12 @@ CC BY-SA 4.0.
 - The header comment of `uicc_csim_otasp.c` listed the PUZL, 3GPD, MMS, System Tag and
   MMSS blocks as not supported; they are (`uicc_csim_puzl.c`, `uicc_csim_3gpd.c`,
   `uicc_csim_mms.c`, `uicc_csim_lists.c`).
+- TLS session resumption for SCP81 (RFC 5246 7.3, 7.4.1.2, 7.4.1.3, F.1.4): a full
+  handshake whose ServerHello has a session ID leaves the session (session ID, cipher
+  suite, master secret) in RAM for the PSK identity and key; the next ClientHello offers
+  it, a ServerHello with the same session ID resumes it (keys from the master secret and
+  the new randoms; the server's ChangeCipherSpec and Finished, then the card's), with
+  another cipher suite `illegal_parameter`; another session ID is a full handshake that
+  replaces it; a fatal alert drops it, and a reset all of them. Tests: `scp81` (a session
+  kept, resumed, not resumed, resumed with another cipher suite, none offered after the
+  alert).

@@ -193,18 +193,20 @@ class Tls:
         self.sseq += 1
         return r
 
-    def client_hello(self):
+    def client_hello(self, offer=b""):
+        """offer: the session ID of a session to resume"""
         self.cr = rand(32)
-        body = bytes([3, 3]) + self.cr + bytes.fromhex("00" "0004" "00ae00b0" "0100" "000a" "ff01000100" "0001000102")
+        body = (bytes([3, 3]) + self.cr + bytes([len(offer)]) + offer
+                + bytes.fromhex("0004" "00ae00b0" "0100" "000a" "ff01000100" "0001000102"))
         m = hs(1, body)
         self.transcript += m
         return rec(22, m)
 
-    def server_flight1(self, hint=False, ext=SERVER_EXT):
-        """ServerHello (with the extensions ext, None for none), the
-        identity hint, ServerHelloDone"""
+    def server_flight1(self, hint=False, ext=SERVER_EXT, sid=b""):
+        """ServerHello (with the session ID sid and the extensions ext, None
+        for none), the identity hint, ServerHelloDone"""
         self.sr = bytes(range(0x70, 0x90))
-        msgs = hs(2, bytes([3, 3]) + self.sr + b"\x00" + self.suite.to_bytes(2, "big") + b"\x00"
+        msgs = hs(2, bytes([3, 3]) + self.sr + bytes([len(sid)]) + sid + self.suite.to_bytes(2, "big") + b"\x00"
                   + (len(ext).to_bytes(2, "big") + ext if ext is not None else b""))
         if hint:
             msgs += hs(12, b"\x00\x04hint")
@@ -223,6 +225,30 @@ class Tls:
         fin = hs(20, prf(self.master, b"client finished", hashlib.sha256(self.transcript).digest(), 12))
         self.transcript += fin
         return rec(22, cke) + rec(20, b"\x01") + self.client(22, fin)
+
+    def server_resume(self, sid, master, suite=None):
+        """the abbreviated handshake (RFC 5246 7.3): ServerHello with the
+        session ID, ChangeCipherSpec, Finished; the keys from the master
+        secret of the session and the new randoms (suite: another cipher
+        suite in the ServerHello)"""
+        self.sr = bytes(range(0x50, 0x70))
+        sh = hs(2, bytes([3, 3]) + self.sr + bytes([len(sid)]) + sid + (suite or self.suite).to_bytes(2, "big")
+                + b"\x00" + len(SERVER_EXT).to_bytes(2, "big") + SERVER_EXT)
+        self.transcript += sh
+        if suite:
+            return rec(22, sh)
+        self.master = master
+        kb = prf(master, b"key expansion", self.sr + self.cr, 96)
+        self.cmac, self.smac, self.ckey, self.skey = kb[:32], kb[32:64], kb[64:80], kb[80:96]
+        fin = hs(20, prf(master, b"server finished", hashlib.sha256(self.transcript).digest(), 12))
+        self.transcript += fin
+        return rec(22, sh) + rec(20, b"\x01") + self.server(22, fin)
+
+    def client_resume(self):
+        """the card's ChangeCipherSpec and Finished of a resumed session"""
+        fin = hs(20, prf(self.master, b"client finished", hashlib.sha256(self.transcript).digest(), 12))
+        self.transcript += fin
+        return rec(20, b"\x01") + self.client(22, fin)
 
     def server_flight2(self, bad=False):
         v = prf(self.master, b"server finished", hashlib.sha256(self.transcript).digest(), 12)
@@ -1011,6 +1037,84 @@ handshake(name, 1, t, lambda t: t.client(23, request(URI)))
 get_data(t, 1, name)
 end(name, 1, t)
 step(name + ": the report", "803c000003", "010101" + "9000")
+
+
+# ------------------------- TLS session resumption (RFC 5246 7.3, F.1.4)
+SID1, SID2 = bytes(range(0x01, 0x21)), bytes(range(0x21, 0x31))
+
+
+def triggered(name, cntr, ch, t, offer=b""):
+    """SMS-PP, OPEN CHANNEL, the ClientHello (with the session ID offer)"""
+    oc = proactive(0x40, 0x01, 0x82, CONN)
+    step(name + ": SMS-PP with the triggering parameters", envelope_sms(sms_packet(cntr, TRIG41)),
+         response(cntr, 0x00, b"").hex() + announce(oc))
+    fetch(name + ": OPEN CHANNEL", oc)
+    ch_hello = t.client_hello(offer)
+    step(name + ": OPEN CHANNEL: TERMINAL RESPONSE", tr(0x40, 0x01, b"\x00", status(ch), tlv(0x35, b"\x03"),
+                                                         tlv(0x39, b"\x05\x78")), announce(first_send(ch, ch_hello)))
+    sent(name + ": ClientHello", ch, ch_hello)
+
+
+def full_with_sid(name, cntr, ch, sid, offer=b""):
+    """a full handshake whose ServerHello has the session ID sid; GET DATA;
+    the master secret"""
+    t = Tls(0x00AE, PSK41C)
+    triggered(name, cntr, ch, t, offer)
+    sf1 = t.server_flight1(sid=sid)
+    cf = t.client_flight()
+    deliver(name + ": ServerHello, ServerHelloDone", ch, sf1, first_send(ch, cf))
+    sent(name + ": ClientKeyExchange, ChangeCipherSpec, Finished", ch, cf)
+    post1 = t.client(23, request(URI))
+    deliver(name + ": server ChangeCipherSpec, Finished", ch, t.server_flight2(), first_send(ch, post1))
+    sent(name + ": first POST", ch, post1)
+    get_data(t, ch, name)
+    end(name, ch, t)
+    return t.master
+
+
+# the server gives a session ID: the card keeps the session
+master1 = full_with_sid("TLS session with an ID", 30, 2, SID1)
+# the next session offers it and the server resumes it: ServerHello,
+# ChangeCipherSpec and Finished, then the card's ChangeCipherSpec and
+# Finished and the first POST
+name = "TLS session resumed"
+t = Tls(0x00AE, PSK41C)
+triggered(name, 31, 3, t, SID1)
+sflight = t.server_resume(SID1, master1)
+cflight = t.client_resume()
+post1 = t.client(23, request(URI))
+ch = 3
+deliver(name + ": ServerHello, ChangeCipherSpec, Finished", ch, sflight, first_send(ch, cflight))
+sent(name + ": ChangeCipherSpec, Finished", ch, cflight, first_send(ch, post1))
+sent(name + ": first POST", ch, post1)
+get_data(t, ch, name)
+end(name, ch, t)
+# the server does not resume it: a full handshake with another session ID,
+# which the card keeps in its place
+master2 = full_with_sid("TLS session not resumed", 32, 1, SID2, SID1)
+# a resumption with another cipher suite than the session's:
+# illegal_parameter (47), the session dropped
+name = "TLS session resumed with another cipher suite"
+t = Tls(0x00AE, PSK41C)
+triggered(name, 33, 2, t, SID2)
+alert = rec(21, bytes([2, 47]))
+deliver(name + ": ServerHello", 2, t.server_resume(SID2, master2, suite=0x00B0), first_send(2, alert))
+sent(name + ": the alert", 2, alert, close_channel(2))
+fetch(name + ": CLOSE CHANNEL", close_channel(2))
+step(name + ": CLOSE CHANNEL: TERMINAL RESPONSE", tr(0x41, 0x00))
+# no session to offer any more
+name = "TLS session after the fatal alert"
+t = Tls(0x00AE, PSK41C)
+triggered(name, 34, 3, t)
+sf1 = t.server_flight1()
+cf = t.client_flight()
+deliver(name + ": ServerHello, ServerHelloDone", 3, sf1, first_send(3, cf))
+sent(name + ": ClientKeyExchange, ChangeCipherSpec, Finished", 3, cf)
+post1 = t.client(23, request(URI))
+deliver(name + ": server ChangeCipherSpec, Finished", 3, t.server_flight2(), first_send(3, post1))
+sent(name + ": first POST", 3, post1)
+get_data(t, 3, name)
+end(name, 3, t)
 
 
 print("static const struct step {\n\tconst char *name;\n\tconst char *apdu;\n\tconst char *rsp;\n} steps[] = {")

@@ -10,6 +10,14 @@
  * Finished. Records: AES-128 in CBC mode with an explicit IV and
  * HMAC-SHA256 (MAC then encrypt, 6.2.3.2), or no encryption with
  * HMAC-SHA256.
+ *
+ * Resumption (RFC 5246 7.3, 7.4.1.2, F.1.4): the ClientHello carries the
+ * session ID of the session kept for the identity and PSK; a ServerHello
+ * with the same session ID (and the same cipher suite, else
+ * illegal_parameter) resumes it: the keys from its master secret and the
+ * new randoms, the server's ChangeCipherSpec and Finished, then the
+ * client's. Another session ID is a full handshake, which replaces the
+ * session kept once it completes. A fatal alert drops it.
  */
 
 #include <string.h>
@@ -62,6 +70,69 @@ static void put24(uint8_t *p, size_t v)
 	p[0] = (uint8_t)(v >> 16);
 	p[1] = (uint8_t)(v >> 8);
 	p[2] = (uint8_t)v;
+}
+
+/* -------- the sessions kept for resumption */
+
+void ss_tls_cache_clear(struct ss_tls_cache *c)
+{
+	if (c)
+		ss_memzero(c, sizeof(*c));
+}
+
+static int cache_find(const struct ss_tls *t)
+{
+	unsigned int i;
+
+	for (i = 0; t->cache && i < SS_TLS_CACHE_N; i++)
+		if (t->cache->e[i].used && !memcmp(t->cache->e[i].key, t->cache_key, sizeof(t->cache_key)))
+			return (int)i;
+	return -1;
+}
+
+static void cache_drop(struct ss_tls *t)
+{
+	int i = cache_find(t);
+
+	if (i >= 0)
+		ss_memzero(&t->cache->e[i], sizeof(t->cache->e[i]));
+}
+
+/* a full handshake completed: its session kept when the server gave a
+ * session ID, in place of the session of the same identity and PSK or of
+ * the oldest one */
+static void cache_store(struct ss_tls *t)
+{
+	unsigned int i, slot;
+	int found = cache_find(t);
+
+	if (!t->cache)
+		return;
+	/* no session ID: nothing to resume, not the session offered either */
+	if (!t->sid_len) {
+		cache_drop(t);
+		return;
+	}
+	if (found >= 0) {
+		slot = (unsigned int)found;
+	} else {
+		slot = 0;
+		for (i = 0; i < SS_TLS_CACHE_N; i++) {
+			if (!t->cache->e[i].used) {
+				slot = i;
+				break;
+			}
+			if (t->cache->e[i].stamp < t->cache->e[slot].stamp)
+				slot = i;
+		}
+	}
+	t->cache->e[slot].used = true;
+	memcpy(t->cache->e[slot].key, t->cache_key, sizeof(t->cache_key));
+	memcpy(t->cache->e[slot].sid, t->sid, t->sid_len);
+	t->cache->e[slot].sid_len = (uint8_t)t->sid_len;
+	t->cache->e[slot].suite = t->suite;
+	memcpy(t->cache->e[slot].master, t->master, sizeof(t->master));
+	t->cache->e[slot].stamp = ++t->cache->clock;
 }
 
 void ss_tls12_prf(uint8_t *out, size_t out_len, const uint8_t *secret, size_t secret_len, const char *label,
@@ -178,11 +249,10 @@ static size_t handshake(struct ss_tls *t, uint8_t type, const uint8_t *body, siz
 }
 
 size_t ss_tls_start(struct ss_tls *t, const uint8_t *psk, size_t psk_len, const uint8_t *identity, size_t identity_len,
-		    uint8_t *out, size_t max)
+		    struct ss_tls_cache *cache, uint8_t *out, size_t max)
 {
 	static const uint8_t suites_ext[] = {
-		/* session_id: none; the cipher suites; compression: null */
-		0x00,
+		/* the cipher suites; compression: null */
 		0x00,
 		0x04,
 		0x00,
@@ -206,7 +276,10 @@ size_t ss_tls_start(struct ss_tls *t, const uint8_t *psk, size_t psk_len, const 
 		0x01,
 		0x02,
 	};
-	uint8_t body[2 + 32 + sizeof(suites_ext)];
+	uint8_t body[2 + 32 + 1 + 32 + sizeof(suites_ext)], len2[2];
+	struct ss_sha256_ctx h;
+	size_t n;
+	int i;
 
 	memset(t, 0, sizeof(*t));
 	if (!psk_len || psk_len > sizeof(t->psk) || identity_len > sizeof(t->identity))
@@ -217,13 +290,31 @@ size_t ss_tls_start(struct ss_tls *t, const uint8_t *psk, size_t psk_len, const 
 	t->identity_len = identity_len;
 	if (ss_utils_random(t->client_random, sizeof(t->client_random)) < 0)
 		return 0;
+	/* the session kept for this identity and PSK */
+	t->cache = cache;
+	put16(len2, identity_len);
+	ss_sha256_init(&h);
+	ss_sha256_update(&h, len2, sizeof(len2));
+	ss_sha256_update(&h, identity, identity_len);
+	ss_sha256_update(&h, psk, psk_len);
+	ss_sha256_final(&h, t->cache_key);
+	i = cache_find(t);
+	if (i >= 0) {
+		t->offered_len = cache->e[i].sid_len;
+		memcpy(t->offered, cache->e[i].sid, t->offered_len);
+	}
 	ss_sha256_init(&t->transcript);
 	body[0] = 0x03;
 	body[1] = 0x03;
 	memcpy(body + 2, t->client_random, 32);
-	memcpy(body + 34, suites_ext, sizeof(suites_ext));
+	n = 34;
+	body[n++] = (uint8_t)t->offered_len;
+	memcpy(body + n, t->offered, t->offered_len);
+	n += t->offered_len;
+	memcpy(body + n, suites_ext, sizeof(suites_ext));
+	n += sizeof(suites_ext);
 	t->state = SS_TLS_HELLO;
-	return handshake(t, HS_CLIENT_HELLO, body, sizeof(body), out, max);
+	return handshake(t, HS_CLIENT_HELLO, body, n, out, max);
 }
 
 /* the hash of the transcript so far */
@@ -254,11 +345,22 @@ static int server_hello(struct ss_tls *t, const uint8_t *b, size_t len)
 	sid = b[pos++];
 	if (sid > 32 || pos + sid + 3 > len)
 		return ALERT_DECODE_ERROR;
+	memcpy(t->sid, b + pos, sid);
+	t->sid_len = sid;
 	pos += sid;
 	t->suite = (uint16_t)(b[pos] << 8 | b[pos + 1]);
 	if ((t->suite != SS_TLS_PSK_AES_128_CBC_SHA256 && t->suite != SS_TLS_PSK_NULL_SHA256) || b[pos + 2] != 0x00)
 		return ALERT_ILLEGAL_PARAMETER;
 	pos += 3;
+	/* the session offered, resumed with its cipher suite (7.4.1.3) */
+	if (t->offered_len && sid == t->offered_len && !memcmp(t->sid, t->offered, sid)) {
+		int i = cache_find(t);
+
+		if (i < 0 || t->cache->e[i].suite != t->suite)
+			return ALERT_ILLEGAL_PARAMETER;
+		memcpy(t->master, t->cache->e[i].master, sizeof(t->master));
+		t->resumed = true;
+	}
 	if (pos == len)
 		return ALERT_HANDSHAKE_FAILURE;
 	if (pos + 2 > len || pos + 2 + (size_t)(b[pos] << 8 | b[pos + 1]) != len)
@@ -296,13 +398,48 @@ static int server_hello(struct ss_tls *t, const uint8_t *b, size_t len)
 	return mfl ? 0 : ALERT_HANDSHAKE_FAILURE;
 }
 
+/* MAC keys, then the keys of the cipher, from the master secret (6.3) */
+static void key_block(struct ss_tls *t)
+{
+	uint8_t kb[2 * 32 + 2 * 16];
+
+	ss_tls12_prf(kb, sizeof(kb), t->master, sizeof(t->master), "key expansion", t->server_random, 32,
+		     t->client_random, 32);
+	memcpy(t->client_mac, kb, 32);
+	memcpy(t->server_mac, kb + 32, 32);
+	memcpy(t->client_key, kb + 64, 16);
+	memcpy(t->server_key, kb + 80, 16);
+	ss_memzero(kb, sizeof(kb));
+}
+
+/* the client's ChangeCipherSpec and Finished */
+static int client_ccs_finished(struct ss_tls *t, uint8_t *out, size_t max, size_t *out_len)
+{
+	uint8_t hash[SS_SHA256_LEN], fin[VERIFY_LEN];
+	static const uint8_t ccs = 0x01;
+	size_t n;
+
+	n = record(t, CT_CHANGE_CIPHER_SPEC, &ccs, 1, out + *out_len, max - *out_len);
+	if (!n)
+		return ALERT_HANDSHAKE_FAILURE;
+	*out_len += n;
+	t->client_enc = true;
+	t->client_seq = 0;
+	transcript_hash(t, hash);
+	ss_tls12_prf(fin, sizeof(fin), t->master, sizeof(t->master), "client finished", hash, sizeof(hash), NULL, 0);
+	n = handshake(t, HS_FINISHED, fin, sizeof(fin), out + *out_len, max - *out_len);
+	if (!n)
+		return ALERT_HANDSHAKE_FAILURE;
+	*out_len += n;
+	return 0;
+}
+
 /* ServerHelloDone: ClientKeyExchange, ChangeCipherSpec, Finished */
 static int client_finish(struct ss_tls *t, uint8_t *out, size_t max, size_t *out_len)
 {
-	uint8_t cke[2 + SS_TLS_IDENTITY_MAX], pre[4 + 2 * SS_TLS_PSK_MAX], kb[2 * 32 + 2 * 16];
-	uint8_t hash[SS_SHA256_LEN], fin[VERIFY_LEN];
-	static const uint8_t ccs = 0x01;
+	uint8_t cke[2 + SS_TLS_IDENTITY_MAX], pre[4 + 2 * SS_TLS_PSK_MAX];
 	size_t n, l = t->psk_len;
+	int rc;
 
 	if (!t->suite)
 		return ALERT_UNEXPECTED_MESSAGE;
@@ -320,35 +457,18 @@ static int client_finish(struct ss_tls *t, uint8_t *out, size_t max, size_t *out
 	ss_tls12_prf(t->master, sizeof(t->master), pre, 4 + 2 * l, "master secret", t->client_random, 32,
 		     t->server_random, 32);
 	ss_memzero(pre, sizeof(pre));
-	/* MAC keys, then the keys of the cipher (6.3) */
-	ss_tls12_prf(kb, sizeof(kb), t->master, sizeof(t->master), "key expansion", t->server_random, 32,
-		     t->client_random, 32);
-	memcpy(t->client_mac, kb, 32);
-	memcpy(t->server_mac, kb + 32, 32);
-	memcpy(t->client_key, kb + 64, 16);
-	memcpy(t->server_key, kb + 80, 16);
-	ss_memzero(kb, sizeof(kb));
-	n = record(t, CT_CHANGE_CIPHER_SPEC, &ccs, 1, out + *out_len, max - *out_len);
-	if (!n)
-		return ALERT_HANDSHAKE_FAILURE;
-	*out_len += n;
-	t->client_enc = true;
-	t->client_seq = 0;
-	transcript_hash(t, hash);
-	ss_tls12_prf(fin, sizeof(fin), t->master, sizeof(t->master), "client finished", hash, sizeof(hash), NULL, 0);
-	n = handshake(t, HS_FINISHED, fin, sizeof(fin), out + *out_len, max - *out_len);
-	if (!n)
-		return ALERT_HANDSHAKE_FAILURE;
-	*out_len += n;
-	t->state = SS_TLS_FINISHED;
-	return 0;
+	key_block(t);
+	rc = client_ccs_finished(t, out, max, out_len);
+	if (!rc)
+		t->state = SS_TLS_FINISHED;
+	return rc;
 }
 
 static int server_finished(struct ss_tls *t, const uint8_t *b, size_t len)
 {
 	uint8_t hash[SS_SHA256_LEN], fin[VERIFY_LEN];
 
-	if (t->state != SS_TLS_FINISHED || !t->server_enc)
+	if ((t->state != SS_TLS_FINISHED && t->state != SS_TLS_RESUMING) || !t->server_enc)
 		return ALERT_UNEXPECTED_MESSAGE;
 	if (len != VERIFY_LEN)
 		return ALERT_DECODE_ERROR;
@@ -356,7 +476,12 @@ static int server_finished(struct ss_tls *t, const uint8_t *b, size_t len)
 	ss_tls12_prf(fin, sizeof(fin), t->master, sizeof(t->master), "server finished", hash, sizeof(hash), NULL, 0);
 	if (ss_ct_memcmp(fin, b, VERIFY_LEN))
 		return ALERT_DECRYPT_ERROR;
-	t->state = SS_TLS_OPEN;
+	/* a full handshake: the session kept for resumption; a resumed one:
+	 * the client's flight follows */
+	if (t->state == SS_TLS_FINISHED) {
+		t->state = SS_TLS_OPEN;
+		cache_store(t);
+	}
 	return 0;
 }
 
@@ -385,6 +510,10 @@ static int handshake_in(struct ss_tls *t, const uint8_t *data, size_t len, uint8
 		case HS_SERVER_HELLO:
 			rc = t->state != SS_TLS_HELLO || t->suite ? ALERT_UNEXPECTED_MESSAGE :
 								    server_hello(t, t->hs + 4, mlen);
+			if (!rc && t->resumed) {
+				key_block(t);
+				t->state = SS_TLS_RESUMING;
+			}
 			break;
 		case HS_SERVER_KEY_EXCHANGE:
 			/* the identity hint (RFC 4279 2): not used */
@@ -401,11 +530,17 @@ static int handshake_in(struct ss_tls *t, const uint8_t *data, size_t len, uint8
 			break;
 		}
 		/* the transcript up to and with this message; the client's
-		 * flight after ServerHelloDone */
+		 * flight after ServerHelloDone, or after the server's Finished
+		 * of a resumed session */
 		if (!rc && type != HS_HELLO_REQUEST)
 			ss_sha256_update(&t->transcript, t->hs, 4 + mlen);
 		if (!rc && type == HS_SERVER_HELLO_DONE)
 			rc = client_finish(t, out, max, out_len);
+		if (!rc && type == HS_FINISHED && t->state == SS_TLS_RESUMING) {
+			rc = client_ccs_finished(t, out, max, out_len);
+			if (!rc)
+				t->state = SS_TLS_OPEN;
+		}
 		memmove(t->hs, t->hs + 4 + mlen, t->hs_len - 4 - mlen);
 		t->hs_len -= 4 + mlen;
 	}
@@ -519,7 +654,8 @@ int ss_tls_input(struct ss_tls *t, const uint8_t *in, size_t len, uint8_t *out, 
 			rc = handshake_in(t, plain, (size_t)plen, out, out_max, out_len);
 			break;
 		case CT_CHANGE_CIPHER_SPEC:
-			if (plen != 1 || plain[0] != 0x01 || t->state != SS_TLS_FINISHED || t->server_enc)
+			if (plen != 1 || plain[0] != 0x01 ||
+			    (t->state != SS_TLS_FINISHED && t->state != SS_TLS_RESUMING) || t->server_enc)
 				rc = ALERT_UNEXPECTED_MESSAGE;
 			t->server_enc = true;
 			t->server_seq = 0;
@@ -535,6 +671,7 @@ int ss_tls_input(struct ss_tls *t, const uint8_t *in, size_t len, uint8_t *out, 
 			} else if (plain[0] == ALERT_FATAL) {
 				t->state = SS_TLS_FAILED;
 				t->rx_len = 0;
+				cache_drop(t);
 				return -1;
 			}
 			break;
@@ -562,6 +699,7 @@ int ss_tls_input(struct ss_tls *t, const uint8_t *in, size_t len, uint8_t *out, 
 		*out_len += alert(t, ALERT_FATAL, (uint8_t)rc, out + *out_len, out_max - *out_len);
 		t->state = SS_TLS_FAILED;
 		t->rx_len = 0;
+		cache_drop(t);
 		return -1;
 	}
 	return 0;

@@ -640,7 +640,12 @@ void ss_scp81_opened(struct ss_context *ctx, bool ok)
 		ss_bip_agent_close(ctx);
 		return;
 	}
-	n = ss_tls_start(&s->tls, psk, psk_len, s->p.identity, s->p.identity_len, s->out, sizeof(s->out));
+	if (!ctx->tls_cache) {
+		ctx->tls_cache = SS_ALLOC(struct ss_tls_cache);
+		ss_tls_cache_clear(ctx->tls_cache);
+	}
+	n = ss_tls_start(&s->tls, psk, psk_len, s->p.identity, s->p.identity_len, ctx->tls_cache, s->out,
+			 sizeof(s->out));
 	ss_memzero(psk, sizeof(psk));
 	s->state = S_HANDSHAKE;
 	send_out(ctx, s->out, n);
@@ -768,6 +773,13 @@ uint16_t ss_scp81_trigger(struct ss_context *ctx, int sd_rec, const uint8_t *v, 
 void ss_scp81_free(struct ss_context *ctx)
 {
 	struct ss_scp81 *s = ctx->scp81;
+
+	/* the sessions to resume are RAM */
+	if (ctx->tls_cache) {
+		ss_tls_cache_clear(ctx->tls_cache);
+		SS_FREE(ctx->tls_cache);
+		ctx->tls_cache = NULL;
+	}
 
 	if (!s)
 		return;

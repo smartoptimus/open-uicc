@@ -98,6 +98,9 @@ struct ss_context {
 	/* an SCP81 administration session of the ISD (scp81.c), NULL for
 	 * none */
 	struct ss_scp81 *scp81;
+	/* the TLS sessions SCP81 may resume (tls.h), NULL until the first;
+	 * RAM, gone at a reset */
+	struct ss_tls_cache *tls_cache;
 };
 
 struct ss_context *ss_new_reporting_ctx(uint8_t *fs_chg_filelist);

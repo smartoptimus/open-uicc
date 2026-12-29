@@ -776,4 +776,145 @@ application's request: close_notify: TERMINAL RESPONSE: 910b
 application's request: CLOSE CHANNEL: 9000
 application's request: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
 application's request: the report: 9000
+TLS session with an ID: SMS-PP with the triggering parameters: 911e
+TLS session with an ID: OPEN CHANNEL: 9000
+TLS session with an ID: OPEN CHANNEL: TERMINAL RESPONSE: 914d
+TLS session with an ID: ClientHello: SEND DATA: 9000
+TLS session with an ID: ClientHello: TERMINAL RESPONSE: 9000
+TLS session with an ID: ServerHello, ServerHelloDone: Data available: 910e
+TLS session with an ID: ServerHello, ServerHelloDone: RECEIVE DATA: 9000
+TLS session with an ID: ServerHello, ServerHelloDone: TERMINAL RESPONSE: 917f
+TLS session with an ID: ClientKeyExchange, ChangeCipherSpec, Finished: SEND DATA: 9000
+TLS session with an ID: ClientKeyExchange, ChangeCipherSpec, Finished: TERMINAL RESPONSE: 9000
+TLS session with an ID: server ChangeCipherSpec, Finished: Data available: 910e
+TLS session with an ID: server ChangeCipherSpec, Finished: RECEIVE DATA: 9000
+TLS session with an ID: server ChangeCipherSpec, Finished: TERMINAL RESPONSE: 91d4
+TLS session with an ID: first POST: SEND DATA: 9000
+TLS session with an ID: first POST: TERMINAL RESPONSE: 9000
+TLS session with an ID (GET DATA): a script: Data available: 910e
+TLS session with an ID (GET DATA): a script: RECEIVE DATA: 9000
+TLS session with an ID (GET DATA): a script: TERMINAL RESPONSE: 910e
+TLS session with an ID (GET DATA): a script: RECEIVE DATA: 9000
+TLS session with an ID (GET DATA): a script: TERMINAL RESPONSE: 91d7
+TLS session with an ID (GET DATA): POST with the response string: SEND DATA: 9000
+TLS session with an ID (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
+TLS session with an ID (GET DATA): POST with the response string: SEND DATA: 9000
+TLS session with an ID (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+TLS session with an ID (GET DATA): POST with the response string: SEND DATA: 9000
+TLS session with an ID (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
+TLS session with an ID: 204, the end: Data available: 910e
+TLS session with an ID: 204, the end: RECEIVE DATA: 9000
+TLS session with an ID: 204, the end: TERMINAL RESPONSE: 9152
+TLS session with an ID: close_notify: SEND DATA: 9000
+TLS session with an ID: close_notify: TERMINAL RESPONSE: 910b
+TLS session with an ID: CLOSE CHANNEL: 9000
+TLS session with an ID: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+TLS session resumed: SMS-PP with the triggering parameters: 911e
+TLS session resumed: OPEN CHANNEL: 9000
+TLS session resumed: OPEN CHANNEL: TERMINAL RESPONSE: 916d
+TLS session resumed: ClientHello: SEND DATA: 9000
+TLS session resumed: ClientHello: TERMINAL RESPONSE: 9000
+TLS session resumed: ServerHello, ChangeCipherSpec, Finished: Data available: 910e
+TLS session resumed: ServerHello, ChangeCipherSpec, Finished: RECEIVE DATA: 9000
+TLS session resumed: ServerHello, ChangeCipherSpec, Finished: TERMINAL RESPONSE: 9168
+TLS session resumed: ChangeCipherSpec, Finished: SEND DATA: 9000
+TLS session resumed: ChangeCipherSpec, Finished: TERMINAL RESPONSE: 91d4
+TLS session resumed: first POST: SEND DATA: 9000
+TLS session resumed: first POST: TERMINAL RESPONSE: 9000
+TLS session resumed (GET DATA): a script: Data available: 910e
+TLS session resumed (GET DATA): a script: RECEIVE DATA: 9000
+TLS session resumed (GET DATA): a script: TERMINAL RESPONSE: 910e
+TLS session resumed (GET DATA): a script: RECEIVE DATA: 9000
+TLS session resumed (GET DATA): a script: TERMINAL RESPONSE: 91d7
+TLS session resumed (GET DATA): POST with the response string: SEND DATA: 9000
+TLS session resumed (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
+TLS session resumed (GET DATA): POST with the response string: SEND DATA: 9000
+TLS session resumed (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+TLS session resumed (GET DATA): POST with the response string: SEND DATA: 9000
+TLS session resumed (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
+TLS session resumed: 204, the end: Data available: 910e
+TLS session resumed: 204, the end: RECEIVE DATA: 9000
+TLS session resumed: 204, the end: TERMINAL RESPONSE: 9152
+TLS session resumed: close_notify: SEND DATA: 9000
+TLS session resumed: close_notify: TERMINAL RESPONSE: 910b
+TLS session resumed: CLOSE CHANNEL: 9000
+TLS session resumed: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+TLS session not resumed: SMS-PP with the triggering parameters: 911e
+TLS session not resumed: OPEN CHANNEL: 9000
+TLS session not resumed: OPEN CHANNEL: TERMINAL RESPONSE: 916d
+TLS session not resumed: ClientHello: SEND DATA: 9000
+TLS session not resumed: ClientHello: TERMINAL RESPONSE: 9000
+TLS session not resumed: ServerHello, ServerHelloDone: Data available: 910e
+TLS session not resumed: ServerHello, ServerHelloDone: RECEIVE DATA: 9000
+TLS session not resumed: ServerHello, ServerHelloDone: TERMINAL RESPONSE: 917f
+TLS session not resumed: ClientKeyExchange, ChangeCipherSpec, Finished: SEND DATA: 9000
+TLS session not resumed: ClientKeyExchange, ChangeCipherSpec, Finished: TERMINAL RESPONSE: 9000
+TLS session not resumed: server ChangeCipherSpec, Finished: Data available: 910e
+TLS session not resumed: server ChangeCipherSpec, Finished: RECEIVE DATA: 9000
+TLS session not resumed: server ChangeCipherSpec, Finished: TERMINAL RESPONSE: 91d4
+TLS session not resumed: first POST: SEND DATA: 9000
+TLS session not resumed: first POST: TERMINAL RESPONSE: 9000
+TLS session not resumed (GET DATA): a script: Data available: 910e
+TLS session not resumed (GET DATA): a script: RECEIVE DATA: 9000
+TLS session not resumed (GET DATA): a script: TERMINAL RESPONSE: 910e
+TLS session not resumed (GET DATA): a script: RECEIVE DATA: 9000
+TLS session not resumed (GET DATA): a script: TERMINAL RESPONSE: 91d7
+TLS session not resumed (GET DATA): POST with the response string: SEND DATA: 9000
+TLS session not resumed (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
+TLS session not resumed (GET DATA): POST with the response string: SEND DATA: 9000
+TLS session not resumed (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+TLS session not resumed (GET DATA): POST with the response string: SEND DATA: 9000
+TLS session not resumed (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
+TLS session not resumed: 204, the end: Data available: 910e
+TLS session not resumed: 204, the end: RECEIVE DATA: 9000
+TLS session not resumed: 204, the end: TERMINAL RESPONSE: 9152
+TLS session not resumed: close_notify: SEND DATA: 9000
+TLS session not resumed: close_notify: TERMINAL RESPONSE: 910b
+TLS session not resumed: CLOSE CHANNEL: 9000
+TLS session not resumed: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+TLS session resumed with another cipher suite: SMS-PP with the triggering parameters: 911e
+TLS session resumed with another cipher suite: OPEN CHANNEL: 9000
+TLS session resumed with another cipher suite: OPEN CHANNEL: TERMINAL RESPONSE: 915d
+TLS session resumed with another cipher suite: ClientHello: SEND DATA: 9000
+TLS session resumed with another cipher suite: ClientHello: TERMINAL RESPONSE: 9000
+TLS session resumed with another cipher suite: ServerHello: Data available: 910e
+TLS session resumed with another cipher suite: ServerHello: RECEIVE DATA: 9000
+TLS session resumed with another cipher suite: ServerHello: TERMINAL RESPONSE: 9114
+TLS session resumed with another cipher suite: the alert: SEND DATA: 9000
+TLS session resumed with another cipher suite: the alert: TERMINAL RESPONSE: 910b
+TLS session resumed with another cipher suite: CLOSE CHANNEL: 9000
+TLS session resumed with another cipher suite: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+TLS session after the fatal alert: SMS-PP with the triggering parameters: 911e
+TLS session after the fatal alert: OPEN CHANNEL: 9000
+TLS session after the fatal alert: OPEN CHANNEL: TERMINAL RESPONSE: 914d
+TLS session after the fatal alert: ClientHello: SEND DATA: 9000
+TLS session after the fatal alert: ClientHello: TERMINAL RESPONSE: 9000
+TLS session after the fatal alert: ServerHello, ServerHelloDone: Data available: 910e
+TLS session after the fatal alert: ServerHello, ServerHelloDone: RECEIVE DATA: 9000
+TLS session after the fatal alert: ServerHello, ServerHelloDone: TERMINAL RESPONSE: 917f
+TLS session after the fatal alert: ClientKeyExchange, ChangeCipherSpec, Finished: SEND DATA: 9000
+TLS session after the fatal alert: ClientKeyExchange, ChangeCipherSpec, Finished: TERMINAL RESPONSE: 9000
+TLS session after the fatal alert: server ChangeCipherSpec, Finished: Data available: 910e
+TLS session after the fatal alert: server ChangeCipherSpec, Finished: RECEIVE DATA: 9000
+TLS session after the fatal alert: server ChangeCipherSpec, Finished: TERMINAL RESPONSE: 91d4
+TLS session after the fatal alert: first POST: SEND DATA: 9000
+TLS session after the fatal alert: first POST: TERMINAL RESPONSE: 9000
+TLS session after the fatal alert (GET DATA): a script: Data available: 910e
+TLS session after the fatal alert (GET DATA): a script: RECEIVE DATA: 9000
+TLS session after the fatal alert (GET DATA): a script: TERMINAL RESPONSE: 910e
+TLS session after the fatal alert (GET DATA): a script: RECEIVE DATA: 9000
+TLS session after the fatal alert (GET DATA): a script: TERMINAL RESPONSE: 91d7
+TLS session after the fatal alert (GET DATA): POST with the response string: SEND DATA: 9000
+TLS session after the fatal alert (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
+TLS session after the fatal alert (GET DATA): POST with the response string: SEND DATA: 9000
+TLS session after the fatal alert (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+TLS session after the fatal alert (GET DATA): POST with the response string: SEND DATA: 9000
+TLS session after the fatal alert (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
+TLS session after the fatal alert: 204, the end: Data available: 910e
+TLS session after the fatal alert: 204, the end: RECEIVE DATA: 9000
+TLS session after the fatal alert: 204, the end: TERMINAL RESPONSE: 9152
+TLS session after the fatal alert: close_notify: SEND DATA: 9000
+TLS session after the fatal alert: close_notify: TERMINAL RESPONSE: 910b
+TLS session after the fatal alert: CLOSE CHANNEL: 9000
+TLS session after the fatal alert: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
 done

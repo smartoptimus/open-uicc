@@ -5,7 +5,8 @@
  * for SCP81 (GlobalPlatform Card Specification Amendment B 3.3.2): the
  * cipher suites TLS_PSK_WITH_AES_128_CBC_SHA256 and TLS_PSK_WITH_NULL_SHA256
  * (RFC 5487), a maximum fragment length of 1024 bytes asked for (RFC 6066
- * 4), no session resumption, no renegotiation.
+ * 4), the resumption of a session (RFC 5246 7.3, F.1.4) with the session
+ * ID the server gave in a full handshake, no renegotiation.
  */
 
 #pragma once
@@ -26,10 +27,35 @@
 #define SS_TLS_PSK_MAX 64
 #define SS_TLS_IDENTITY_MAX 128
 
+/* Sessions the card may resume (RFC 5246 7.3): the session ID, cipher
+ * suite and master secret of a full handshake whose ServerHello had a
+ * session ID, for the PSK identity and key it used. Kept in RAM; a fatal
+ * alert drops the session (7.2.2). */
+#define SS_TLS_CACHE_N 2
+struct ss_tls_cache {
+	struct {
+		bool used;
+		/* SHA-256 of the identity length (2 bytes), identity, PSK */
+		uint8_t key[SS_SHA256_LEN];
+		uint8_t sid[32];
+		uint8_t sid_len;
+		uint16_t suite;
+		uint8_t master[48];
+		uint32_t stamp;
+	} e[SS_TLS_CACHE_N];
+	uint32_t clock;
+};
+
+/* Forget every session */
+void ss_tls_cache_clear(struct ss_tls_cache *c);
+
 enum ss_tls_state {
 	SS_TLS_HELLO,
 	/* ClientKeyExchange, ChangeCipherSpec and Finished sent */
 	SS_TLS_FINISHED,
+	/* a session resumed: the server's ChangeCipherSpec and Finished
+	 * awaited */
+	SS_TLS_RESUMING,
 	SS_TLS_OPEN,
 	SS_TLS_CLOSED,
 	SS_TLS_FAILED,
@@ -55,11 +81,21 @@ struct ss_tls {
 	size_t hs_len;
 	/* the last alert received or sent */
 	uint8_t alert;
+	/* resumption: the cache (NULL: none), the key of this identity and
+	 * PSK, the session ID offered in the ClientHello and the one of the
+	 * ServerHello; whether the session was resumed */
+	struct ss_tls_cache *cache;
+	uint8_t cache_key[SS_SHA256_LEN];
+	uint8_t offered[32], sid[32];
+	size_t offered_len, sid_len;
+	bool resumed;
 };
 
-/* Start: the ClientHello record in out; its length, 0 on failure */
+/* Start: the ClientHello record in out; its length, 0 on failure. With a
+ * cache the ClientHello offers the session kept for this identity and PSK,
+ * and a new session with a session ID goes into it. */
 size_t ss_tls_start(struct ss_tls *t, const uint8_t *psk, size_t psk_len, const uint8_t *identity, size_t identity_len,
-		    uint8_t *out, size_t max);
+		    struct ss_tls_cache *cache, uint8_t *out, size_t max);
 /* Bytes from the server: records to send back in out (*out_len), the
  * application data in app (*app_len added, as much as app_max allows).
  * Returns 0, or -1 when the session failed (out may then hold an alert). */
