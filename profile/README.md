@@ -73,6 +73,11 @@ is the card for the test suite of 3GPP TS 31.048: its key sets and TARs, CHV1 `1
 and DF_SIMTEST `0319` with its test EFs ([docs/card-tests.md](../docs/card-tests.md),
 "TS 31.048"; ctest `ts31048`).
 
+[`examples/ts102230.apdu`](examples/ts102230.apdu) is the card for the tests of ETSI
+TS 102 230-2: PIN1 and PIN2 enabled, the generic test files of its clause 4.5.2.2 in
+ADF.USIM and EF.CCP2 ([docs/card-tests.md](../docs/card-tests.md), "TS 102 230-2"; ctest
+`profile_ts102230`).
+
 The scripts are APDU scripts of `uicc-test` ([docs/card-tests.md](../docs/card-tests.md),
 "Scripts"): `> APDU` and `< expected response` lines. A step without its expected
 answer is reported, the following steps are still sent, and the run fails.

@@ -269,7 +269,7 @@ and COMP128-3 for the SIM's RUN GSM ALGORITHM (described for implementers in
 [docs/comp128-2-3.md](docs/comp128-2-3.md)).
 
 The specifications used are listed with download links in [specs/README.md](specs/README.md),
-the conformance test specifications (TS 31.122, TS 51.017, TS 31.048) included.
+the conformance test specifications (TS 31.122, TS 51.017, TS 31.048, TS 102 230-2) included.
 
 Building
 --------
@@ -306,7 +306,9 @@ Tests
   channels, SUCI, CAT, OTA, SUSPEND, SCP03, SCP02, and the USIM conformance procedures of
   TS 31.122 (every EF of TS 31.102 clause 4 against its table, access rules, AUTHENTICATE,
   the ATR, EF.DIR) and the SIM conformance procedures of TS 51.017 on the GSM interface
-  (files, selection, access conditions, every command of TS 51.011); the test area
+  (files, selection, access conditions, every command of TS 51.011), the UICC
+  procedures of ETSI TS 102 230-2 (file structures, selection, logical channels, status
+  words, the generic commands, BER-TLV files) with its test card; the test area
   scripts of TS 31.048 (remote file management, OTA security) through a converter
   and a test card. The same tests and the APDU scripts of
   [`tests/scripts`](tests/scripts) run against this library and against a physical

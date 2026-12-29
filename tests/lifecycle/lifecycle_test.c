@@ -170,7 +170,7 @@ int main(void)
 	/* Parameter checks */
 	expect(ctx, "DEACTIVATE with P2 != 00", "00040001", "", 0x6b00);
 	expect(ctx, "DEACTIVATE with P1 = 04", "00040400", "", 0x6b00);
-	expect(ctx, "DEACTIVATE with a 1 byte file ID", "000400000101", "", 0x6700);
+	expect(ctx, "DEACTIVATE with a 1 byte file ID", "000400000101", "", 0x6a87);
 	expect(ctx, "SELECT ADF.USIM", SELECT_USIM, NULL, 0x9000);
 	expect(ctx, "DEACTIVATE current EF while a DF is current", "00040000", "", 0x6986);
 

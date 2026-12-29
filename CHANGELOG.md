@@ -877,3 +877,16 @@ CC BY-SA 4.0.
   StringException). Tests: the applet XT of `tests/javacard` and the script
   `javacardx_tlv` with the answers of the reference implementation, except one place where
   it contradicts the specification.
+- Card test suite `c102230`: the test procedures of ETSI TS 102 230-2 clause 6 that a
+  reader can run (EF structures, selection by file ID, path, SFI and AID, logical
+  channels, status words, STATUS, READ/UPDATE BINARY and RECORD, SEARCH RECORD, INCREASE,
+  DEACTIVATE/ACTIVATE FILE, GET CHALLENGE, RETRIEVE and SET DATA, BER-TLV files), on the
+  test card `profile/examples/ts102230.apdu` (the generic files of 4.5.2.2, EF.CCP2, PIN1
+  and PIN2 enabled; ctest `profile_ts102230`) or on any USIM in a reader. Fixes it found:
+  SEARCH RECORD finds the pattern anywhere after the start (TS 102 221 11.1.7.1), takes
+  the enhanced modes "from the next/previous record" with P1 '00' and without a current
+  record, and returns at most Le record numbers; SELECT by file ID with a length other
+  than 2 answers '6A87'; the FCP of a BER-TLV EF gives the memory its objects use in '80'
+  and the available memory, file details and reserved size in 'A5' (11.1.1.4.1,
+  11.1.1.4.6); a RETRIEVE DATA "first block" that fails leaves the ongoing transfer alone
+  (11.3.0).

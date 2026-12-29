@@ -478,12 +478,13 @@ int ss_uicc_file_ops_cmd_increase(struct ss_apdu *apdu)
 	return 0;
 }
 
-/* SEARCH RECORD (11.1.7). Simple search: the pattern at the start of each
+/* SEARCH RECORD (11.1.7). Simple search: the pattern anywhere in each
  * record, from record P1 (or the current one) forward or backward. Enhanced
- * search: the first data byte gives the mode (b4: the second byte is a byte
- * to search for, after which the pattern must follow, instead of an offset;
- * b3 must be set; b2 b1: forward/backward from P1, or from the record after
- * or before it). The response lists the matching records. */
+ * search: the first data byte gives the mode (b4: the search starts after
+ * the first occurrence of the second byte in the record, else at the offset
+ * the second byte gives; b3 must be set; b2 b1: forward/backward from P1 or
+ * the current record, or from the record after or before the current one,
+ * P1 '00'). The response lists the matching records, at most Le of them. */
 struct search {
 	const uint8_t *pattern;
 	size_t pattern_len;
@@ -496,7 +497,7 @@ struct search {
 
 static int search_setup(struct ss_apdu *apdu, struct search *s, uint8_t n_records, bool *nothing)
 {
-	uint8_t mode;
+	uint8_t mode, cur;
 
 	*nothing = false;
 	switch (apdu->hdr.p2 & 0x07) {
@@ -514,7 +515,7 @@ static int search_setup(struct ss_apdu *apdu, struct search *s, uint8_t n_record
 		s->forward = (apdu->hdr.p2 & 0x07) == SEARCH_FORWARD;
 		return 0;
 	case SEARCH_ENHANCED:
-		if (apdu->lc < 3 || apdu->hdr.p1 == 0x00)
+		if (apdu->lc < 3)
 			return SS_SW_ERR_P1P2;
 		mode = apdu->cmd[0];
 		s->pattern = apdu->cmd + 2;
@@ -524,24 +525,32 @@ static int search_setup(struct ss_apdu *apdu, struct search *s, uint8_t n_record
 		s->marker = apdu->cmd[1];
 		if (!(mode & 0x04))
 			return SS_SW_ERR_FUNCTION_NOT_SUPPORTED;
-		s->start = apdu->hdr.p1;
+		cur = apdu->lchan->current_record;
 		switch (mode & 0x03) {
 		case 0:
-			s->forward = true;
-			break;
 		case 1:
-			s->forward = false;
+			s->start = apdu->hdr.p1 ? apdu->hdr.p1 : cur;
+			if (s->start == 0)
+				return SS_SW_ERR_RECORD_NOT_FOUND;
+			s->forward = (mode & 0x03) == 0;
 			break;
 		case 2:
-			if (s->start == n_records)
+			/* from the next record: P1 '00'; without a current record
+			 * from the first one */
+			if (apdu->hdr.p1)
+				return SS_SW_ERR_P1P2_INCORRECT;
+			if (cur == n_records)
 				*nothing = true;
-			s->start++;
+			s->start = (uint8_t)(cur + 1);
 			s->forward = true;
 			break;
 		default:
-			if (s->start == 1)
+			/* from the previous record, or the last one */
+			if (apdu->hdr.p1)
+				return SS_SW_ERR_P1P2_INCORRECT;
+			if (cur == 1)
 				*nothing = true;
-			s->start--;
+			s->start = cur ? (uint8_t)(cur - 1) : n_records;
 			s->forward = false;
 			break;
 		}
@@ -553,10 +562,10 @@ static int search_setup(struct ss_apdu *apdu, struct search *s, uint8_t n_record
 
 static bool record_matches(const struct search *s, const struct ss_buf *rec)
 {
-	size_t offset = s->offset;
+	size_t offset = s->offset, i;
 
 	if (s->by_marker) {
-		/* the pattern starts right after the first search byte; the
+		/* the search starts right after the first search byte; the
 		 * byte in the last position does not count */
 		const uint8_t *hit = rec->len >= 2 ? memchr(rec->data, s->marker, rec->len - 1) : NULL;
 
@@ -564,8 +573,12 @@ static bool record_matches(const struct search *s, const struct ss_buf *rec)
 			return false;
 		offset = (size_t)(hit - rec->data) + 1;
 	}
-	return offset < rec->len && s->pattern_len <= rec->len - offset &&
-	       memcmp(s->pattern, rec->data + offset, s->pattern_len) == 0;
+	if (offset >= rec->len || s->pattern_len > rec->len - offset)
+		return false;
+	for (i = offset; i + s->pattern_len <= rec->len; i++)
+		if (memcmp(s->pattern, rec->data + i, s->pattern_len) == 0)
+			return true;
+	return false;
 }
 
 int ss_uicc_file_ops_cmd_search_record(struct ss_apdu *apdu)
@@ -605,9 +618,12 @@ int ss_uicc_file_ops_cmd_search_record(struct ss_apdu *apdu)
 		if (rec == 0xff)
 			break;
 	}
-	apdu->rsp_len = found;
 	if (found)
 		apdu->lchan->current_record = apdu->rsp[0];
+	/* at most Le record numbers */
+	if (apdu->le && apdu->le < found)
+		found = apdu->le;
+	apdu->rsp_len = found;
 	return 0;
 }
 
@@ -683,8 +699,9 @@ static int select_by_fid(struct ss_apdu *apdu)
 	struct ss_file *file;
 	uint16_t fid;
 
+	/* a file ID is 2 bytes: Lc inconsistent with P1-P2 (TS 102 221 10.2.1.5) */
 	if (apdu->lc != 2)
-		return -1;
+		return SS_SW_ERR_LC_P1P2;
 	fid = (uint16_t)ss_uint32_from_array(apdu->cmd, 2);
 	if (fid == FID_CURRENT_APP)
 		return select_current_app(apdu);
@@ -863,6 +880,12 @@ int ss_uicc_file_ops_cmd_select(struct ss_apdu *apdu)
 		struct ss_buf *fcp = a ? ss_storage_fcp_set(a, true, SS_STORAGE_TAG_LINK_PATH, NULL, 0) : NULL;
 
 		ss_buf_free(a);
+		if (fcp && file->fcp_file_descr->type == SS_FCP_WORKING_EF &&
+		    file->fcp_file_descr->structure == SS_FCP_BTLV) {
+			a = fcp;
+			fcp = ss_uicc_btlv_fcp(&apdu->lchan->fs_path, a);
+			ss_buf_free(a);
+		}
 		if (!fcp || fcp->len > sizeof(apdu->rsp)) {
 			ss_buf_free(fcp);
 			return SS_SW_ERR_MEMORY;

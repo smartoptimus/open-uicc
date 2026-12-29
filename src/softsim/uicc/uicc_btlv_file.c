@@ -201,6 +201,44 @@ static int scan(const struct ss_list *path, size_t file_len, uint32_t tag, struc
 	return rc < 0 ? rc : 0;
 }
 
+/* a size as a number of at least 2 bytes, most significant first */
+static size_t put_size(uint8_t out[4], size_t v)
+{
+	size_t n = v > 0xffffff ? 4 : v > 0xffff ? 3 : 2, i;
+
+	for (i = 0; i < n; i++)
+		out[i] = (uint8_t)(v >> (8 * (n - 1 - i)));
+	return n;
+}
+
+struct ss_buf *ss_uicc_btlv_fcp(const struct ss_list *path, const struct ss_buf *fcp)
+{
+	static const uint8_t der_only = 0x01;
+	size_t file_len = ss_storage_get_file_len(path), used, n;
+	struct ss_buf *a, *b;
+	struct btlv_obj obj;
+	uint8_t v[4];
+	bool found;
+
+	if (scan(path, file_len, 0, &obj, &found, &used) < 0)
+		return NULL;
+	/* '80': the memory the objects take (11.1.1.4.1) */
+	n = put_size(v, used);
+	a = ss_storage_fcp_set(fcp, false, 0x80, v, n);
+	/* 'A5': '83' the memory for the next object, tag and length included
+	 * (11.1.1.4.6.4), '84' DER coding only, '85' the memory reserved for
+	 * the file, all of its body (11.1.1.4.6.6) */
+	n = put_size(v, file_len - used);
+	b = a ? ss_storage_fcp_set(a, true, 0x83, v, n) : NULL;
+	ss_buf_free(a);
+	a = b ? ss_storage_fcp_set(b, true, 0x84, &der_only, 1) : NULL;
+	ss_buf_free(b);
+	n = put_size(v, file_len);
+	b = a ? ss_storage_fcp_set(a, true, 0x85, v, n) : NULL;
+	ss_buf_free(a);
+	return b;
+}
+
 /* Write 'FF' over a range of the body */
 static int fill_ff(const struct ss_list *path, size_t off, size_t len)
 {
@@ -502,7 +540,14 @@ static int retrieve_data(struct ss_apdu *apdu)
 				return SS_SW_ERR_CONDITIONS;
 		}
 
-		/* A first block aborts any transfer of this channel */
+		/* A successful first block aborts any transfer of this channel; an
+		 * error changes nothing (11.3.0) */
+		if (tag != TAG_LIST) {
+			if (scan(&apdu->lchan->fs_path, file_len, tag, &obj, &found, &used_end) < 0)
+				return SS_SW_ERR_MEMORY;
+			if (!found)
+				return SS_SW_ERR_REF_NOT_FOUND;
+		}
 		ss_uicc_btlv_abort(apdu->lchan);
 
 		if (tag == TAG_LIST) {
@@ -513,6 +558,7 @@ static int retrieve_data(struct ss_apdu *apdu)
 			tp->tag_list = true;
 			tp->total = list_len;
 		} else {
+			/* again: an aborted SET DATA may have moved the objects */
 			if (scan(&apdu->lchan->fs_path, file_len, tag, &obj, &found, &used_end) < 0)
 				return SS_SW_ERR_MEMORY;
 			if (!found)

@@ -106,6 +106,18 @@ if(TARGET uicc-test)
 	string(APPEND ex " '${PROJECT_SOURCE_DIR}/profile/examples/private-network-aka.apdu'")
 	add_test(NAME profile_example COMMAND sh -c "${ex}")
 
+	# the test card of ETSI TS 102 230-2 (profile/examples/ts102230.apdu):
+	# the files of its clause 4.5.2.2, then its tests (suite c102230)
+	set(t230 "rm -rf ts102230.out && sh '${PROJECT_SOURCE_DIR}/profile/build.sh' '${PROJECT_BINARY_DIR}' ts102230.out")
+	string(APPEND t230 " '${PROJECT_SOURCE_DIR}/profile/perso.apdu'")
+	string(APPEND t230 " '${PROJECT_SOURCE_DIR}/profile/examples/ts102230.apdu'")
+	string(APPEND t230 " '${PROJECT_SOURCE_DIR}/profile/lock.apdu' > ts102230.log")
+	string(APPEND t230 " && rm -rf ts102230.run && cp -R ts102230.out ts102230.run")
+	string(APPEND t230 " && '$<TARGET_FILE:uicc-test>' --card sim:ts102230.run")
+	string(APPEND t230 " --conf '${PROJECT_SOURCE_DIR}/profile/examples/ts102230.conf'")
+	string(APPEND t230 " --set 'lchans=${SS_CARD_LCHANS}' --set 'features=${SS_CARD_FEATURES}' --modify --destructive c102230")
+	add_test(NAME profile_ts102230 COMMAND sh -c "${t230}")
+
 	# the handset test card of profile/examples: the script made by
 	# handset-test.py, the card tests with its description, then its checks
 	set(ht "rm -rf handset.out && sh '${PROJECT_SOURCE_DIR}/profile/build.sh' '${PROJECT_BINARY_DIR}' handset.out")
