@@ -353,7 +353,7 @@ module = hx("a0000009990101")
 app_aid = hx("a000000999010101")
 ota("RAM compact: INSTALL [for load]", RAM,
     hx("80e60200") + bytes([len(elf) + 5]) + bytes([len(elf)]) + elf + hx("00000000"), hx("016101"))
-ota("RAM compact: LOAD block 0", RAM, hx("80e8000004") + module[:4], hx("019000"))
+ota("RAM compact: LOAD block 0", RAM, hx("80e8000004") + module[:4], hx("016101"))
 ota("RAM compact: last LOAD block 1, GET RESPONSE", RAM,
     hx("80e8800103") + module[4:] + hx("00c0000001"), hx("02900000"))
 inst = (bytes([len(elf)]) + elf + bytes([len(module)]) + module + bytes([len(app_aid)]) + app_aid

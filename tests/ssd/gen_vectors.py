@@ -215,8 +215,8 @@ step("INSTALL: the security domain module without the SD privilege",
      s.wrap(0xE6, 0x0C, 0x00, install_data(SD_ELF, SD_MODULE, SSD1, b"\0\0\0")), "6a80")
 step("INSTALL: another module with the SD privilege",
      s.wrap(0xE6, 0x0C, 0x00, install_data(ARA_ELF, ARA_M, SSD1, b"\x80\0\0")), "6a80")
-step("INSTALL: Delegated Management (no tokens)",
-     s.wrap(0xE6, 0x0C, 0x00, install_data(SD_ELF, SD_MODULE, SSD1, b"\xa0\0\0")), "6a80")
+step("INSTALL: Delegated Management with Authorized Management",
+     s.wrap(0xE6, 0x0C, 0x00, install_data(SD_ELF, SD_MODULE, SSD1, b"\xa0\x40\0")), "6a80")
 step("INSTALL [for install and make selectable] SSD1 (SD, AM)",
      s.wrap(0xE6, 0x0C, 0x00, install_data(SD_ELF, SD_MODULE, SSD1, SD_PRIV)), "009000")
 step("INSTALL [for install] SSD2 (SD)",
@@ -332,6 +332,108 @@ step("INSTALL [for install and make selectable] SSD1 again",
 step("MANAGE CHANNEL open 1", "0070000001", "019000")
 step("SELECT SSD1 on channel 1", "01a4040c09" + SSD1.hex())
 step("SSD1: GET DATA key information: its old keys are gone", "81ca00e000", "e0009000")
+
+# --------------------------------- Delegated Management (9.3.2, annex C)
+# SSD3 with the Delegated Management privilege; the ISD's token key (KVN
+# '70') and receipt key (KVN '71'), AES; tokens and receipts with CMAC
+SSD3 = bytes.fromhex("a00000015153443103")
+APP2 = bytes.fromhex("a0000001514143430102")
+APP3 = bytes.fromhex("a0000001514143430103")
+TOKEN_KEY, RECEIPT_KEY = bytes(range(0xC0, 0xD0)), bytes(range(0xD0, 0xE0))
+IIN = bytes.fromhex("894901")
+CIN = bytes.fromhex(open(__import__("os").path.join(__import__("os").path.dirname(__import__("os").path.abspath(
+    __file__)), "..", "..", "files", "3f00", "2fe2")).read().strip())
+DM_PRIV = bytes.fromhex("a00000")
+step("GET DATA IIN of the ISD", s.wrap(0xCA, 0x00, 0x42, b""), tlv(0x42, IIN).hex() + "9000")
+step("GET DATA CIN of the ISD", s.wrap(0xCA, 0x00, 0x45, b""), tlv(0x45, CIN).hex() + "9000")
+step("INSTALL [for install and make selectable] SSD3 (SD, DM)",
+     s.wrap(0xE6, 0x0C, 0x00, install_data(SD_ELF, SD_MODULE, SSD3, DM_PRIV)), "009000")
+step("INSTALL [for personalization] SSD3", s.wrap(0xE6, 0x20, 0x00, b"\0\0" + lv(SSD3) + b"\0\0\0"), "009000")
+step("STORE DATA: KVN 31 of SSD3",
+     s.wrap(0xE2, 0x88, 0x00, dgi(0x00B9, crt(1, 0x31, ENC31) + crt(2, 0x31, MAC31) + crt(3, 0x31, DEK31))
+            + b"".join(dgi(0x8113, s.encrypt(k)) for k in (ENC31, MAC31, DEK31))))
+step("PUT KEY: the token key, KVN 70",
+     s.wrap(0xD8, 0x00, 0x01, b"\x70" + b"\x88\x10" + s.encrypt(TOKEN_KEY) + b"\x03" + kcv_aes(TOKEN_KEY)),
+     (b"\x70" + kcv_aes(TOKEN_KEY)).hex() + "9000")
+step("PUT KEY: the token key again", s.wrap(0xD8, 0x00, 0x01, b"\x70" + b"\x88\x10" + s.encrypt(TOKEN_KEY)
+                                             + b"\x03" + kcv_aes(TOKEN_KEY)), "6a80")
+step("MANAGE CHANNEL open 2", "0070000002", "029000")
+step("SELECT SSD3 on channel 2", "02a4040009" + SSD3.hex(), fci(SSD3).hex() + "9000")
+v = Scp03(ENC31, MAC31, 0x31, 1, SSD3, bytes.fromhex("3132333435363738"), 2)
+v.open("SSD3")
+step("SSD3: SET STATUS itself PERSONALIZED", v.wrap(0xF0, 0x40, 0x0F, SSD3))
+
+
+def token(p1, p2, data):
+    """over P1, P2, Lc without the token and that data (C.4)"""
+    return cmac(TOKEN_KEY, bytes([p1, p2, len(data)]) + data)
+
+
+counter = 0
+
+
+def confirmation(tail, token_id=b""):
+    """the length, the receipt and the confirmation data (11.1.6, C.5)"""
+    global counter
+    counter += 1
+    cd = b"\x02" + counter.to_bytes(2, "big") + lv(IIN + CIN) + (lv(token_id) if token_id else b"")
+    c = lv(cmac(RECEIPT_KEY, cd + tail)) + cd
+    return lv(c)
+
+
+def install_dm(p1, elf, module, aid, priv=b"\0\0\0", params=b"\xc9\x00", good=True):
+    d = lv(elf) + lv(module) + lv(aid) + lv(priv) + lv(params)
+    t = token(p1, 0x00, d)
+    if not good:
+        t = bytes([t[0] ^ 1]) + t[1:]
+    return d + lv(t)
+
+
+step("SSD3: INSTALL without a token",
+     v.wrap(0xE6, 0x0C, 0x00, install_data(ARA_ELF, ARA_M, APP2, b"\0\0\0")), "6982")
+step("SSD3: INSTALL with a wrong token",
+     v.wrap(0xE6, 0x0C, 0x00, install_dm(0x0C, ARA_ELF, ARA_M, APP2, good=False)), "6982")
+step("SSD3: INSTALL [for install and make selectable] APP2 with its token, no receipt key",
+     v.wrap(0xE6, 0x0C, 0x00, install_dm(0x0C, ARA_ELF, ARA_M, APP2)), "009000")
+step("PUT KEY: the receipt key, KVN 71",
+     s.wrap(0xD8, 0x00, 0x01, b"\x71" + b"\x88\x10" + s.encrypt(RECEIPT_KEY) + b"\x03" + kcv_aes(RECEIPT_KEY)),
+     (b"\x71" + kcv_aes(RECEIPT_KEY)).hex() + "9000")
+step("SSD3: INSTALL [for install] APP3: the Install Receipt",
+     v.wrap(0xE6, 0x04, 0x00, install_dm(0x04, ARA_ELF, ARA_M, APP3)),
+     confirmation(lv(ARA_ELF) + lv(APP3)).hex() + "9000")
+d = b"\0\0" + lv(APP3) + b"\0\0"
+step("SSD3: INSTALL [for make selectable] APP3: the Make Selectable Receipt",
+     v.wrap(0xE6, 0x08, 0x00, d + lv(token(0x08, 0x00, d))), confirmation(lv(ARA_ELF) + lv(APP3)).hex() + "9000")
+d = lv(ISD) + b"\0" + lv(APP3) + b"\0\0"
+step("SSD3: INSTALL [for extradition] APP3 to the ISD: the Extradition Receipt",
+     v.wrap(0xE6, 0x10, 0x00, d + lv(token(0x10, 0x00, d))), confirmation(lv(SSD3) + lv(APP3) + lv(ISD)).hex()
+     + "9000")
+d = tlv(0x4F, APP2) + tlv(0xB6, tlv(0x93, b"\x00\x07"))
+step("SSD3: DELETE APP2 with a wrong token", v.wrap(0xE4, 0x00, 0x00, d + tlv(0x9E, bytes(16))), "6982")
+step("SSD3: DELETE APP2 without a token", v.wrap(0xE4, 0x00, 0x00, tlv(0x4F, APP2)), "6982")
+step("SSD3: DELETE APP2: the Delete Receipt with the token identifier",
+     v.wrap(0xE4, 0x00, 0x00, d + tlv(0x9E, token(0x00, 0x00, d))),
+     confirmation(lv(APP2), b"\x00\x07").hex() + "9000")
+step("DELETE APP3 by the ISD: no receipt", s.wrap(0xE4, 0x00, 0x00, tlv(0x4F, APP3)), "009000")
+# a delegated load: the Load Token over the INSTALL [for load] fields, the
+# Load File Data Block Hash (SHA-1) of the 'C4' value, the Load Receipt
+ELF3 = bytes.fromhex("a00000015141434c03")
+LFDB = bytes(range(0x00, 0x90))
+LOAD_FILE = tlv(0xE2, tlv(0x4F, ISD) + tlv(0xC3, bytes(8))) + b"\xc4\x81" + bytes([len(LFDB)]) + LFDB
+lfdbh = __import__("hashlib").sha1(LFDB).digest()
+params = tlv(0xB6, tlv(0x93, b"\x00\x09"))
+d = lv(ELF3) + lv(SSD3) + lv(lfdbh) + lv(params)
+step("SSD3: INSTALL [for load] without the hash", v.wrap(0xE6, 0x02, 0x00, lv(ELF3) + lv(SSD3) + b"\0"
+                                                         + lv(params) + lv(token(0x02, 0, lv(ELF3) + lv(SSD3)
+                                                                                 + b"\0" + lv(params)))), "6a80")
+step("SSD3: INSTALL [for load] with the Load Token", v.wrap(0xE6, 0x02, 0x00, d + lv(token(0x02, 0x00, d))),
+     "009000")
+step("SSD3: LOAD block 0", v.wrap(0xE8, 0x00, 0x00, LOAD_FILE[:100]), "009000")
+step("SSD3: LOAD block 1 (last): the Load Receipt", v.wrap(0xE8, 0x80, 0x01, LOAD_FILE[100:]),
+     confirmation(lv(ELF3) + lv(SSD3), b"\x00\x09").hex() + "9000")
+step("SSD3: INSTALL [for load] again", v.wrap(0xE6, 0x02, 0x00, d + lv(token(0x02, 0x00, d))), "009000")
+step("SSD3: LOAD a block that is not the hash's", v.wrap(0xE8, 0x80, 0x00, LOAD_FILE[:-1] + b"\x00"), "6a80")
+step("MANAGE CHANNEL close 2", "00708002")
 
 # ------------------------------------------------------------- after a reset
 step("card reset", "reset", None)

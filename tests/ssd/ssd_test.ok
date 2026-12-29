@@ -3,7 +3,7 @@ INITIALIZE UPDATE: 9000
 EXTERNAL AUTHENTICATE (SL 01): 9000
 INSTALL: the security domain module without the SD privilege: 6a80
 INSTALL: another module with the SD privilege: 6a80
-INSTALL: Delegated Management (no tokens): 6a80
+INSTALL: Delegated Management with Authorized Management: 6a80
 INSTALL [for install and make selectable] SSD1 (SD, AM): 9000
 INSTALL [for install] SSD2 (SD): 9000
 SELECT SSD2 while INSTALLED: 6a82
@@ -67,6 +67,36 @@ INSTALL [for install and make selectable] SSD1 again: 9000
 MANAGE CHANNEL open 1: 9000
 SELECT SSD1 on channel 1: 9000
 SSD1: GET DATA key information: its old keys are gone: 9000
+GET DATA IIN of the ISD: 9000
+GET DATA CIN of the ISD: 9000
+INSTALL [for install and make selectable] SSD3 (SD, DM): 9000
+INSTALL [for personalization] SSD3: 9000
+STORE DATA: KVN 31 of SSD3: 9000
+PUT KEY: the token key, KVN 70: 9000
+PUT KEY: the token key again: 6a80
+MANAGE CHANNEL open 2: 9000
+SELECT SSD3 on channel 2: 9000
+SSD3: INITIALIZE UPDATE: 9000
+SSD3: EXTERNAL AUTHENTICATE (SL 01): 9000
+SSD3: SET STATUS itself PERSONALIZED: 9000
+SSD3: INSTALL without a token: 6982
+SSD3: INSTALL with a wrong token: 6982
+SSD3: INSTALL [for install and make selectable] APP2 with its token, no receipt key: 9000
+PUT KEY: the receipt key, KVN 71: 9000
+SSD3: INSTALL [for install] APP3: the Install Receipt: 9000
+SSD3: INSTALL [for make selectable] APP3: the Make Selectable Receipt: 9000
+SSD3: INSTALL [for extradition] APP3 to the ISD: the Extradition Receipt: 9000
+SSD3: DELETE APP2 with a wrong token: 6982
+SSD3: DELETE APP2 without a token: 6982
+SSD3: DELETE APP2: the Delete Receipt with the token identifier: 9000
+DELETE APP3 by the ISD: no receipt: 9000
+SSD3: INSTALL [for load] without the hash: 6a80
+SSD3: INSTALL [for load] with the Load Token: 9000
+SSD3: LOAD block 0: 9000
+SSD3: LOAD block 1 (last): the Load Receipt: 9000
+SSD3: INSTALL [for load] again: 9000
+SSD3: LOAD a block that is not the hash's: 6a80
+MANAGE CHANNEL close 2: 9000
 card reset
 SELECT SSD2: 9000
 SSD2: GET DATA key information: 9000

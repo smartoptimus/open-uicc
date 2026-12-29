@@ -186,8 +186,11 @@ What the card does
 - Supplementary Security Domains (Card Specification v2.3.1 7.2): instances of the built-in
   security domain module (`A000000151535041`) with their own SCP02/SCP03 key sets, first
   loaded by their parent with INSTALL [for personalization] and STORE DATA (DGI `00B9`,
-  `8113`); SELECTABLE to PERSONALIZED, card content management with Authorized Management
-  (no Delegated Management tokens), GET STATUS, SET STATUS and DELETE of what is associated
+  `8113`); SELECTABLE to PERSONALIZED, card content management with Authorized Management,
+  or with Delegated Management (9.3.2, annex C): the tokens of INSTALL [for load], [for
+  install], [for make selectable], [for extradition] and DELETE verified with the ISD's token
+  key (KVN `70`, AES or DES), the Load File Data Block Hash checked, receipts with the receipt
+  key (KVN `71`) and the confirmation counter; GET STATUS, SET STATUS and DELETE of what is associated
   with them, INSTALL [for extradition], load files and applications associated with the
   security domain that made them; an application's SecureChannel uses its security domain's
   keys.
@@ -246,7 +249,8 @@ What the card does
   RETRIEVE DATA and SET DATA of BER-TLV files.
 
 **Not there (yet)**: of the Java Card platform the other optional packages; more than one
-card-owned BIP channel of the same kind at a time, eUICC (SGP.22/32); of TS 102 484 the TLS and IPsec channels,
+card-owned BIP channel of the same kind at a time, eUICC (SGP.22/32); of Delegated Management RSA and
+ECC tokens and receipts, INSTALL [for registry update]; of TS 102 484 the TLS and IPsec channels,
 the Platform to Platform CAT channel, eCAT, weak keys and certificates; COMP128-2
 and COMP128-3 for the SIM's RUN GSM ALGORITHM (described for implementers in
 [docs/comp128-2-3.md](docs/comp128-2-3.md)).

@@ -5,8 +5,8 @@
  * 7.2, gp_isd.c):
  *
  * - INSTALL of a security domain by the ISD: the module of the security
- *   domains with the Security Domain privilege and no other, no Delegated
- *   Management; INSTALLED, then SELECTABLE; GET STATUS with its associated
+ *   domains with the Security Domain privilege and no other, Delegated
+ *   Management without Authorized Management; INSTALLED, then SELECTABLE; GET STATUS with its associated
  *   security domain ('CC'),
  * - its first key set from the ISD: INSTALL [for personalization] and
  *   STORE DATA with DGI '00B9' and '8113' over two commands, the keys
@@ -20,7 +20,13 @@
  * - extradition by the ISD, no loop of security domains, the SecureChannel
  *   of an application with the keys of its security domain, DELETE refused
  *   while selected or with associated content, its key sets gone with it,
- *   the security domains after a card reset.
+ *   the security domains after a card reset;
+ * - Delegated Management: a security domain with the privilege, the ISD's
+ *   token and receipt keys (PUT KEY of KVN '70' and '71'), INSTALL, make
+ *   selectable, extradition and DELETE with tokens and receipts, a wrong
+ *   or no token ('6982'), INSTALL [for load] with the Load Token and LOAD
+ *   with the Load File Data Block Hash checked (a load file handler that
+ *   takes any blocks) and the Load Receipt.
  *
  * The commands and the answers come from gen_vectors.py; the card's random
  * values from the ss_utils_random() below, which gen_vectors.py knows.
@@ -28,6 +34,7 @@
 
 #undef NDEBUG
 #include <assert.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -69,6 +76,30 @@ static size_t sc_command(const char *arg, uint8_t *rsp, size_t max)
 	return n;
 }
 
+/* a load file handler that takes the blocks and keeps nothing */
+static uint16_t ldr_begin(const uint8_t *elf_aid, size_t elf_aid_len, const uint8_t *params, size_t params_len)
+{
+	(void)elf_aid;
+	(void)elf_aid_len;
+	(void)params;
+	(void)params_len;
+	return 0x9000;
+}
+
+static uint16_t ldr_block(uint8_t block_nr, bool last, const uint8_t *data, size_t len)
+{
+	(void)block_nr;
+	(void)last;
+	(void)data;
+	(void)len;
+	return 0x9000;
+}
+
+static const struct ss_applet_loader loader = {
+	.load_begin = ldr_begin,
+	.load_block = ldr_block,
+};
+
 int main(void)
 {
 	struct ss_context *ctx;
@@ -78,6 +109,7 @@ int main(void)
 	ss_log_mask = 0;
 	ctx = ss_new_ctx();
 	ss_reset(ctx);
+	ss_applet_register_loader(&loader);
 	for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
 		const struct step *s = &steps[i];
 		size_t len, n, want_len;

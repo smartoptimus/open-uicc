@@ -819,3 +819,19 @@ CC BY-SA 4.0.
   their proactive commands go out one at a time, the sessions in turn, and a TERMINAL
   RESPONSE or an event goes to the session of its command or channel. Tests: `scp81` (an
   SCP81 session on channel 2 while the PUSH channel 1 is open).
+- Delegated Management (GlobalPlatform Card Specification v2.3.1 9.3.2, 9.5, 11.1.6, annex
+  C; `gp_isd.c`): a Supplementary Security Domain with the Delegated Management privilege
+  (not together with Authorized Management, Token Verification or Receipt Generation)
+  manages card content with tokens: INSTALL [for load], [for install], [for make
+  selectable], [for extradition] and DELETE (`B6`, `9E`) are verified with the ISD's token
+  key (`6982` without a token or with a wrong one; a token in a command of another security
+  domain is verified too); a delegated load needs the Load File Data Block Hash (SHA-1 or
+  SHA-256), checked over the `C4` value before the last block goes to the loader. Receipts
+  with the ISD's receipt key: the confirmation (11.1.6) with the counter of the new internal
+  EF `a029`, the IIN and CIN of the ISD and the token identifier, in the responses of the
+  last LOAD, INSTALL and DELETE (C.5). The token and receipt keys: PUT KEY of a single AES
+  or DES key with KVN `70` or `71` (CMAC; the retail MAC with the padding of B.1.3). GET DATA
+  `0042` and `0045` of the ISD. LOAD answers `00` to every block, not only the last
+  (11.6.3.1). RSA and ECC tokens and receipts, INSTALL [for registry update] and the
+  combined load and install are not supported. Tests: `ssd` against an off-card entity
+  written in Python, `applet`, `ota_expanded`.

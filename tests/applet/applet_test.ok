@@ -127,7 +127,7 @@ DELETE: 00 9000
 INSTALL [for load] without a handler:  6a81
 LOAD without INSTALL:  6985
 INSTALL [for load]: 00 9000
-LOAD block 0:  9000
+LOAD block 0: 00 9000
 LOAD block 1 (last): 00 9000
 INSTALL loaded module: 00 9000
 SELECT loaded application: 6f0b8409a0000000ee01010101 9000

@@ -655,6 +655,17 @@ K-MAC `101112…1f`, K-DEK `202122…2f`; KVN `20`, DES, the GlobalPlatform test
 `404142…4f` for all three; KVN `40`, a PSK TLS key set: the PSK `505152…5f` (16 bytes),
 an AES-128 DEK `606162…6f`.
 
+#### `3f00/a029`: Delegated Management of the ISD
+
+Linear fixed, 1 record of 19 bytes (`gp_isd.c`): the confirmation counter of the receipts (2
+bytes, GP 11.1.6, from 0 up, staying at `FFFF`), the length and the value of the Issuer
+Identification Number of the ISD (GET DATA `0042`, up to 16 bytes), `FF`. The Card Image
+Number (GET DATA `0045`) is the ICCID; the SD unique data of a confirmation is IIN || CIN. The
+token and receipt keys are key sets of the ISD with KVN `70` and `71` (one AES or DES key,
+KID 1, loaded with PUT KEY), as the GlobalPlatform UICC Configuration numbers them.
+
+Default: counter 0, IIN `894901`.
+
 #### `3f00/a022`: administration session parameters of the security domains (SCP81)
 
 Linear fixed, records of 200 bytes (4 in the profile). Record 1 is the ISD's: the TLV `85`

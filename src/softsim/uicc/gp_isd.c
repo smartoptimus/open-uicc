@@ -48,7 +48,10 @@
 #include "fs.h"
 #include "scp02.h"
 #include "scp03.h"
+#include "crypto/ss_aes.h"
+#include "crypto/ss_des.h"
 #include "crypto/ss_sha1.h"
+#include "crypto/ss_sha256.h"
 #include "sw.h"
 #include "utils.h"
 #include "ota_keyset.h"
@@ -94,6 +97,22 @@
 #define KVN_PSK_MIN 0x40
 #define KVN_PSK_MAX 0x4F
 #define KEY_TYPE_PSK 0x85
+/* Delegated Management: the token verification key and the receipt
+ * generation key of the ISD (KVN '70' and '71', KID 1, as the GlobalPlatform
+ * UICC Configuration has them), a key set of one key: key_len with these
+ * bits and the length, the key in enc, its type in mac[0] */
+#define KVN_TOKEN 0x70
+#define KVN_RECEIPT 0x71
+#define KEYSET_ONE 0xC0
+/* the confirmation counter and the Issuer Identification Number of the
+ * ISD (internal EF a029): counter (2), IIN length (1), IIN (16) */
+#define DM_FID 0xA029
+#define DM_LEN 19
+#define TAG_CRT_DS 0xB6
+#define TAG_TOKEN_ID 0x93
+#define TAG_DELETE_TOKEN 0x9E
+#define TAG_LOAD_FILE_DATA_BLOCK 0xC4
+#define TAG_DAP_BLOCK 0xE2
 
 /* Plain response data is kept short enough to fit the response buffer after
  * R-ENCRYPTION padding (up to 16 bytes) and the R-MAC (8 bytes). */
@@ -278,6 +297,21 @@ struct isd_session {
 	uint8_t admin_buf[ADMIN_PARAMS_LEN + 3];
 	size_t admin_len, admin_total;
 	uint8_t admin_block;
+	/* the command comes from a Supplementary Security Domain with the
+	 * Delegated Management privilege: it needs a token */
+	bool dm;
+	/* a delegated load: the Load File Data Block Hash of INSTALL [for
+	 * load], the hash of the Load File Data Block so far (SHA-1 or
+	 * SHA-256 by the length of the LFDBH), the walk through the Load
+	 * File's TLVs, the token identifier for the receipt */
+	bool load_dm;
+	uint8_t lfdbh[SS_SHA256_LEN], lfdbh_len;
+	struct ss_sha1_ctx lf_sha1;
+	struct ss_sha256_ctx lf_sha256;
+	uint8_t lf_hdr[5];
+	size_t lf_hdr_len, lf_left;
+	bool lf_in_c4, lf_seen_c4;
+	uint8_t load_token_id[16], load_token_id_len;
 };
 
 /* ------------------------------------------------------------------------
@@ -634,8 +668,19 @@ static bool keyset_psk(const struct keyset_rec *ks)
 	       (ks->key_len & 0x3F) <= SCP03_KEY_MAX;
 }
 
+/* A key set of one key: the token or the receipt key of Delegated
+ * Management */
+static bool keyset_one(const struct keyset_rec *ks)
+{
+	return (ks->key_len & KEYSET_ONE) == KEYSET_ONE;
+}
+
 static bool keyset_valid(const struct keyset_rec *ks)
 {
+	if (keyset_one(ks))
+		return (ks->kvn == KVN_TOKEN || ks->kvn == KVN_RECEIPT) &&
+		       ((ks->mac[0] == KEY_TYPE_AES && ss_scp03_key_len_valid(ks->key_len & 0x3F)) ||
+			(ks->mac[0] == KEY_TYPE_DES && (ks->key_len & 0x3F) == SCP02_KEY_LEN));
 	if (keyset_psk(ks))
 		return ks->kvn >= KVN_PSK_MIN && ks->kvn <= KVN_PSK_MAX &&
 		       ((ks->mac[0] == KEY_TYPE_AES && ss_scp03_key_len_valid(ks->mac[1])) ||
@@ -708,7 +753,8 @@ static int keyset_find(const struct sd_ref *sd, uint8_t kvn, struct keyset_rec *
 	int i;
 
 	for (i = 0; i < n; i++) {
-		if (ks_read(sd, i, ks) == 0 && keyset_valid(ks) && ((kvn == 0 && !keyset_psk(ks)) || ks->kvn == kvn))
+		if (ks_read(sd, i, ks) == 0 && keyset_valid(ks) &&
+		    ((kvn == 0 && !keyset_psk(ks) && !keyset_one(ks)) || ks->kvn == kvn))
 			return i;
 	}
 	ss_memzero(ks, sizeof(*ks));
@@ -1163,6 +1209,213 @@ static uint16_t external_authenticate(struct isd_session *isd, struct ss_applet_
  * GET DATA
  * ---------------------------------------------------------------------- */
 
+/* ------------------------------------------------------------------------
+ * Delegated Management: tokens and receipts (9.3.2, 9.5, 11.1.6, annex C)
+ * ---------------------------------------------------------------------- */
+
+/* The Issuer Identification Number of the ISD (EF a029); its length */
+static int dm_iin(uint8_t *out, size_t max)
+{
+	uint8_t d[DM_LEN];
+
+	if (ef_read(DM_FID, 0, d, sizeof(d)) < 0 || !d[2] || d[2] > 16 || d[2] > max)
+		return -1;
+	memcpy(out, d + 3, d[2]);
+	return d[2];
+}
+
+/* The Card Image Number: the ICCID */
+static int dm_cin(uint8_t *out, size_t max)
+{
+	struct ss_list path;
+	struct ss_buf *b = NULL;
+	int n = -1;
+
+	ss_fs_init(&path);
+	if (ss_fs_select(&path, 0x2FE2) == 0)
+		b = ss_storage_read_file(&path, 0, 10);
+	ss_path_reset(&path);
+	if (b && b->len <= max) {
+		memcpy(out, b->data, b->len);
+		n = (int)b->len;
+	}
+	ss_buf_free(b);
+	return n;
+}
+
+/* ISO/IEC 9797-1 MAC algorithm 3 with DES ("single DES plus final triple
+ * DES", B.1.2.2), the data padded by B.1.3 ('80' then '00') */
+static void dm_des_mac(const uint8_t key[16], const uint8_t *d, size_t len, uint8_t out[8])
+{
+	struct ss_des_key k1, k2;
+	uint8_t h[8] = { 0 }, x[8];
+	size_t i, j;
+
+	ss_des_setkey(&k1, key);
+	ss_des_setkey(&k2, key + 8);
+	for (i = 0; i <= len; i += 8) {
+		for (j = 0; j < 8; j++) {
+			uint8_t b = i + j < len ? d[i + j] : i + j == len ? 0x80 : 0x00;
+
+			x[j] = h[j] ^ b;
+		}
+		ss_des_block(&k1, false, x, h);
+		if (i + 8 > len)
+			break;
+	}
+	ss_des_block(&k2, true, h, x);
+	ss_des_block(&k1, false, x, out);
+	ss_memzero(&k1, sizeof(k1));
+	ss_memzero(&k2, sizeof(k2));
+}
+
+/* The signature of the token or receipt key over d: 8 bytes with a DES
+ * key, 16 with an AES key (CMAC, B.2.2); 0 without the key */
+static size_t dm_sign(uint8_t kvn, const uint8_t *d, size_t len, uint8_t out[16])
+{
+	struct keyset_rec ks;
+	struct sd_ref isd;
+	size_t n = 0;
+
+	sd_isd(&isd);
+	if (keyset_find(&isd, kvn, &ks) < 0 || !keyset_one(&ks)) {
+		ss_memzero(&ks, sizeof(ks));
+		return 0;
+	}
+	if (ks.mac[0] == KEY_TYPE_DES) {
+		dm_des_mac(ks.enc, d, len, out);
+		n = 8;
+	} else {
+		ss_scp03_cmac(out, ks.enc, ks.key_len & 0x3F, d, len, NULL, 0);
+		n = 16;
+	}
+	ss_memzero(&ks, sizeof(ks));
+	return n;
+}
+
+/* Verify a token (C.4): over P1, P2, the length of the command data
+ * without the token (one byte, three for more than 255), that data; '6982'
+ * when it is wrong or the card has no token key */
+static uint16_t dm_token_verify(uint8_t p1, uint8_t p2, const uint8_t *data, size_t len, const uint8_t *token,
+				size_t token_len)
+{
+	uint8_t in[4 + 512], want[16];
+	size_t n = 0, sig;
+
+	if (len > 512)
+		return SS_SW_ERR_DATA;
+	in[n++] = p1;
+	in[n++] = p2;
+	if (len > 255) {
+		in[n++] = 0x00;
+		in[n++] = (uint8_t)(len >> 8);
+	}
+	in[n++] = (uint8_t)len;
+	memcpy(in + n, data, len);
+	n += len;
+	sig = dm_sign(KVN_TOKEN, in, n, want);
+	if (!sig || sig != token_len || ss_ct_memcmp(want, token, sig)) {
+		SS_LOGP(SADMIN, LERROR, "Delegated Management: token wrong or no token key\n");
+		return SS_SW_ERR_SECURITY_STATUS;
+	}
+	return SS_SW_OK;
+}
+
+/* The token identifier ('93' in 'B6') of load or install parameters */
+static size_t dm_token_id(const uint8_t *params, size_t len, uint8_t *out, size_t max)
+{
+	const uint8_t *crt, *id;
+	size_t l, il;
+
+	crt = tlv_find(params, len, TAG_CRT_DS, &l);
+	if (!crt)
+		return 0;
+	id = tlv_find(crt, l, TAG_TOKEN_ID, &il);
+	if (!id || il > max)
+		return 0;
+	memcpy(out, id, il);
+	return il;
+}
+
+/* The confirmation (11.1.6) in out: length of the receipt, the receipt over
+ * the confirmation data and tail (C.5), the confirmation data (counter, SD
+ * unique data: IIN || CIN of the ISD, the token identifier); its length,
+ * 0 without a receipt key (no confirmation then) */
+static size_t dm_confirmation(const uint8_t *token_id, size_t token_id_len, const uint8_t *tail, size_t tail_len,
+			      uint8_t *out, size_t max)
+{
+	uint8_t cd[2 + 2 + 2 + 32 + 1 + 16], d[DM_LEN], in[sizeof(cd) + 64], rcpt[16], test[16];
+	size_t n = 0, r;
+	int iin, cin;
+	uint16_t counter;
+
+	if (!dm_sign(KVN_RECEIPT, (const uint8_t *)"", 0, test) || ef_read(DM_FID, 0, d, sizeof(d)) < 0)
+		return 0;
+	/* the counter goes up by one for each receipt, and stays at its
+	 * highest value */
+	counter = (uint16_t)(d[0] << 8 | d[1]);
+	if (counter != 0xFFFF)
+		counter++;
+	d[0] = (uint8_t)(counter >> 8);
+	d[1] = (uint8_t)counter;
+	if (ef_write(DM_FID, 0, d, sizeof(d)) < 0)
+		return 0;
+	cd[n++] = 2;
+	cd[n++] = d[0];
+	cd[n++] = d[1];
+	iin = dm_iin(cd + n + 1, 16);
+	if (iin < 0)
+		iin = 0;
+	cin = dm_cin(cd + n + 1 + iin, 16);
+	if (cin < 0)
+		cin = 0;
+	cd[n] = (uint8_t)(iin + cin);
+	n += 1 + (size_t)(iin + cin);
+	if (token_id_len) {
+		cd[n++] = (uint8_t)token_id_len;
+		memcpy(cd + n, token_id, token_id_len);
+		n += token_id_len;
+	}
+	if (n + tail_len > sizeof(in))
+		return 0;
+	memcpy(in, cd, n);
+	memcpy(in + n, tail, tail_len);
+	r = dm_sign(KVN_RECEIPT, in, n + tail_len, rcpt);
+	if (!r || 1 + r + n > max)
+		return 0;
+	out[0] = (uint8_t)r;
+	memcpy(out + 1, rcpt, r);
+	memcpy(out + 1 + r, cd, n);
+	return 1 + r + n;
+}
+
+/* The response of a delegated command: the length of the confirmation and
+ * the confirmation, or '00' */
+static void dm_response(struct ss_applet_cmd *cmd, bool dm, const uint8_t *token_id, size_t token_id_len,
+			const uint8_t *tail, size_t tail_len)
+{
+	size_t n = dm ? dm_confirmation(token_id, token_id_len, tail, tail_len, cmd->rsp + 2, RSP_PLAIN_MAX - 2) : 0;
+
+	if (n >= 0x80) {
+		cmd->rsp[0] = 0x81;
+		cmd->rsp[1] = (uint8_t)n;
+		cmd->rsp_len = 2 + n;
+	} else {
+		if (n)
+			memmove(cmd->rsp + 1, cmd->rsp + 2, n);
+		cmd->rsp[0] = (uint8_t)n;
+		cmd->rsp_len = 1 + n;
+	}
+}
+
+/* "len AID" pieces of a receipt */
+static size_t dm_lv(uint8_t *out, const uint8_t *v, size_t len)
+{
+	out[0] = (uint8_t)len;
+	memcpy(out + 1, v, len);
+	return 1 + len;
+}
+
 static uint16_t get_data(const struct sd_ref *sd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
 {
 	uint8_t *rsp = cmd->rsp;
@@ -1191,6 +1444,16 @@ static uint16_t get_data(const struct sd_ref *sd, struct ss_applet_cmd *cmd, con
 
 			if (ks_read(sd, i, &ks) < 0 || !keyset_valid(&ks))
 				continue;
+			if (keyset_one(&ks)) {
+				/* the token or the receipt key */
+				rsp[len++] = 0xC0;
+				rsp[len++] = 0x04;
+				rsp[len++] = KID_ENC;
+				rsp[len++] = ks.kvn;
+				rsp[len++] = ks.mac[0];
+				rsp[len++] = ks.key_len & 0x3F;
+				continue;
+			}
 			if (keyset_psk(&ks)) {
 				/* the PSK TLS key and its DEK */
 				rsp[len++] = 0xC0;
@@ -1218,6 +1481,17 @@ static uint16_t get_data(const struct sd_ref *sd, struct ss_applet_cmd *cmd, con
 		}
 		ss_memzero(&ks, sizeof(ks));
 		rsp[1] = len - 2;
+		break;
+	case 0x0042: /* Issuer Identification Number of the ISD (11.3.3) */
+	case 0x0045: /* Card Image Number */
+		if (sd->rec >= 0)
+			return SS_SW_ERR_REF_NOT_FOUND;
+		n = ((cmd->p1 << 8) | cmd->p2) == 0x0042 ? dm_iin(rsp + 2, 16) : dm_cin(rsp + 2, 16);
+		if (n <= 0)
+			return SS_SW_ERR_REF_NOT_FOUND;
+		rsp[0] = cmd->p2;
+		rsp[1] = (uint8_t)n;
+		len = 2 + (size_t)n;
 		break;
 	case 0x00C1: /* sequence counter of the default key set */
 		if (keyset_find(sd, 0, &ks) < 0)
@@ -2129,6 +2403,91 @@ out:
 	return sw;
 }
 
+/* PUT KEY of the token or the receipt key of the ISD (KVN '70', '71'):
+ * one key with KID 1, AES or DES, ciphered with the DEK of the session;
+ * the response the KVN and the key check value */
+static uint16_t put_key_one(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+{
+	struct keyset_rec ks, cur;
+	struct ss_scp03_keys session_keys;
+	uint8_t key_len, key_type;
+	uint16_t sw = SS_SW_OK;
+	size_t n;
+	int rec, nrec;
+
+	if (isd->sd.rec >= 0)
+		return SS_SW_ERR_DATA;
+	if ((cmd->p1 != 0x00 && cmd->p1 != data[0]) || (cmd->p2 & 0x7F) != KID_ENC)
+		return SS_SW_ERR_P1P2_INCORRECT;
+	rec = keyset_find(&isd->sd, data[0], &cur);
+	if (cmd->p1 == 0x00 && rec >= 0) {
+		ss_memzero(&cur, sizeof(cur));
+		return SS_SW_ERR_DATA;
+	}
+	if (cmd->p1 != 0x00 && rec < 0)
+		return SS_SW_ERR_REF_NOT_FOUND;
+	if (rec < 0) {
+		nrec = ks_count(&isd->sd);
+		for (rec = 0; rec < nrec; rec++) {
+			if (ks_read(&isd->sd, (unsigned int)rec, &cur) == 0 && !keyset_valid(&cur))
+				break;
+		}
+		if (rec >= nrec) {
+			ss_memzero(&cur, sizeof(cur));
+			return SS_SW_ERR_NO_SPACE;
+		}
+	}
+	ss_memzero(&cur, sizeof(cur));
+	/* the DEK of the session (in an SCP81 session that of its PSK TLS key
+	 * set); by remote application management without one no key */
+	memset(&session_keys, 0, sizeof(session_keys));
+	isd->dek_des = false;
+	isd->dek_cbc = false;
+	if (isd->remote && scp81_session()) {
+		sw = remote_psk_dek(isd, 0, &session_keys);
+		if (sw)
+			return sw;
+		sw = SS_SW_OK;
+	} else if (isd->remote) {
+		return SS_SW_ERR_CONDITIONS;
+	} else if (isd->scp02.state != SS_SCP02_AUTHENTICATED) {
+		if (ks_read(key_sd(isd), (unsigned int)isd->key_rec, &cur) < 0)
+			return SS_SW_ERR_MEMORY;
+		keyset_to_keys(&session_keys, &cur);
+		ss_memzero(&cur, sizeof(cur));
+	}
+	memset(&ks, 0, sizeof(ks));
+	ks.kvn = data[0];
+	n = key_data_parse(isd, &session_keys, data + 1, lc - 1, ks.enc, &key_len, &key_type, &sw);
+	if (!n)
+		goto out;
+	if (1 + n != lc) {
+		sw = SS_SW_ERR_DATA;
+		goto out;
+	}
+	ks.key_len = (uint8_t)(KEYSET_ONE | key_len);
+	ks.mac[0] = key_type;
+	if (!keyset_valid(&ks)) {
+		sw = SS_SW_ERR_DATA;
+		goto out;
+	}
+	if (ks_write(&isd->sd, (unsigned int)rec, &ks) < 0) {
+		sw = SS_SW_ERR_MEMORY;
+		goto out;
+	}
+	cmd->rsp[0] = ks.kvn;
+	if (key_type == KEY_TYPE_DES)
+		ss_scp02_kcv(cmd->rsp + 1, ks.enc, key_len);
+	else
+		ss_scp03_kcv(cmd->rsp + 1, ks.enc, key_len);
+	cmd->rsp_len = 4;
+	SS_LOGP(SADMIN, LINFO, "key %02x stored\n", ks.kvn);
+out:
+	ss_memzero(&ks, sizeof(ks));
+	ss_memzero(&session_keys, sizeof(session_keys));
+	return sw;
+}
+
 static uint16_t put_key(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
 {
 	struct keyset_rec ks, cur, other;
@@ -2158,6 +2517,9 @@ static uint16_t put_key(struct isd_session *isd, struct ss_applet_cmd *cmd, cons
 	/* a PSK TLS key and its DEK (Amendment B 3.8.1) */
 	if (lc >= 2 && data[1] == KEY_TYPE_PSK)
 		return put_key_psk(isd, cmd, data, lc);
+	/* the token or the receipt key of Delegated Management */
+	if (data[0] == KVN_TOKEN || data[0] == KVN_RECEIPT)
+		return put_key_one(isd, cmd, data, lc);
 	/* one command with the three keys of a key set, starting at KID 1 */
 	if ((cmd->p1 & 0x80) || cmd->p2 != (0x80 | KID_ENC))
 		return SS_SW_ERR_P1P2_INCORRECT;
@@ -2357,7 +2719,7 @@ static bool space_limits_valid(const uint8_t *params, size_t len)
 }
 
 static uint16_t install_for_install(struct ss_context *ctx, const struct sd_ref *sd, struct ss_applet_cmd *cmd,
-				    const uint8_t *data, size_t lc, bool selectable)
+				    const uint8_t *data, size_t lc, bool selectable, bool dm)
 {
 	const uint8_t *val[6];
 	uint8_t len[6];
@@ -2388,9 +2750,17 @@ static uint16_t install_for_install(struct ss_context *ctx, const struct sd_ref 
 	 * that privilege */
 	if (!(val[3][0] & SS_GP_PRIV_SD) != (m != &ss_gp_sd_module))
 		return SS_SW_ERR_DATA;
-	/* no Delegated Management (its tokens are not supported) */
-	if (val[3][0] & SS_GP_PRIV_DM)
+	/* Delegated Management excludes Authorized Management, Token
+	 * Verification and Receipt Generation (6.6.1) */
+	if ((val[3][0] & SS_GP_PRIV_DM) && len[3] == 3 &&
+	    ((val[3][1] & SS_GP_PRIV2_AM) || (val[3][1] & 0x20) || (val[3][2] & 0x80)))
 		return SS_SW_ERR_DATA;
+	/* a token: of an SSD with Delegated Management, else if there is one */
+	if (dm || len[5]) {
+		sw = dm_token_verify(cmd->p1, cmd->p2, data, (size_t)(val[5] - data) - 1, val[5], len[5]);
+		if (sw != SS_SW_OK)
+			return sw;
+	}
 
 	n = ss_applet_registry_count();
 	for (i = 0; i < n; i++) {
@@ -2436,8 +2806,14 @@ static uint16_t install_for_install(struct ss_context *ctx, const struct sd_ref 
 	SS_LOGP(SADMIN, LINFO, "application %s installed\n", ss_hexdump(inst.aid, inst.aid_len));
 	/* a toolkit application registers to its events */
 	ss_cat_re_installed(ctx, i);
-	cmd->rsp[0] = 0x00;
-	cmd->rsp_len = 1;
+	{
+		/* the Install Receipt (C.5.2) */
+		uint8_t tail[2 * (1 + SS_APPLET_AID_MAX)], tid[16];
+		size_t t = dm_lv(tail, val[0], len[0]);
+
+		t += dm_lv(tail + t, val[2], len[2]);
+		dm_response(cmd, dm, tid, dm_token_id(val[4], len[4], tid, sizeof(tid)), tail, t);
+	}
 	return SS_SW_OK;
 }
 
@@ -2450,15 +2826,23 @@ static bool app_managed(const struct sd_ref *sd, const struct ss_applet_instance
 }
 
 static uint16_t install_for_make_selectable(struct ss_context *ctx, const struct sd_ref *sd, struct ss_applet_cmd *cmd,
-					    const uint8_t *data, size_t lc)
+					    const uint8_t *data, size_t lc, bool dm)
 {
 	const uint8_t *val[6];
-	uint8_t len[6];
+	uint8_t len[6], tail[2 * (1 + SS_APPLET_AID_MAX)], tid[16];
+	const struct ss_applet_module *m;
 	struct ss_applet_instance inst;
+	size_t t;
+	uint16_t sw;
 	int i;
 
 	if (!lv_split(data, lc, val, len, 6) || len[0] || len[1] || !aid_len_valid(len[2]) || len[4])
 		return SS_SW_ERR_DATA;
+	if (dm || len[5]) {
+		sw = dm_token_verify(cmd->p1, cmd->p2, data, (size_t)(val[5] - data) - 1, val[5], len[5]);
+		if (sw != SS_SW_OK)
+			return sw;
+	}
 	i = ss_applet_registry_find(val[2], len[2], &inst);
 	if (i < 0 || !app_managed(sd, &inst))
 		return SS_SW_ERR_REF_NOT_FOUND;
@@ -2468,8 +2852,12 @@ static uint16_t install_for_make_selectable(struct ss_context *ctx, const struct
 	if (ss_applet_registry_write(i, &inst) < 0)
 		return SS_SW_ERR_MEMORY;
 	ss_cat_re_state_changed(ctx, i);
-	cmd->rsp[0] = 0x00;
-	cmd->rsp_len = 1;
+	/* the Make Selectable Receipt (C.5.2): the load file of the
+	 * application */
+	m = ss_applet_module_find(NULL, 0, inst.module_aid, inst.module_aid_len);
+	t = dm_lv(tail, m ? m->elf_aid : NULL, m ? m->elf_aid_len : 0);
+	t += dm_lv(tail + t, val[2], len[2]);
+	dm_response(cmd, dm, tid, 0, tail, t);
 	return SS_SW_OK;
 }
 
@@ -2487,6 +2875,24 @@ static uint16_t install_for_load(struct isd_session *isd, struct ss_applet_cmd *
 	 * parameters, load token */
 	if (!lv_split(data, lc, val, len, 5) || !aid_len_valid(len[0]) || !space_limits_valid(val[3], len[3]))
 		return SS_SW_ERR_DATA;
+	/* a delegated load: the Load Token (C.4.1) over the fields before it,
+	 * the hash of the Load File Data Block checked at the last LOAD (C.2) */
+	isd->load_dm = isd->dm;
+	if (isd->dm || len[4]) {
+		uint16_t tsw = dm_token_verify(cmd->p1, cmd->p2, data, (size_t)(val[4] - data) - 1, val[4], len[4]);
+
+		if (tsw != SS_SW_OK)
+			return tsw;
+	}
+	if (isd->load_dm && len[2] != SS_SHA1_LEN && len[2] != SS_SHA256_LEN)
+		return SS_SW_ERR_DATA;
+	isd->lfdbh_len = len[2] == SS_SHA1_LEN || len[2] == SS_SHA256_LEN ? len[2] : 0;
+	memcpy(isd->lfdbh, val[2], isd->lfdbh_len);
+	ss_sha1_init(&isd->lf_sha1);
+	ss_sha256_init(&isd->lf_sha256);
+	isd->lf_hdr_len = isd->lf_left = 0;
+	isd->lf_in_c4 = isd->lf_seen_c4 = false;
+	isd->load_token_id_len = (uint8_t)dm_token_id(val[3], len[3], isd->load_token_id, sizeof(isd->load_token_id));
 	/* the security domain of the load file: the one that loads it, or
 	 * one associated with it (9.3.5) */
 	if (!len[1]) {
@@ -2900,24 +3306,39 @@ static uint16_t store_data(struct isd_session *isd, struct ss_applet_cmd *cmd, u
  * load file AID, '00', install parameters (none), token (none, no
  * Delegated Management). */
 static uint16_t install_for_extradition(const struct sd_ref *sd, struct ss_applet_cmd *cmd, const uint8_t *data,
-					size_t lc)
+					size_t lc, bool dm)
 {
 	const uint8_t *val[6];
 	uint8_t len[6];
 	struct ss_applet_instance inst;
-	struct sd_ref to;
-	uint8_t a[SS_APPLET_AID_MAX];
+	struct sd_ref to, from;
+	uint8_t a[SS_APPLET_AID_MAX], tail[3 * (1 + SS_APPLET_AID_MAX)];
+	size_t t;
 	size_t al = 0;
 	const struct ss_applet_module *m;
 	unsigned int i;
 	bool found = false;
 	int idx, rec;
 
-	if (!lv_split(data, lc, val, len, 6) || !aid_len_valid(len[0]) || len[1] || !aid_len_valid(len[2]) || len[3] ||
-	    len[4] || len[5])
+	if (!lv_split(data, lc, val, len, 6) || !aid_len_valid(len[0]) || len[1] || !aid_len_valid(len[2]) || len[3])
 		return SS_SW_ERR_DATA;
+	/* the Extradition Token (C.4.4) */
+	if (dm || len[5]) {
+		uint16_t sw = dm_token_verify(cmd->p1, cmd->p2, data, (size_t)(val[5] - data) - 1, val[5], len[5]);
+
+		if (sw != SS_SW_OK)
+			return sw;
+	}
 	if (sd_find(&to, val[0], len[0]) < 0)
 		return SS_SW_ERR_REF_NOT_FOUND;
+	{
+		/* the security domain the application or load file leaves */
+		struct ss_applet_instance cur;
+		int r = ss_applet_registry_find(val[2], len[2], &cur) >= 0 ? sd_of(&cur) : elf_sd_rec(val[2], len[2]);
+
+		if (sd_load(&from, r) < 0)
+			sd_isd(&from);
+	}
 
 	idx = ss_applet_registry_find(val[2], len[2], &inst);
 	if (idx >= 0) {
@@ -2945,8 +3366,11 @@ static uint16_t install_for_extradition(const struct sd_ref *sd, struct ss_apple
 			return SS_SW_ERR_NO_SPACE;
 	}
 	SS_LOGP(SADMIN, LINFO, "%s extradited to %s\n", ss_hexdump(val[2], len[2]), ss_hexdump(to.aid, to.aid_len));
-	cmd->rsp[0] = 0x00;
-	cmd->rsp_len = 1;
+	/* the Extradition Receipt (C.5.3) */
+	t = dm_lv(tail, from.aid, from.aid_len);
+	t += dm_lv(tail + t, val[2], len[2]);
+	t += dm_lv(tail + t, to.aid, to.aid_len);
+	dm_response(cmd, dm, NULL, 0, tail, t);
 	return SS_SW_OK;
 }
 
@@ -2959,13 +3383,13 @@ static uint16_t install(struct ss_context *ctx, struct isd_session *isd, struct 
 	case 0x02:
 		return install_for_load(isd, cmd, data, lc);
 	case 0x04:
-		return install_for_install(ctx, &isd->sd, cmd, data, lc, false);
+		return install_for_install(ctx, &isd->sd, cmd, data, lc, false, isd->dm);
 	case 0x0C:
-		return install_for_install(ctx, &isd->sd, cmd, data, lc, true);
+		return install_for_install(ctx, &isd->sd, cmd, data, lc, true, isd->dm);
 	case 0x08:
-		return install_for_make_selectable(ctx, &isd->sd, cmd, data, lc);
+		return install_for_make_selectable(ctx, &isd->sd, cmd, data, lc, isd->dm);
 	case 0x10:
-		return install_for_extradition(&isd->sd, cmd, data, lc);
+		return install_for_extradition(&isd->sd, cmd, data, lc, isd->dm);
 	case 0x20:
 		return install_for_personalization(isd, cmd, data, lc);
 	default:
@@ -2973,6 +3397,55 @@ static uint16_t install(struct ss_context *ctx, struct isd_session *isd, struct 
 		 * commands */
 		return SS_SW_ERR_P1P2_INCORRECT;
 	}
+}
+
+/* The Load File in LOAD blocks (11.6.2.3): DAP blocks ('E2') and the Load
+ * File Data Block ('C4'), whose value goes into the hash; false for
+ * another tag or a length that cannot be */
+static bool lf_feed(struct isd_session *isd, const uint8_t *d, size_t len)
+{
+	size_t take, need, vlen, k;
+
+	while (len) {
+		if (isd->lf_left) {
+			take = len < isd->lf_left ? len : isd->lf_left;
+			if (isd->lf_in_c4) {
+				ss_sha1_update(&isd->lf_sha1, d, take);
+				ss_sha256_update(&isd->lf_sha256, d, take);
+			}
+			isd->lf_left -= take;
+			d += take;
+			len -= take;
+			continue;
+		}
+		isd->lf_hdr[isd->lf_hdr_len++] = *d++;
+		len--;
+		if (isd->lf_hdr_len < 2)
+			continue;
+		if (isd->lf_hdr[0] != TAG_LOAD_FILE_DATA_BLOCK && isd->lf_hdr[0] != TAG_DAP_BLOCK)
+			return false;
+		need = isd->lf_hdr[1] < 0x80 ? 2 : 2 + (size_t)(isd->lf_hdr[1] & 0x7F);
+		if (need > sizeof(isd->lf_hdr) || isd->lf_hdr[1] == 0x80)
+			return false;
+		if (isd->lf_hdr_len < need)
+			continue;
+		if (isd->lf_hdr[1] < 0x80) {
+			vlen = isd->lf_hdr[1];
+		} else {
+			vlen = 0;
+			for (k = 2; k < need; k++)
+				vlen = vlen << 8 | isd->lf_hdr[k];
+		}
+		isd->lf_in_c4 = isd->lf_hdr[0] == TAG_LOAD_FILE_DATA_BLOCK;
+		if (isd->lf_in_c4) {
+			if (isd->lf_seen_c4)
+				return false;
+			isd->lf_seen_c4 = true;
+		}
+		isd->lf_left = vlen;
+		isd->lf_hdr_len = 0;
+	}
+	return true;
 }
 
 static uint16_t load(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
@@ -2987,6 +3460,28 @@ static uint16_t load(struct isd_session *isd, struct ss_applet_cmd *cmd, const u
 		isd->load_pending = false;
 		return SS_SW_ERR_P1P2_INCORRECT;
 	}
+	/* a delegated load: the Load File Data Block as its hash says, before
+	 * the last block goes to the loader */
+	if (isd->load_dm) {
+		if (!lf_feed(isd, data, lc)) {
+			isd->load_pending = false;
+			return SS_SW_ERR_DATA;
+		}
+		if (last) {
+			uint8_t h[SS_SHA256_LEN];
+
+			if (isd->lfdbh_len == SS_SHA1_LEN)
+				ss_sha1_final(&isd->lf_sha1, h);
+			else
+				ss_sha256_final(&isd->lf_sha256, h);
+			if (!isd->lf_seen_c4 || isd->lf_left || isd->lf_hdr_len ||
+			    memcmp(h, isd->lfdbh, isd->lfdbh_len)) {
+				SS_LOGP(SADMIN, LERROR, "Delegated Management: Load File Data Block Hash wrong\n");
+				isd->load_pending = false;
+				return SS_SW_ERR_DATA;
+			}
+		}
+	}
 	sw = l->load_block(cmd->p2, last, data, lc);
 	if (sw != SS_SW_OK || last)
 		isd->load_pending = false;
@@ -2997,9 +3492,16 @@ static uint16_t load(struct isd_session *isd, struct ss_applet_cmd *cmd, const u
 	if (last && elf_sd_set(isd->load_elf, isd->load_elf_len, &isd->load_sd) < 0)
 		return SS_SW_ERR_NO_SPACE;
 	isd->load_next_block++;
+	/* '00' for a block before the last one (11.6.3.1) */
+	cmd->rsp[0] = 0x00;
+	cmd->rsp_len = 1;
 	if (last) {
-		cmd->rsp[0] = 0x00;
-		cmd->rsp_len = 1;
+		/* the Load Receipt (C.5.1) */
+		uint8_t tail[2 * (1 + SS_APPLET_AID_MAX)];
+		size_t t = dm_lv(tail, isd->load_elf, isd->load_elf_len);
+
+		t += dm_lv(tail + t, isd->load_sd.aid, isd->load_sd.aid_len);
+		dm_response(cmd, isd->load_dm, isd->load_token_id, isd->load_token_id_len, tail, t);
 	}
 	return SS_SW_OK;
 }
@@ -3032,25 +3534,63 @@ static bool instance_of_elf(const struct ss_applet_instance *inst, const uint8_t
 }
 
 static uint16_t delete_object(struct ss_applet_session *s, const struct sd_ref *sd, struct ss_applet_cmd *cmd,
-			      const uint8_t *data, size_t lc)
+			      const uint8_t *data, size_t lc, bool dm)
 {
 	struct ss_applet_instance inst;
 	const struct ss_applet_module *elf = NULL, *m;
 	const struct ss_applet_loader *l;
 	const uint8_t *aid;
-	size_t aid_len;
+	uint8_t del_token_id[16];
+	size_t aid_len, del_token_id_len;
 	uint16_t sw;
 	unsigned int i;
 	int idx, n;
 
 	if (cmd->p1 != 0x00 || (cmd->p2 != 0x00 && cmd->p2 != 0x80))
 		return SS_SW_ERR_P1P2_INCORRECT;
-	/* '4F' AID, possibly followed by a delete token (ignored: no delegated
-	 * management) */
+	/* '4F' AID, then possibly the Control Reference Template for Digital
+	 * Signature ('B6') and the Delete Token ('9E', table 11-23) */
 	if (lc < 2 || data[0] != 0x4F || !aid_len_valid(data[1]) || (size_t)data[1] + 2 > lc)
 		return SS_SW_ERR_DATA;
 	aid = data + 2;
 	aid_len = data[1];
+	{
+		size_t pos = 2 + aid_len, l, crt_at = 0, crt_len = 0, token_at = 0, token_len = 0, signed_len = lc;
+
+		if (pos < lc && data[pos] == TAG_CRT_DS) {
+			pos++;
+			if (!ber_length(data, lc, &pos, &crt_len) || pos + crt_len > lc)
+				return SS_SW_ERR_DATA;
+			crt_at = pos;
+			pos += crt_len;
+		}
+		if (pos < lc && data[pos] == TAG_DELETE_TOKEN) {
+			signed_len = pos;
+			pos++;
+			if (!ber_length(data, lc, &pos, &token_len) || pos + token_len > lc)
+				return SS_SW_ERR_DATA;
+			token_at = pos;
+			pos += token_len;
+		}
+		if (pos != lc)
+			return SS_SW_ERR_DATA;
+		/* the Delete Token (C.4.6) */
+		if (dm || token_at) {
+			sw = dm_token_verify(cmd->p1, cmd->p2, data, signed_len, token_at ? data + token_at : NULL,
+					     token_len);
+			if (sw != SS_SW_OK)
+				return sw;
+		}
+		del_token_id_len = 0;
+		if (crt_at) {
+			const uint8_t *id = tlv_find(data + crt_at, crt_len, TAG_TOKEN_ID, &l);
+
+			if (id && l <= sizeof(del_token_id)) {
+				memcpy(del_token_id, id, l);
+				del_token_id_len = l;
+			}
+		}
+	}
 
 	if (aid_len == sizeof(ss_gp_isd_aid) && !memcmp(aid, ss_gp_isd_aid, aid_len))
 		return SS_SW_ERR_CONDITIONS;
@@ -3126,8 +3666,10 @@ static uint16_t delete_object(struct ss_applet_session *s, const struct sd_ref *
 		sw = SS_SW_ERR_MEMORY;
 done:
 	if (sw == SS_SW_OK) {
-		cmd->rsp[0] = 0x00;
-		cmd->rsp_len = 1;
+		/* the Delete Receipt (C.5.5) */
+		uint8_t tail[1 + SS_APPLET_AID_MAX];
+
+		dm_response(cmd, dm, del_token_id, del_token_id_len, tail, dm_lv(tail, aid, aid_len));
 	}
 	return sw;
 }
@@ -3755,10 +4297,14 @@ uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cm
 			isd->perso = false;
 		/* card content management by a Supplementary Security
 		 * Domain: PERSONALIZED, with the Authorized Management
-		 * privilege (Delegated Management is not supported) */
+		 * privilege, or with Delegated Management and its tokens
+		 * (9.3.2) */
+		isd->dm = isd->sd.rec >= 0 && !(isd->sd.privileges[1] & SS_GP_PRIV2_AM) &&
+			  (isd->sd.privileges[0] & SS_GP_PRIV_DM);
 		if (isd->sd.rec >= 0 && (cmd->ins == INS_INSTALL || cmd->ins == INS_LOAD || cmd->ins == INS_DELETE) &&
 		    (isd->sd.lifecycle != SS_GP_SD_PERSONALIZED ||
-		     (!(isd->sd.privileges[1] & SS_GP_PRIV2_AM) && !(cmd->ins == INS_INSTALL && cmd->p1 == 0x20)))) {
+		     (!(isd->sd.privileges[1] & SS_GP_PRIV2_AM) && !isd->dm &&
+		      !(cmd->ins == INS_INSTALL && cmd->p1 == 0x20)))) {
 			isd->load_pending = false;
 			sw = SS_SW_ERR_CONDITIONS;
 			break;
@@ -3781,7 +4327,7 @@ uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cm
 			sw = load(isd, cmd, data, lc);
 			break;
 		case INS_DELETE:
-			sw = delete_object(s, &isd->sd, cmd, data, lc);
+			sw = delete_object(s, &isd->sd, cmd, data, lc, isd->dm);
 			break;
 		case INS_STORE_DATA:
 			sw = store_data(isd, cmd, data, lc);

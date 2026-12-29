@@ -877,7 +877,7 @@ int main(void)
 		    "00"
 		    "00",
 		    "00", 0x9000);
-	host_expect(&h2, "LOAD block 0", 0xe8, 0x00, 0x00, "a0000000", NULL, 0x9000);
+	host_expect(&h2, "LOAD block 0", 0xe8, 0x00, 0x00, "a0000000", "00", 0x9000);
 	host_expect(&h2, "LOAD block 1 (last)", 0xe8, 0x80, 0x01, "ee010101", "00", 0x9000);
 	assert(blocks == 2);
 	host_expect(&h2, "INSTALL loaded module", 0xe6, 0x0c, 0x00,
