@@ -208,7 +208,8 @@ What the card does
   files (compact format 2.1 to 2.3) loaded through the ISD, linked by token against
   `java.lang`, `javacard.framework`, `javacard.security`, `javacardx.crypto` and the
   optional packages `javacardx.framework.util` (with `intx`), `javacardx.framework.math`,
-  `javacardx.framework.time` and `javacardx.security.util` implemented in C (all algorithms of the API 3.2, SM2, SM3 and SM4 included), and the file
+  `javacardx.framework.tlv`, `javacardx.framework.string`, `javacardx.framework.time` and
+  `javacardx.security.util` implemented in C (all algorithms of the API 3.2, SM2, SM3 and SM4 included), and the file
   access API of ETSI TS 102 241 (`uicc.access` with the BER-TLV and administrative views) on the
   access domains given at INSTALL, and the toolkit of TS 102 241 (`uicc.toolkit`: the registry,
   the system handlers, applets triggered on their events and waiting in
@@ -257,8 +258,8 @@ What the card does
   ALWAYS, no access), independent of the PIN states at the terminal interface; also
   RETRIEVE DATA and SET DATA of BER-TLV files.
 
-**Not there (yet)**: of the Java Card platform the optional packages `javacardx.framework.tlv`,
-`javacardx.framework.string`, `javacardx.framework.nio`, `javacardx.framework.event`,
+**Not there (yet)**: of the Java Card platform the optional packages `javacardx.framework.nio`,
+`javacardx.framework.event`,
 `javacardx.biometry`, `javacardx.external` and `javacardx.security.cert`, `.derivation`; more than one
 card-owned BIP channel of the same kind at a time, eUICC (SGP.22/32); of Delegated Management RSA and
 ECC tokens and receipts, INSTALL [for registry update]; of Amendment A the Pull Model, Scenario #2.A,

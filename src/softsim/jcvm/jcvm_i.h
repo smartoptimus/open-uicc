@@ -452,6 +452,8 @@ enum jc_exc {
 	/* the optional packages (jc_x.c) */
 	JC_EXC_UTIL,
 	JC_EXC_DATETIME,
+	JC_EXC_TLV,
+	JC_EXC_STRING,
 	JC_EXC_COUNT
 };
 
@@ -561,6 +563,10 @@ extern const struct jc_native jc_natives_usim[];
 /* the optional packages: javacardx.framework.util, .util.intx, .math,
  * .time, javacardx.security.util (jc_x.c) */
 extern const struct jc_native jc_natives_x[];
+/* javacardx.framework.tlv (jc_tlv.c), javacardx.framework.string
+ * (jc_string.c) */
+extern const struct jc_native jc_natives_tlv[];
+extern const struct jc_native jc_natives_string[];
 /* JCSystem.makeTransient<type>Array, makeArrayView of a type for other
  * classes (jc_framework.c) */
 int jc_make_transient_array(struct jc_vm *vm, jc_word *a, jc_word *r, uint8_t type);

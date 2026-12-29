@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+# tests/javacard XT: the optional packages javacardx.framework.tlv and
+# javacardx.framework.string. Each command runs a series of calls (a number
+# 'A0' and up before each): their results, an exception as 'EE', its class
+# (0A TLVException, 0B StringException, 05 another CardRuntimeException, 06
+# ArithmeticException, 07 ArrayIndexOutOfBoundsException, 08
+# NullPointerException, 09 another) and its reason. Answers of the
+# reference implementation, but where it contradicts the specification:
+# StringUtil.parseLongInteger of the largest long in decimal (its value
+# here).
+load xt
+install F055494343E0 F055494343E001 F055494343E001
+select 00A4040007F055494343E001
+tags 0010000000
+tlv-static 0011000000
+primitive 0012000000
+constructed 0013000000
+lengths 0017000000
+strings1 0014000000
+strings2 0015000000
+strings3 0016000000
+strings4 0018000000
+delete F055494343E0

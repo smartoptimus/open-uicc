@@ -42,10 +42,10 @@ EXPORTS=$EXP/api_export_files_3.0.5
 # NamedParameterSpec), the others that of 3.0.5
 javac -g -source 8 -target 8 -nowarn -cp "$API" -d "$OUT/classes" \
 	$(find "$HERE/src" -name '*.java' ! -path '*/crypto/*' ! -path '*/uicc/*' ! -path '*/toolkit/*' ! -path '*/gp/*' ! -path '*/usat/*' \
-		! -path '*/sim/*' ! -path '*/x/*') 2>&1 |
+		! -path '*/sim/*' ! -path '*/x/*' ! -path '*/xt/*') 2>&1 |
 	grep -v '^warning\|^Note\|^Picked up\|^[0-9]* warning' || true
 javac -g -source 8 -target 8 -nowarn -cp "$JC_TOOLS/lib/api_classic-3.2.0.jar" -d "$OUT/classes32" \
-	$(find "$HERE/src" -name '*.java' \( -path '*/crypto/*' -o -path '*/x/*' \)) 2>&1 |
+	$(find "$HERE/src" -name '*.java' \( -path '*/crypto/*' -o -path '*/x/*' -o -path '*/xt/*' \)) 2>&1 |
 	grep -v '^warning\|^Note\|^Picked up\|^[0-9]* warning' || true
 # the uicc and toolkit applets: the API of 3.2 and the uicc API of TS 102 241
 javac -g -source 8 -target 8 -nowarn -cp "$JC_TOOLS/lib/api_classic-3.2.0.jar:$UICC_API/uicc-api-for-java-card-REL-17_5.jar" \
@@ -84,6 +84,9 @@ sh "$JC_TOOLS/bin/converter.sh" -nobanner -classdir "$OUT/classes32" -exportpath
 sh "$JC_TOOLS/bin/converter.sh" -nobanner -i -classdir "$OUT/classes32" -exportpath "$EXP/api_export_files_3.2.0" \
 	-out CAP EXP -d "$OUT/cap" -target 3.2.0 -applet 0xF0:0x55:0x49:0x43:0x43:0xD0:0x01 org.openuicc.jctest.x.X \
 	org.openuicc.jctest.x 0xF0:0x55:0x49:0x43:0x43:0xD0 1.0 2>&1 | grep -v '^Picked up' || true
+sh "$JC_TOOLS/bin/converter.sh" -nobanner -classdir "$OUT/classes32" -exportpath "$EXP/api_export_files_3.2.0" \
+	-out CAP EXP -d "$OUT/cap" -target 3.2.0 -applet 0xF0:0x55:0x49:0x43:0x43:0xE0:0x01 org.openuicc.jctest.xt.XT \
+	org.openuicc.jctest.xt 0xF0:0x55:0x49:0x43:0x43:0xE0 1.0 2>&1 | grep -v '^Picked up' || true
 sh "$JC_TOOLS/bin/converter.sh" -nobanner -i -classdir "$OUT/classes32" \
 	-exportpath "$EXP/api_export_files_3.2.0:$UICC_API/exp" -out CAP EXP -d "$OUT/cap" -target 3.2.0 \
 	-applet 0xF0:0x55:0x49:0x43:0x43:0x60:0x01 org.openuicc.jctest.uicc.Uicc org.openuicc.jctest.uicc \
@@ -141,6 +144,6 @@ python3 -I "$HERE/../jcvm/cap2c.py" \
 	cap_client="$(cap jctest/client)" cap_ints="$(cap jctest/ints)" cap_crypto="$(cap jctest/crypto)" \
 	cap_uicc="$(cap jctest/uicc)" cap_toolkit="$(cap jctest/toolkit)" cap_gp="$(cap jctest/gp)" \
 	cap_usat="$(cap jctest/usat)" cap_sim="$(cap jctest/sim)" cap_ext="$(cap jctest/ext)" \
-	cap_rmi="$(cap jctest/rmi)" cap_x="$(cap jctest/x)" \
+	cap_rmi="$(cap jctest/rmi)" cap_x="$(cap jctest/x)" cap_xt="$(cap jctest/xt)" \
 	> "$HERE/../jcvm/caps.h"
 clang-format -i "$HERE/../jcvm/caps.h"

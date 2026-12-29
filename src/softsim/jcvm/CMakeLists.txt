@@ -23,6 +23,8 @@ add_library(jcvm STATIC
 	jc_gp.c
 	jc_usim.c
 	jc_x.c
+	jc_tlv.c
+	jc_string.c
 	jc_store.c
 )
 

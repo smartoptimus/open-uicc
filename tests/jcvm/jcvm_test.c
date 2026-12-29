@@ -86,6 +86,7 @@ static const struct {
 	{ "ext", cap_ext, sizeof(cap_ext) },
 	{ "rmi", cap_rmi, sizeof(cap_rmi) },
 	{ "x", cap_x, sizeof(cap_x) },
+	{ "xt", cap_xt, sizeof(cap_xt) },
 };
 
 #ifdef JCVM_TEST_SUSPEND
@@ -131,7 +132,8 @@ static const char *const scripts[] = { "basic",
 				       "gp_api",
 				       "ext",
 				       "rmi",
-				       "javacardx" };
+				       "javacardx",
+				       "javacardx_tlv" };
 #endif
 
 static size_t unhex(uint8_t *out, size_t max, const char *s)

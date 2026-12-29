@@ -867,3 +867,13 @@ CC BY-SA 4.0.
   of the reference implementation, except two places where it contradicts the
   specification (listed in `tests/javacard/README.md`); the scripts `ext` and `rmi` delete
   their packages at the end.
+- The optional packages `javacardx.framework.tlv` (`jc_tlv.c`: BERTag, PrimitiveBERTag,
+  ConstructedBERTag, BERTLV, PrimitiveBERTLV, ConstructedBERTLV and TLVException, the
+  static methods on byte arrays and the objects holding their tags and contained TLVs by
+  reference, arrays made larger as needed; tags of up to 3 bytes, lengths written as the
+  reference implementation writes them) and `javacardx.framework.string` (`jc_string.c`:
+  StringUtil on UTF-8 with ill-formed sequences as single code points, Basic Latin case
+  mappings, decimal and hexadecimal numbers, the encodings UTF-8 and UCS-2, and
+  StringException). Tests: the applet XT of `tests/javacard` and the script
+  `javacardx_tlv` with the answers of the reference implementation, except one place where
+  it contradicts the specification.

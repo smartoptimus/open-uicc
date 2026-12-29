@@ -53,6 +53,8 @@ static const char *const exc_class[JC_EXC_COUNT] = {
 	[JC_EXC_SERVICE] = "javacard/framework/service/ServiceException",
 	[JC_EXC_UTIL] = "javacardx/framework/util/UtilException",
 	[JC_EXC_DATETIME] = "javacardx/framework/time/DateTimeException",
+	[JC_EXC_TLV] = "javacardx/framework/tlv/TLVException",
+	[JC_EXC_STRING] = "javacardx/framework/string/StringException",
 };
 
 const char *jc_exc_class_name(enum jc_exc e)
