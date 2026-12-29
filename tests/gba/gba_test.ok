@@ -39,4 +39,36 @@ ISIM: NAF derivation, its own Ks: 9000
 SELECT EF.GBANL of the ISIM: 9000
 ISIM EF.GBANL record 1: 9000
 ISIM: context 2 (HTTP Digest): not supported: 9864
+SELECT ADF.USIM for LKE: 9000
+LKE, no Ks_int_NAF of the NAF Key Centre: data: 62f3
+LKE, no Ks_int_NAF of the NAF Key Centre: response: 6a88
+SELECT EF.GBABP for LKE: 9000
+UPDATE BINARY EF.GBABP: B-TID of the second bootstrapping: 9000
+NAF Derivation Mode for the NAF Key Centre: 9000
+LKE Key Derivation, a wrong request MAC: data: 62f3
+LKE Key Derivation, a wrong request MAC: response: 9862
+LKE Key Availability Check before: data: 62f3
+LKE Key Availability Check before: response: 6a88
+LKE Key Derivation: data: 62f3
+LKE Key Derivation: response: 9000
+LKE Key Availability Check: data: 62f3
+LKE Key Availability Check: response: 9000
+LKE Key Availability Check, another RANDx: data: 62f3
+LKE Key Availability Check, another RANDx: response: 6a88
+LKE Key Derivation, application 0: data: 62f3
+LKE Key Derivation, application 0: response: 9000
+LKE Key Derivation, application 1: data: 62f3
+LKE Key Derivation, application 1: response: 9000
+LKE Key Derivation, application 2: data: 62f3
+LKE Key Derivation, application 2: response: 9000
+LKE Key Derivation, application 3: data: 62f3
+LKE Key Derivation, application 3: response: 9000
+LKE: the first key replaced: data: 62f3
+LKE: the first key replaced: response: 6a88
+LKE: the second one kept: data: 62f3
+LKE: the second one kept: response: 9000
+LKE: the response before the data: 6985
+LKE: another tag: 6a80
+ODD AUTHENTICATE in the ADF with P2 '00': 6b00
+ODD AUTHENTICATE, MBMS context: not supported: 9864
 done

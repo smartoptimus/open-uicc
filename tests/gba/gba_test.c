@@ -11,7 +11,11 @@
  *   with the NAF_ID and the B-TID the ME wrote into EF.GBABP, the record of
  *   the NAF_ID again, a free one, the one used least recently;
  * - the ISIM with its own Ks and the MAC modification with SHA-1;
- * - wrong lengths and tags, the contexts VGCS/VBS and HTTP Digest ('9864').
+ * - wrong lengths and tags, the contexts VGCS/VBS and HTTP Digest ('9864');
+ * - Local Key Establishment (uicc_lke.c, TS 33.110) with the ODD
+ *   AUTHENTICATE: Key Derivation with the Ks_int_NAF of the NAF Key Centre,
+ *   a wrong request MAC ('9862'), Key Availability Check, the least
+ *   recently used Ks_local replaced.
  *
  * The commands and the answers come from gen_vectors.py.
  */

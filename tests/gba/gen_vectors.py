@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: CC-BY-SA-4.0
-"""Vectors of tests/gba: GBA_U of the USIM and the ISIM of the test profile
+"""Vectors of tests/gba: GBA_U and the Local Key Establishment (TS 33.110)
+of the USIM and the ISIM of the test profile
 (3GPP TS 31.102 7.1.1.4, 7.1.1.5, TS 31.103 7.1.1.2, 7.1.1.3), as a BSF, a
 NAF and a terminal see them.
 
@@ -216,6 +217,82 @@ naf("ISIM: NAF derivation, its own Ks", iks, rand3, NAF1)
 step("SELECT EF.GBANL of the ISIM", "00a4000c026fd7")
 read_record("ISIM EF.GBANL record 1", 1, gbanl(NAF1, b""))
 step("ISIM: context 2 (HTTP Digest): not supported", "008800820100", "9864")
+
+
+
+# ------------------------------------- Local Key Establishment (TS 33.110)
+# with the Ks_int_NAF of the NAF Key Centre (USIM, after its bootstrapping
+# with rand2) and the ICCID of the profile
+ICCID = bytes.fromhex("00112233445566778899")  # the content of EF.ICCID
+NAFKC = b"nafkc.example.org" + bytes.fromhex("0100000002")
+
+
+def tlv(t, v):
+    return bytes([t, len(v)]) + v
+
+
+def odd(name, p2, obj, rsp_obj=None, sw="9000"):
+    """ODD AUTHENTICATE: the data object in one block ('62F3'), then the
+    first block of the response"""
+    step(name + ": data", bytes([0x00, 0x89, 0x80, p2]) + lv(obj), "62f3")
+    want = (rsp_obj.hex() if rsp_obj else "") + sw
+    step(name + ": response", bytes([0x00, 0x89, 0xa0, p2, 0x00]), want)
+
+
+def key_id(terminal=b"IMEI012345", t_app=b"platform", u_app=b"platform", randx=bytes(range(0xE0, 0xF0))):
+    return terminal, t_app, u_app, randx
+
+
+def lke_derive(name, ks_int, btid, kid, limit, p2=0x86, mac_ok=True):
+    terminal, t_app, u_app, randx = kid
+    ks_local = kdf(ks_int, 0x01, btid, terminal, ICCID, t_app, u_app, randx, limit)
+    mac = hmac.new(ks_local, NAFKC + terminal + ICCID + t_app + u_app + randx + limit, hashlib.sha256).digest()[:16]
+    if not mac_ok:
+        mac = bytes([mac[0] ^ 1]) + mac[1:]
+    a0 = tlv(0x83, NAFKC) + tlv(0x84, terminal) + tlv(0x85, t_app) + tlv(0x86, u_app) + tlv(0x87, randx)
+    obj = tlv(0x73, tlv(0x80, b"\x01") + tlv(0x81, limit) + tlv(0x82, mac) + tlv(0xA0, a0))
+    if not mac_ok:
+        odd(name, p2, obj, None, "9862")
+        return
+    ok = hmac.new(ks_local, b"verification successful", hashlib.sha256).digest()[:16]
+    odd(name, p2, obj, tlv(0x73, tlv(0x80, b"\xdb") + tlv(0x82, ok)))
+
+
+def lke_check(name, kid, found=True, p2=0x86):
+    terminal, t_app, u_app, randx = kid
+    a0 = tlv(0x83, NAFKC) + tlv(0x84, terminal) + tlv(0x85, t_app) + tlv(0x86, u_app) + tlv(0x87, randx)
+    obj = tlv(0x73, tlv(0x80, b"\x02") + tlv(0xA0, a0))
+    odd(name, p2, obj, tlv(0x73, tlv(0x80, b"\xdb")) if found else None, "9000" if found else "6a88")
+
+
+step("SELECT ADF.USIM for LKE", "00a4040c10" + USIM_AID.hex())
+limit = bytes(range(0x10, 0x20))
+step("LKE, no Ks_int_NAF of the NAF Key Centre: data", "00898086" + lv(tlv(0x73, tlv(0x80, b"\x01") + tlv(
+    0x81, limit) + tlv(0x82, bytes(16)) + tlv(0xA0, tlv(0x83, NAFKC) + tlv(0x84, b"IMEI012345") + tlv(
+        0x85, b"platform") + tlv(0x86, b"platform") + tlv(0x87, bytes(16))))).hex(), "62f3")
+step("LKE, no Ks_int_NAF of the NAF Key Centre: response", "0089a08600", "6a88")
+# the ME derives the NAF specific keys of the NAF Key Centre, then writes the
+# B-TID of the bootstrapping with rand2
+btid2 = base64.b64encode(rand2) + b"@bsf.example.org"
+step("SELECT EF.GBABP for LKE", "00a4000c026fd6")
+step("UPDATE BINARY EF.GBABP: B-TID of the second bootstrapping",
+     "00d60000" + lv(lv(rand2) + lv(btid2) + lv(life)).hex())
+naf("NAF Derivation Mode for the NAF Key Centre", ks2, rand2, NAFKC)
+ks_int = kdf(ks2, 0x01, b"gba-u", rand2, IMPI, NAFKC)
+lke_derive("LKE Key Derivation, a wrong request MAC", ks_int, btid2, key_id(), limit, mac_ok=False)
+lke_check("LKE Key Availability Check before", key_id(), found=False)
+lke_derive("LKE Key Derivation", ks_int, btid2, key_id(), limit)
+lke_check("LKE Key Availability Check", key_id())
+lke_check("LKE Key Availability Check, another RANDx", key_id(randx=bytes(16)), found=False)
+# five keys on a card that keeps four: the least recently used one goes
+for i in range(4):
+    lke_derive("LKE Key Derivation, application %d" % i, ks_int, btid2, key_id(u_app=b"app%d" % i), limit)
+lke_check("LKE: the first key replaced", key_id(), found=False)
+lke_check("LKE: the second one kept", key_id(u_app=b"app0"))
+step("LKE: the response before the data", "0089a08600", "6985")
+step("LKE: another tag", "0089808605" + "5303800101", "6a80")
+step("ODD AUTHENTICATE in the ADF with P2 '00'", "0089800005" + "7303800101", "6b00")
+step("ODD AUTHENTICATE, MBMS context: not supported", "0089808505" + "5303800101", "9864")
 
 print("/* SPDX-License-Identifier: CC-BY-SA-4.0 */")
 print("/* made by gen_vectors.py: name, command, response (data and SW) */")

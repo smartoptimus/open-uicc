@@ -1,6 +1,6 @@
 SELECT ADF.ISIM: 9000
 AUTHENTICATE with an EAP packet outside a DF_EAP: 6b00
-AUTHENTICATE ODD outside a DF_EAP: 6985
+AUTHENTICATE ODD outside a DF_EAP: 6b00
 SELECT DF_EAP of EAP-AKA (5f40): 9000
 EF.EAPSTATUS: no authentication started: 9000
 EF.PUId: 9000

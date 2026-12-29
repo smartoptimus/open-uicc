@@ -71,6 +71,7 @@ struct ss_btlv_tag_pointer {
 
 /*! Logical channel through which we communicate with an external application */
 struct ss_uicc_eap;
+struct ss_uicc_auth_odd;
 
 struct ss_lchan {
 	/* Number of the lchan */
@@ -112,6 +113,10 @@ struct ss_lchan {
 
 	/* EAP client of a DF_EAP (uicc_eap.c), NULL when none runs */
 	struct ss_uicc_eap *eap;
+
+	/* ODD AUTHENTICATE of a security context of the USIM or the ISIM
+	 * (uicc_auth_odd.c), NULL when none runs */
+	struct ss_uicc_auth_odd *auth_odd;
 };
 
 /*! Mark key reference ref verified: bit ref % 8 of byte ref / 8. */

@@ -15,6 +15,7 @@
 #include <open-uicc/softsim/utils.h>
 #include "access.h"
 #include "uicc_lchan.h"
+#include "uicc_auth_odd.h"
 #include "uicc_eap.h"
 #include "applet.h"
 #include "fs.h"
@@ -49,6 +50,7 @@ static void lchan_clear(struct ss_lchan *lchan)
 	ss_uicc_btlv_abort(lchan);
 	ss_applet_deselect(lchan);
 	ss_uicc_eap_free(lchan);
+	ss_uicc_auth_odd_free(lchan);
 	if (lchan->fs_path.next)
 		ss_path_reset(&lchan->fs_path);
 	if (lchan->adf_path.next)

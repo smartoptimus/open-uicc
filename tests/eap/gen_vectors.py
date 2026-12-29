@@ -339,7 +339,8 @@ def reid(identity, counter):
 
 step("SELECT ADF.ISIM", "00a4040c10" + ISIM_AID.hex())
 step("AUTHENTICATE with an EAP packet outside a DF_EAP", "0088000005" + ident_req(1).hex() + "00", "6b00")
-step("AUTHENTICATE ODD outside a DF_EAP", "0089800007530501010005" + "01", "6985")
+# in the ADF the contexts of TS 31.103 7.1.2: P2 '00' is none
+step("AUTHENTICATE ODD outside a DF_EAP", "0089800007530501010005" + "01", "6b00")
 
 # ===================================================================== EAP-AKA
 AKA_ID = b"0" + IMSI.encode() + b"@" + REALM_WLAN

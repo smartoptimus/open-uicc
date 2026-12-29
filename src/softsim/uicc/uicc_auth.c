@@ -36,6 +36,7 @@
 #include "fs_utils.h"
 #include "sw.h"
 #include "uicc_auth.h"
+#include "uicc_auth_odd.h"
 #include "uicc_eap.h"
 #include "uicc_gba.h"
 #include "uicc_lchan.h"
@@ -61,9 +62,13 @@
 
 /* Service 27 of the UST: byte 4, bit b3 */
 #define UST_SERVICE_GSM_ACCESS 27
-/* GBA: service 68 of the USIM, 2 of the ISIM */
+/* GBA: service 68 of the USIM, 2 of the ISIM; Local Key Establishment
+ * 76 and 4 besides */
 #define UST_SERVICE_GBA 68
 #define IST_SERVICE_GBA 2
+#define UST_SERVICE_LKE 76
+#define IST_SERVICE_LKE 4
+#define TAG_BER_TLV_DATA 0x73
 
 #define TAG_SUCCESS 0xDB
 #define TAG_SYNC_FAILURE 0xDC
@@ -505,6 +510,22 @@ int ss_uicc_auth_gsm(int app, const uint8_t rand[16], uint8_t sres[4], uint8_t k
 		rc = ss_aka_gsm(&key, rand, sres, kc);
 	ss_memzero(&key, sizeof(key));
 	return rc < 0 ? -1 : 0;
+}
+
+uint8_t ss_uicc_auth_odd_context(const struct ss_lchan *lchan, int app, uint8_t context, uint16_t *sw)
+{
+	*sw = SS_SW_ERR_AUTH_CONTEXT;
+	switch (context) {
+	case SS_AUTH_CTX_LKE:
+		/* TS 31.102 7.1.1.11, TS 31.103 7.1.1.5 */
+		if (app == APP_USIM ? ust_service(lchan, UST_SERVICE_GBA) && ust_service(lchan, UST_SERVICE_LKE) :
+				      table_service(lchan, IST_FID, IST_SERVICE_GBA) &&
+					      table_service(lchan, IST_FID, IST_SERVICE_LKE))
+			return TAG_BER_TLV_DATA;
+		return 0;
+	default:
+		return 0;
+	}
 }
 
 int ss_uicc_auth_cmd_authenticate_even_fn(struct ss_apdu *apdu)

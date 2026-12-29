@@ -19,6 +19,11 @@ struct ss_milenage_result;
 /* the SIM's RUN GSM ALGORITHM (ss_uicc_auth_gsm only) */
 #define SS_AUTH_APP_SIM 2
 
+/* Security contexts of the ODD instruction code (P2 b3..b1, TS 31.102
+ * 7.1.2) */
+#define SS_AUTH_CTX_MBMS 0x05
+#define SS_AUTH_CTX_LKE 0x06
+
 int ss_uicc_auth_cmd_authenticate_even_fn(struct ss_apdu *apdu);
 
 /* For the EAP clients of an application (uicc_eap.c): the application

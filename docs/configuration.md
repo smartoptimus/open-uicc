@@ -93,6 +93,7 @@ values change the behaviour of the card.
 | `3f00/7f20/6f07`, `6f38`, `6fae` | EF.IMSI, EF.SST, EF.Phase | The SIM's IMSI (test profile: the USIM's, 001010000000001), services (1 CHV1 disable, 7 PLMN selector, 17 SPN, 25–27 data download and menu selection, 29 proactive SIM, 38 GPRS), phase `03` (phase 2, PROFILE DOWNLOAD required). EF.LP, EF.Kc, EF.PLMNsel, EF.HPPLMN, EF.SPN, EF.BCCH, EF.ACC, EF.FPLMN, EF.LOCI, EF.AD, EF.KcGPRS, EF.LOCIGPRS hold the values of TS 51.011 for a new card; the access conditions are those of TS 51.011 by records 2, 4 and 5 of the MF's EF.ARR | TS 51.011 §10.3 |
 | `3f00/7ff0/6f07` | EF.IMSI | Subscriber identity | TS 31.102 §4.2.2 |
 | `3f00/7ff0/6f38` | EF.UST | Services of the USIM. Service 27 (GSM access): AUTHENTICATE in the GSM context is refused (`9864`, security context not supported) without it, and the 3G context returns Kc only with it | TS 31.102 §4.2.8, §7.1.2 |
+| `3f00/7ff0/6fdd`, `3f00/7ff1/6fdd` | EF.NAFKCA | The NAF Key Centre of the Local Key Establishment (UST services 68 and 76, IST services 2 and 4): `nafkc.example.org` | TS 31.102 §4.2.87, TS 31.103 §4.2.11 |
 | `3f00/7ff0/6fd6`, `6fda` | EF.GBABP, EF.GBANL | GBA_U of the USIM (UST service 68): RAND of the last bootstrapping (B-TID and key lifetime written by the ME), the NAF_IDs with their B-TID (2 records of 100 bytes) | TS 31.102 §4.2.79, §4.2.83 |
 | `3f00/7ff0/6f38` (services 122–126) | EF.UST | 122 5GS mobility management information, 123 5G security parameters, 124 subscription identifier privacy, 125 SUCI calculated by the USIM (GET IDENTITY answers `6985` without 124 and 125), 126 UAC access identities. The file has 17 bytes (services up to 136) | TS 31.102 §4.2.8, §7.5 |
 | `3f00/7ff0/5fc0/4f0a` | EF.Routing_Indicator | Routing indicator in the SUCI, bytes 1–2 coded as in TS 24.501. Default `F0FF FFFF` = `0` | TS 31.102 §4.4.11.11 |
@@ -680,6 +681,18 @@ free), the record of EF.GBANL, a use counter (4 bytes, the largest is the most r
 the key (32 bytes).
 
 Default: no Ks, SHA-256 for both.
+
+#### `3f00/a024`: Ks_local of the Local Key Establishment
+
+Linear fixed, 4 records of 88 bytes, secret (EF.ARR record 7), written by AUTHENTICATE in
+the Local Key Establishment context, Key Derivation mode (`uicc_lke.c`): application (`00`
+USIM, `01` ISIM, `FF` free), use counter (4 bytes), SHA-256 of the key identifier (NAF_ID,
+Terminal_ID, Terminal_appli_ID, UICC_appli_ID, RANDx, each after its length on two
+bytes), Ks_local (32 bytes), Counter Limit (16 bytes). With all records taken the least
+recently used one is replaced (TS 31.102 7.1.1.11). Every Terminal_appli_ID/UICC_appli_ID
+association and Terminal_ID is authorized (TS 33.110 leaves the policy to the card).
+
+Default: none.
 
 #### `3f00/a020`: key sets of the Supplementary Security Domains
 

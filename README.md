@@ -38,7 +38,10 @@ What the card does
   §7.1.1.5, TS 31.103, TS 33.220): Bootstrapping Mode with the MAC modification of SHA-256
   (or SHA-1 on a card set up for it), Ks kept on the card, RAND in EF.GBABP; NAF
   Derivation Mode with Ks_ext_NAF out and Ks_int_NAF kept, EF.GBANL with the least
-  recently used record replaced.
+  recently used record replaced. GBA-based Local Key Establishment (TS 33.110; the ODD
+  AUTHENTICATE with the data object `73` in blocks): Key Derivation of Ks_local from the
+  Ks_int_NAF of the NAF Key Centre with the request and response MACs, Key Availability
+  Check.
 - DF.5GS and SUCI calculation by the USIM: GET IDENTITY with the null scheme and the
   ECIES profiles A (X25519) and B (P-256) of TS 33.501 Annex C.
 - EAP clients of ETSI TS 102 310 in DF_EAPs of an application (in the test profile

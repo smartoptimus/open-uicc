@@ -742,3 +742,15 @@ CC BY-SA 4.0.
   least recently; `6985` without bootstrapped key material. `ss_aka_ik()` computes IK
   before AUTN is checked. Profile: EF.GBABP and EF.GBANL in ADF.USIM (UST service 68) and
   ADF.ISIM (IST service 2), EF `a023`. Tests: `tests/gba` against a BSF and NAFs in Python.
+- GBA-based Local Key Establishment of the USIM and the ISIM (3GPP TS 31.102 7.1.1.11,
+  7.1.1.12, 7.1.2.6; TS 31.103 7.1.1.5, 7.1.1.6, 7.1.2.5; TS 33.110 5 and Annex A): the ODD
+  AUTHENTICATE in ADF.USIM and ADF.ISIM (`uicc_auth_odd.c`, the data object in blocks as
+  for the EAP clients, which keep it in a DF_EAP) with the context Local Key
+  Establishment. Key Derivation mode: Ks_local = KDF(Ks_int_NAF, B-TID, Terminal_ID, ICCID,
+  Terminal_appli_ID, UICC_appli_ID, RANDx, Counter Limit) with the Ks_int_NAF of the NAF
+  Key Centre and the B-TID of its record of EF.GBANL (`6A88` without), the request MAC
+  checked (`9862`), Ks_local kept in the new internal EF `a024` (the least recently used
+  one replaced), control `DB` and the response MAC; Key Availability Check mode (`6A88`
+  without the key). A Ks_int_NAF in use becomes the most recent one of EF.GBANL. Profile:
+  EF.NAFKCA in both applications, UST service 76, IST service 4, EF `a024`. In an ADF the
+  ODD AUTHENTICATE with P2 `00` is `6B00` (was `6985`). Tests: `tests/gba`, `tests/eap`.

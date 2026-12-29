@@ -7,7 +7,7 @@ static const struct step {
 } steps[] = {
 	{ "SELECT ADF.ISIM", "00a4040c10a0000000871004ffffffff8907090000", "9000" },
 	{ "AUTHENTICATE with an EAP packet outside a DF_EAP", "0088000005010100050100", "6b00" },
-	{ "AUTHENTICATE ODD outside a DF_EAP", "008980000753050101000501", "6985" },
+	{ "AUTHENTICATE ODD outside a DF_EAP", "008980000753050101000501", "6b00" },
 	{ "SELECT DF_EAP of EAP-AKA (5f40)", "00a4000c025f40", "9000" },
 	{ "EF.EAPSTATUS: no authentication started", "00b0820001", "009000" },
 	{ "EF.PUId", "00b0830020", "30303031303130303030303030303031ffffffffffffffffffffffffffffffff9000" },
