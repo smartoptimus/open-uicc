@@ -27,7 +27,9 @@ import uicc.services.highupdatearray.HighUpdateArrayBuilder;
  *   30: card state, content state
  *   31 P1: setCardContentState(P1), then the content state
  *   32 P2 [AID]: getRegistryEntry() (the own one without AID): state,
- *      privileges, isPrivileged(P2), isAssociated(ISD), the AID; 6A88 null
+ *      privileges, isPrivileged(P2), isAssociated(ISD), the AID; 6A88 null;
+ *      P1 '01': isAssociated() of the Supplementary Security Domain
+ *      A00000015153443101 in place of the ISD
  *   33 P1 [AID]: setState(P1) of the entry
  *   34: lockCard(); 35: terminateCard()
  *   36 [bytes]: setATRHistBytes()
@@ -70,6 +72,7 @@ import uicc.services.highupdatearray.HighUpdateArrayBuilder;
  */
 public class Gp extends Applet implements Personalization {
 	private static final byte[] ISD = { (byte) 0xA0, 0x00, 0x00, 0x01, 0x51, 0x00, 0x00, 0x00 };
+	private static final byte[] SSD1 = { (byte) 0xA0, 0x00, 0x00, 0x01, 0x51, 0x53, 0x44, 0x31, 0x01 };
 	private final byte[] perso = new byte[64];
 	private short persoLen;
 	private final byte[] tmp = JCSystem.makeTransientByteArray((short) 64, JCSystem.CLEAR_ON_DESELECT);
@@ -116,7 +119,8 @@ public class Gp extends Applet implements Personalization {
 			buf[0] = e.getState();
 			e.getPrivileges(buf, (short) 1);
 			buf[4] = e.isPrivileged(p2) ? (byte) 1 : (byte) 0;
-			buf[5] = e.isAssociated(new AID(ISD, (short) 0, (byte) ISD.length)) ? (byte) 1 : (byte) 0;
+			buf[5] = e.isAssociated(p1 == 1 ? new AID(SSD1, (short) 0, (byte) SSD1.length)
+					: new AID(ISD, (short) 0, (byte) ISD.length)) ? (byte) 1 : (byte) 0;
 			n = (short) (6 + e.getAID().getBytes(buf, (short) 6));
 			break;
 		case 0x33:

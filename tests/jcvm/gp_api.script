@@ -186,9 +186,21 @@ select 00A4040007F055494343800100
 svc-echo-gone 804D7A0500
 svc-echo-recorded 804D7A0507F0554943438002
 # -- end CVM
+# isAssociated(): an application installed by a Supplementary Security
+# Domain is associated with it, not with the ISD; the SSD with the ISD
+install A0000001515350 A000000151535041 A00000015153443101 - - 800000
+install F05549434380 F0554943438002 F0554943438004 - - 000000 - A00000015153443101
+assoc-ssd-app-isd 8032000007F0554943438004
+assoc-ssd-app-ssd 8032010007F0554943438004
+assoc-isd-app-isd 8032000007F0554943438002
+assoc-isd-app-ssd 8032010007F0554943438002
+assoc-ssd-isd 8032000009A00000015153443101
+assoc-ssd-ssd 8032010009A00000015153443101
 lock-itself 8031800000
 mf 00A4000C023F00
 delete F05549434380
+# the SSD goes; its load file is built in, not one of the loader ('6A88')
+delete A0000001515350
 # the services of the deleted applets are gone
 load gp
 install F05549434380 F0554943438001 F0554943438001 - - 160C00

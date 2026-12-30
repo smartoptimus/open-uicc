@@ -898,3 +898,7 @@ CC BY-SA 4.0.
   `specs/fetch.sh` also downloads ETSI TS 102 127, 102 268, 102 484, 3GPP TS 33.110,
   33.246, TS 101 220 V18.3.0 (the version of the catalog), 3GPP2 C.S0004, C.S0005,
   S.S0054, S.S0078-B, C.R1001 and BSI TR-03110 Part 3.
+- `GPRegistryEntry.isAssociated()` (org.globalplatform) answers for the security
+  domain of the entry's registry record: an application that a Supplementary
+  Security Domain installed is associated with it and not with the ISD (it said the
+  ISD for every application); the ISD itself with none. Test `gp_api.script`.

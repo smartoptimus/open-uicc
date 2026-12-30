@@ -378,12 +378,15 @@ static int re_state(ARGS)
 	return 0;
 }
 
-/* isAssociated(AID sdAID): every application is associated with the ISD,
- * the only Security Domain */
+/* isAssociated(AID sdAID): whether the entry is associated with that
+ * Security Domain (GP Card Specification 6.4.1, 7.3), the one of its record
+ * in the registry: the ISD, or a Supplementary Security Domain (the ISD
+ * itself with none) */
 static int re_associated(ARGS)
 {
 	struct entry e;
 	struct jc_obj *o = jc_obj(vm, jc_arg_ref(a, 1));
+	struct ss_applet_instance sd;
 	uint8_t aid[16];
 	size_t n;
 
@@ -392,7 +395,13 @@ static int re_associated(ARGS)
 	if (o && !jc_fw_access_from(vm, o, vm->caller_ctx))
 		return jc_throw(vm, JC_EXC_SECURITY, 0);
 	n = o ? jc_aid_bytes(vm, jc_arg_ref(a, 1), aid) : 0;
-	r[0] = n && is_isd(aid, n) && e.idx >= 0;
+	r[0] = 0;
+	if (!n || e.idx < 0)
+		return 0;
+	if (e.inst.sd == 0 || e.inst.sd == 0xFF)
+		r[0] = is_isd(aid, n);
+	else if (ss_applet_registry_read(e.inst.sd - 1u, &sd) == 1)
+		r[0] = sd.aid_len == n && !memcmp(sd.aid, aid, n);
 	return 0;
 }
 
