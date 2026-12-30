@@ -436,6 +436,112 @@ step("SSD3: LOAD block 1 (last): the Load Receipt", v.wrap(0xE8, 0x80, 0x01, LOA
      confirmation(lv(ELF3) + lv(SSD3), b"\x00\x09").hex() + "9000")
 step("SSD3: INSTALL [for load] again", v.wrap(0xE6, 0x02, 0x00, d + lv(token(0x02, 0x00, d))), "009000")
 step("SSD3: LOAD a block that is not the hash's", v.wrap(0xE8, 0x80, 0x00, LOAD_FILE[:-1] + b"\x00"), "6a80")
+
+# --------------------------------- INSTALL [for registry update] (9.4.2,
+# 11.5.2.3.5, C.4.5, C.5.4): privileges, extradition, the Restrict
+# Parameter ('D9', table 11-53)
+APP4 = bytes.fromhex("a0000001514143430104")
+APP5 = bytes.fromhex("a0000001514143430105")
+
+
+def ru(app, priv=b"", params=b"", sd=b""):
+    """INSTALL [for registry update] data without the token"""
+    return lv(sd) + b"\0" + lv(app) + lv(priv) + lv(params)
+
+
+step("INSTALL [for install and make selectable] APP4",
+     s.wrap(0xE6, 0x0C, 0x00, install_data(ARA_ELF, ARA_M, APP4, b"\0\0\0")), "009000")
+step("INSTALL [for registry update] the privileges of APP4",
+     s.wrap(0xE6, 0x40, 0x00, ru(APP4, b"\x02\x00\x00") + b"\0"), "009000")
+step("GET STATUS of APP4: the new privileges", s.wrap(0xF2, 0x40, 0x02, tlv(0x4F, APP4)),
+     entry(APP4, 0x07, b"\x02\0\0", ARA_ELF, ISD).hex() + "9000")
+step("INSTALL [for registry update] one byte of privileges",
+     s.wrap(0xE6, 0x40, 0x00, ru(APP4, b"\x10") + b"\0"), "009000")
+step("GET STATUS of APP4: bytes 2 and 3 none", s.wrap(0xF2, 0x40, 0x02, tlv(0x4F, APP4)),
+     entry(APP4, 0x07, b"\x10\0\0", ARA_ELF, ISD).hex() + "9000")
+step("INSTALL [for registry update] with a token, no Delegated Management",
+     s.wrap(0xE6, 0x40, 0x00, ru(APP4, b"\x02\0\0") + lv(bytes(16))), "6a80")
+step("INSTALL [for registry update] two bytes of privileges",
+     s.wrap(0xE6, 0x40, 0x00, ru(APP4, b"\x02\0") + b"\0"), "6a80")
+step("INSTALL [for registry update] the Security Domain privilege for an application",
+     s.wrap(0xE6, 0x40, 0x00, ru(APP4, b"\x80\0\0") + b"\0"), "6a80")
+step("INSTALL [for registry update] Delegated with Authorized Management",
+     s.wrap(0xE6, 0x40, 0x00, ru(SSD2, b"\xa0\x40\0") + b"\0"), "6a80")
+step("INSTALL [for registry update] an unknown application",
+     s.wrap(0xE6, 0x40, 0x00, ru(APP5, b"\x02\0\0") + b"\0"), "6a88")
+step("INSTALL [for registry update] implicit selection (not implemented)",
+     s.wrap(0xE6, 0x40, 0x00, ru(APP4, params=tlv(0xCF, b"\x81")) + b"\0"), "6a80")
+step("INSTALL [for registry update] Global Service Parameters of a native application",
+     s.wrap(0xE6, 0x40, 0x00, ru(APP4, params=tlv(0xCB, b"\x81\x00")) + b"\0"), "6a80")
+step("INSTALL [for registry update] the Restrict Parameter of an application",
+     s.wrap(0xE6, 0x40, 0x00, ru(APP4, params=tlv(0xD9, b"\x04")) + b"\0"), "6a80")
+step("INSTALL [for registry update] an unknown parameter",
+     s.wrap(0xE6, 0x40, 0x00, ru(APP4, params=tlv(0xC9, b"")) + b"\0"), "6a80")
+step("INSTALL [for registry update] a byte too many",
+     s.wrap(0xE6, 0x40, 0x00, ru(APP4, b"\x02\0\0") + b"\0\0"), "6a80")
+step("INSTALL [for registry update] APP4 to SSD2 (extradition)",
+     s.wrap(0xE6, 0x40, 0x00, ru(APP4, sd=SSD2) + b"\0"), "009000")
+step("GET STATUS of APP4: with SSD2", s.wrap(0xF2, 0x40, 0x02, tlv(0x4F, APP4)),
+     entry(APP4, 0x07, b"\x10\0\0", ARA_ELF, SSD2).hex() + "9000")
+step("INSTALL [for registry update] APP4 back with privileges, parameters length '81 80'",
+     s.wrap(0xE6, 0x40, 0x00, lv(ISD) + b"\0" + lv(APP4) + lv(b"\0\0\0") + b"\x81\x80"
+            + tlv(0xEF, bytes(126)) + b"\0"), "009000")
+step("GET STATUS of APP4: with the ISD, no privileges", s.wrap(0xF2, 0x40, 0x02, tlv(0x4F, APP4)),
+     entry(APP4, 0x07, b"\0\0\0", ARA_ELF, ISD).hex() + "9000")
+
+# by SSD3 with Delegated Management: the Registry Update Token and Receipt
+step("SSD3: INSTALL [for install and make selectable] APP5",
+     v.wrap(0xE6, 0x0C, 0x00, install_dm(0x0C, ARA_ELF, ARA_M, APP5)), confirmation(lv(ARA_ELF) + lv(APP5)).hex()
+     + "9000")
+d = ru(APP5, b"\x02\0\0")
+step("SSD3: INSTALL [for registry update] without a token", v.wrap(0xE6, 0x40, 0x00, d + b"\0"), "6982")
+step("SSD3: INSTALL [for registry update] with a wrong token", v.wrap(0xE6, 0x40, 0x00, d + lv(bytes(16))), "6982")
+step("SSD3: INSTALL [for registry update] the privileges of APP5: the Registry Update Receipt",
+     v.wrap(0xE6, 0x40, 0x00, d + lv(token(0x40, 0x00, d))),
+     confirmation(b"\0" + lv(APP5) + b"\0" + lv(b"\x02\0\0") + b"\0").hex() + "9000")
+params = tlv(0xB6, tlv(0x93, b"\x00\x0a"))
+d = ru(APP5, b"\x10\0\0", params)
+step("SSD3: INSTALL [for registry update] with a token identifier",
+     v.wrap(0xE6, 0x40, 0x00, d + lv(token(0x40, 0x00, d))),
+     confirmation(b"\0" + lv(APP5) + b"\0" + lv(b"\x10\0\0") + lv(params), b"\x00\x0a").hex() + "9000")
+d = ru(APP4, b"\x02\0\0")
+step("SSD3: INSTALL [for registry update] an application of the ISD",
+     v.wrap(0xE6, 0x40, 0x00, d + lv(token(0x40, 0x00, d))), "6a88")
+d = ru(b"", params=tlv(0xD9, b"\x01"))
+step("SSD3: INSTALL [for registry update] the Restrict Parameter of the OPEN (no Global Lock)",
+     v.wrap(0xE6, 0x40, 0x00, d + lv(token(0x40, 0x00, d))), "6985")
+d = ru(APP5, sd=ISD)
+step("SSD3: INSTALL [for registry update] APP5 to the ISD: the receipt with the security domains",
+     v.wrap(0xE6, 0x40, 0x00, d + lv(token(0x40, 0x00, d))),
+     confirmation(lv(SSD3) + lv(APP5) + lv(ISD) + b"\0\0").hex() + "9000")
+step("GET STATUS of APP5: with the ISD", s.wrap(0xF2, 0x40, 0x02, tlv(0x4F, APP5)),
+     entry(APP5, 0x07, b"\x10\0\0", ARA_ELF, ISD).hex() + "9000")
+
+# the Restrict Parameter of a security domain, and of the OPEN for good
+step("INSTALL [for registry update] SSD3 may not install",
+     s.wrap(0xE6, 0x40, 0x00, ru(SSD3, params=tlv(0xD9, b"\x04")) + b"\0"), "009000")
+step("SSD3: INSTALL with its token while it may not",
+     v.wrap(0xE6, 0x0C, 0x00, install_dm(0x0C, ARA_ELF, ARA_M, APP2)), "6985")
+step("INSTALL [for registry update] SSD3 may again",
+     s.wrap(0xE6, 0x40, 0x00, ru(SSD3, params=tlv(0xD9, b"\x00")) + b"\0"), "009000")
+step("SSD3: INSTALL [for install and make selectable] APP2 again",
+     v.wrap(0xE6, 0x0C, 0x00, install_dm(0x0C, ARA_ELF, ARA_M, APP2)), confirmation(lv(ARA_ELF) + lv(APP2)).hex()
+     + "9000")
+step("INSTALL [for registry update] the ISD may not delete",
+     s.wrap(0xE6, 0x40, 0x00, ru(ISD, params=tlv(0xD9, b"\x01")) + b"\0"), "009000")
+step("DELETE APP4 while the ISD may not", s.wrap(0xE4, 0x00, 0x00, tlv(0x4F, APP4)), "6985")
+step("INSTALL [for registry update] the ISD may delete again",
+     s.wrap(0xE6, 0x40, 0x00, ru(ISD, params=tlv(0xD9, b"\x00")) + b"\0"), "009000")
+step("DELETE APP4", s.wrap(0xE4, 0x00, 0x00, tlv(0x4F, APP4)), "009000")
+step("INSTALL [for registry update] the Restrict Parameter with b8",
+     s.wrap(0xE6, 0x40, 0x00, ru(b"", params=tlv(0xD9, b"\x80")) + b"\0"), "6a80")
+step("INSTALL [for registry update] the OPEN without the Restrict Parameter",
+     s.wrap(0xE6, 0x40, 0x00, ru(b"") + b"\0"), "6a80")
+step("INSTALL [for registry update] the OPEN: no more registry updates",
+     s.wrap(0xE6, 0x40, 0x00, ru(b"", params=tlv(0xD9, b"\x40")) + b"\0"), "009000")
+step("INSTALL [for registry update] after it", s.wrap(0xE6, 0x40, 0x00, ru(APP5, b"\0\0\0") + b"\0"), "6985")
+d = ru(APP2, b"\0\0\0")
+step("SSD3: INSTALL [for registry update] after it", v.wrap(0xE6, 0x40, 0x00, d + lv(token(0x40, 0x00, d))), "6985")
 step("MANAGE CHANNEL close 2", "00708002")
 
 # ------------------------------------------------------------- after a reset

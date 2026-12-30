@@ -832,8 +832,8 @@ CC BY-SA 4.0.
   last LOAD, INSTALL and DELETE (C.5). The token and receipt keys: PUT KEY of a single AES
   or DES key with KVN `70` or `71` (CMAC; the retail MAC with the padding of B.1.3). GET DATA
   `0042` and `0045` of the ISD. LOAD answers `00` to every block, not only the last
-  (11.6.3.1). RSA and ECC tokens and receipts, INSTALL [for registry update] and the
-  combined load and install are not supported. Tests: `ssd` against an off-card entity
+  (11.6.3.1). RSA and ECC tokens and receipts and the combined load and install are not
+  supported. Tests: `ssd` against an off-card entity
   written in Python, `applet`, `ota_expanded`.
 - The Controlling Authority Security Domain and the confidential setup of security domains
   (GlobalPlatform Card Specification v2.3 Amendment A v1.2, Scenario #2.B as TS 102 226 10.3
@@ -905,3 +905,15 @@ CC BY-SA 4.0.
 - Card test `c31122_efs`: with USIM service n°130 EF.SUPI_NAI is mandatory (TS 31.102
   4.4.11.10; a card with neither EF.IMSI nor EF.SUPI_NAI passed), and a missing DF
   counts as missing its mandatory EFs; ctest `card_c31122_no_supi`.
+- INSTALL [for registry update] (GP Card Specification v2.3.1 9.4.2, 11.5.2.3.5, table
+  11-46): the privileges of an application associated with the security domain (1 or 3
+  bytes; the Security Domain privilege stays, Delegated Management not with Authorized
+  Management, Token Verification or Receipt Generation), its extradition to another
+  security domain, the Global Service Parameters (`CB`) of a Java Card applet (the loader
+  hook `update_services`), the Restrict Parameter (`D9`, table 11-53) of a security domain,
+  of the ISD, or without an application AID of the OPEN for good (Global Lock privilege);
+  the disabled functions answer `6985`. Lengths of 1 to 3 bytes for the parameters and the
+  token. With Delegated Management the Registry Update Token (C.4.5) and Receipt (C.5.4),
+  otherwise a token is refused (`6A80`). Implicit selection (`CF`) is refused (`6A80`).
+  `a006` bytes 1–2 and `a007` byte 39 keep the restrictions. Tests: `ssd`, `jcvm_test`
+  (`gp_api.script`).

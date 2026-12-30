@@ -40,6 +40,7 @@ struct ss_context;
 #define SS_GP_PRIV_SD 0x80
 #define SS_GP_PRIV_DM 0x20
 #define SS_GP_PRIV2_AM 0x40
+#define SS_GP_PRIV2_GLOBAL_LOCK 0x08
 #define SS_GP_PRIV2_GLOBAL_REGISTRY 0x04
 
 /* Card life cycle coding (table 11-3) */
@@ -64,7 +65,9 @@ struct ss_applet_instance {
 	/* the associated security domain: 0 (or 'FF') the ISD, n the
 	 * Supplementary Security Domain in record n of the registry */
 	uint8_t sd;
-	uint8_t rfu;
+	/* of a security domain: the functions disabled by INSTALL [for
+	 * registry update] (GP CS v2.3.1 table 11-53); 0 or b8 set: none */
+	uint8_t restricted;
 } __attribute__((packed));
 
 #define SS_APPLET_INSTANCE_REC_LEN 40

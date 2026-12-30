@@ -3605,6 +3605,13 @@ app-deregister-7a00: 9000
 select: 9000
 svc-echo-gone: 6a88
 svc-echo-recorded: 4534129000
+services F0554943438002 8301: 9000
+svc-updated-echo: 6a88
+svc-updated-8301: 6a83
+services F0554943438002 83: 6a80
+services F0554943438009 8301: 6a80
+services F0554943438002 82F17A00: 9000
+svc-updated-back: 4534129000
 install a00000015153443101: 9000
 install f0554943438004: 9000
 assoc-ssd-app-isd: 070000000000f05549434380049000

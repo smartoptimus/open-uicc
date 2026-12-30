@@ -185,6 +185,15 @@ app-deregister-7a00 804A7A0000
 select 00A4040007F055494343800100
 svc-echo-gone 804D7A0500
 svc-echo-recorded 804D7A0507F0554943438002
+# INSTALL [for registry update] with Global Service Parameters ('CB'):
+# the names of app2 now 8301 in place of 82F1 and 7A00
+services F0554943438002 8301
+svc-updated-echo 804D7A0507F0554943438002
+svc-updated-8301 804D830107F0554943438002
+services F0554943438002 83
+services F0554943438009 8301
+services F0554943438002 82F17A00
+svc-updated-back 804D7A0507F0554943438002
 # -- end CVM
 # isAssociated(): an application installed by a Supplementary Security
 # Domain is associated with it, not with the ISD; the SSD with the ISD

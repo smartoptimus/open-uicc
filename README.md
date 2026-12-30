@@ -192,7 +192,10 @@ What the card does
   key (KVN `70`, AES or DES), the Load File Data Block Hash checked, receipts with the receipt
   key (KVN `71`) and the confirmation counter; GET STATUS, SET STATUS and DELETE of what is associated
   with them, INSTALL [for extradition], load files and applications associated with the
-  security domain that made them; an application's SecureChannel uses its security domain's
+  security domain that made them; INSTALL [for registry update] (11.5.2.3.5) of privileges,
+  Global Service Parameters (`CB`, Java Card applets) and the security domain, and the
+  Restrict Parameter (`D9`, table 11-53) of a security domain or, with Global Lock, of the
+  OPEN, with the Registry Update Token and Receipt under Delegated Management; an application's SecureChannel uses its security domain's
   keys.
 - Confidential setup of security domains (Amendment A v1.2, TS 102 226 10.3): the
   Controlling Authority Security Domain (`A00000015153504341534400`, installed before the
@@ -262,7 +265,7 @@ What the card does
 `javacardx.framework.event`,
 `javacardx.biometry`, `javacardx.external` and `javacardx.security.cert`, `.derivation`; more than one
 card-owned BIP channel of the same kind at a time, eUICC (SGP.22/32); of Delegated Management RSA and
-ECC tokens and receipts, INSTALL [for registry update]; of Amendment A the Pull Model, Scenario #2.A,
+ECC tokens and receipts, implicit selection (`CF`) in INSTALL [for registry update]; of Amendment A the Pull Model, Scenario #2.A,
 the key agreement scenarios, confidential loading (`D4`); of TS 102 484 the TLS and IPsec channels,
 the Platform to Platform CAT channel, eCAT, weak keys and certificates; COMP128-2
 and COMP128-3 for the SIM's RUN GSM ALGORITHM (described for implementers in

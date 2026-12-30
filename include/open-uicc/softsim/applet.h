@@ -185,6 +185,12 @@ struct ss_applet_loader {
 	 *  time unit ('00' seconds to '04' ten days) and a count. */
 	bool (*suspend)(enum ss_applet_suspend_phase phase, uint8_t min_unit, uint8_t min_value, uint8_t *unit,
 			uint8_t *value);
+	/*! Optional: INSTALL [for registry update] with Global Service
+	 *  Parameters (GlobalPlatform Card Specification v2.3, 11.5.2.3.7,
+	 *  tag 'CB'): the service names of an application of this handler
+	 *  become names, two bytes each, in place of those of its INSTALL.
+	 *  Without it the card refuses such a registry update. */
+	uint16_t (*update_services)(const uint8_t *aid, size_t aid_len, const uint8_t *names, size_t len);
 };
 
 /*! A card reset starts: tells the load file handler (called by ss_reset). */

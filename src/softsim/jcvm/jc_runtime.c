@@ -1363,6 +1363,15 @@ static bool jc_suspend(enum ss_applet_suspend_phase phase, uint8_t min_unit, uin
 	return ok;
 }
 
+/* INSTALL [for registry update] with Global Service Parameters: the names
+ * of an applet of the VM (jc_gp.c) */
+static uint16_t update_services(const uint8_t *aid, size_t aid_len, const uint8_t *names, size_t len)
+{
+	if (jc_applet_find(&jc_vm, aid, aid_len) < 0)
+		return SW_WRONG_DATA;
+	return jc_gp_update_services(aid, aid_len, names, len);
+}
+
 static const struct ss_applet_loader jc_loader = {
 	.load_begin = load_begin,
 	.load_block = load_block,
@@ -1370,6 +1379,7 @@ static const struct ss_applet_loader jc_loader = {
 	.elf_at = elf_at,
 	.power_up = power_up,
 	.suspend = jc_suspend,
+	.update_services = update_services,
 };
 
 /* ------------------------------------------------------------------------

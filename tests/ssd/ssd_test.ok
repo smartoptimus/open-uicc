@@ -96,6 +96,47 @@ SSD3: LOAD block 0: 9000
 SSD3: LOAD block 1 (last): the Load Receipt: 9000
 SSD3: INSTALL [for load] again: 9000
 SSD3: LOAD a block that is not the hash's: 6a80
+INSTALL [for install and make selectable] APP4: 9000
+INSTALL [for registry update] the privileges of APP4: 9000
+GET STATUS of APP4: the new privileges: 9000
+INSTALL [for registry update] one byte of privileges: 9000
+GET STATUS of APP4: bytes 2 and 3 none: 9000
+INSTALL [for registry update] with a token, no Delegated Management: 6a80
+INSTALL [for registry update] two bytes of privileges: 6a80
+INSTALL [for registry update] the Security Domain privilege for an application: 6a80
+INSTALL [for registry update] Delegated with Authorized Management: 6a80
+INSTALL [for registry update] an unknown application: 6a88
+INSTALL [for registry update] implicit selection (not implemented): 6a80
+INSTALL [for registry update] Global Service Parameters of a native application: 6a80
+INSTALL [for registry update] the Restrict Parameter of an application: 6a80
+INSTALL [for registry update] an unknown parameter: 6a80
+INSTALL [for registry update] a byte too many: 6a80
+INSTALL [for registry update] APP4 to SSD2 (extradition): 9000
+GET STATUS of APP4: with SSD2: 9000
+INSTALL [for registry update] APP4 back with privileges, parameters length '81 80': 9000
+GET STATUS of APP4: with the ISD, no privileges: 9000
+SSD3: INSTALL [for install and make selectable] APP5: 9000
+SSD3: INSTALL [for registry update] without a token: 6982
+SSD3: INSTALL [for registry update] with a wrong token: 6982
+SSD3: INSTALL [for registry update] the privileges of APP5: the Registry Update Receipt: 9000
+SSD3: INSTALL [for registry update] with a token identifier: 9000
+SSD3: INSTALL [for registry update] an application of the ISD: 6a88
+SSD3: INSTALL [for registry update] the Restrict Parameter of the OPEN (no Global Lock): 6985
+SSD3: INSTALL [for registry update] APP5 to the ISD: the receipt with the security domains: 9000
+GET STATUS of APP5: with the ISD: 9000
+INSTALL [for registry update] SSD3 may not install: 9000
+SSD3: INSTALL with its token while it may not: 6985
+INSTALL [for registry update] SSD3 may again: 9000
+SSD3: INSTALL [for install and make selectable] APP2 again: 9000
+INSTALL [for registry update] the ISD may not delete: 9000
+DELETE APP4 while the ISD may not: 6985
+INSTALL [for registry update] the ISD may delete again: 9000
+DELETE APP4: 9000
+INSTALL [for registry update] the Restrict Parameter with b8: 6a80
+INSTALL [for registry update] the OPEN without the Restrict Parameter: 6a80
+INSTALL [for registry update] the OPEN: no more registry updates: 9000
+INSTALL [for registry update] after it: 6985
+SSD3: INSTALL [for registry update] after it: 6985
 MANAGE CHANNEL close 2: 9000
 card reset
 SELECT SSD2: 9000

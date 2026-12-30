@@ -623,8 +623,21 @@ static uint16_t admin_params_get(const struct sd_ref *sd, struct ss_applet_cmd *
 	return SS_SW_OK;
 }
 
-/* Record of the card data EF: the card life cycle state, 3 bytes RFU */
+/* Record of the card data EF: the card life cycle state, the functions of
+ * the OPEN and of the ISD disabled by INSTALL [for registry update] (the
+ * Restrict Parameter 'D9', table 11-53; b8 set: none), 1 byte RFU */
 #define CARD_REC_LEN 4
+#define CARD_RESTRICT_OPEN 1
+#define CARD_RESTRICT_ISD 2
+
+/* the functions of the Restrict Parameter (table 11-53) */
+#define RESTRICT_DELETE 0x01
+#define RESTRICT_LOAD 0x02
+#define RESTRICT_INSTALL 0x04
+#define RESTRICT_MAKE_SELECTABLE 0x08
+#define RESTRICT_EXTRADITION 0x10
+#define RESTRICT_PERSONALIZATION 0x20
+#define RESTRICT_REGISTRY_UPDATE 0x40
 
 /*! Card life cycle state (GP 5.1.1). Without the card data EF the card is
  *  SECURED. */
@@ -641,7 +654,9 @@ static int card_lifecycle_set(uint8_t state)
 {
 	uint8_t rec[CARD_REC_LEN];
 
-	memset(rec, 0xFF, sizeof(rec));
+	/* the restrictions stay */
+	if (ef_read(SS_GP_CARD_FID, 0, rec, sizeof(rec)) < 0)
+		memset(rec, 0xFF, sizeof(rec));
 	rec[0] = state;
 	return ef_write(SS_GP_CARD_FID, 0, rec, sizeof(rec));
 }
@@ -844,6 +859,56 @@ static bool sd_under(int rec, const struct sd_ref *sd)
 		rec = sd_of(&inst);
 	}
 	return false;
+}
+
+/* The functions disabled by a Restrict Parameter (table 11-53) stored as
+ * b: none when b8 is set (the erased 'FF') */
+static uint8_t restrict_bits(uint8_t b)
+{
+	return b & 0x80 ? 0 : b;
+}
+
+/* The card content management functions the OPEN and the security domain
+ * sd may no longer do (11.5.2.3.7, table 11-53) */
+static uint8_t restrictions(const struct sd_ref *sd)
+{
+	uint8_t rec[CARD_REC_LEN], r = 0;
+	struct ss_applet_instance inst;
+
+	if (ef_read(SS_GP_CARD_FID, 0, rec, sizeof(rec)) == 0) {
+		r = restrict_bits(rec[CARD_RESTRICT_OPEN]);
+		if (sd->rec < 0)
+			r |= restrict_bits(rec[CARD_RESTRICT_ISD]);
+	}
+	if (sd->rec >= 0 && ss_applet_registry_read((unsigned int)sd->rec, &inst) == 1)
+		r |= restrict_bits(inst.restricted);
+	return r;
+}
+
+/* The functions of a card content management command */
+static uint8_t restrict_of(uint8_t ins, uint8_t p1)
+{
+	uint8_t r = 0;
+
+	if (ins == INS_DELETE)
+		return RESTRICT_DELETE;
+	if (ins == INS_LOAD)
+		return RESTRICT_LOAD;
+	if (ins != INS_INSTALL)
+		return 0;
+	if (p1 & 0x02)
+		r |= RESTRICT_LOAD;
+	if (p1 & 0x04)
+		r |= RESTRICT_INSTALL;
+	if (p1 & 0x08)
+		r |= RESTRICT_MAKE_SELECTABLE;
+	if (p1 & 0x10)
+		r |= RESTRICT_EXTRADITION;
+	if (p1 & 0x20)
+		r |= RESTRICT_PERSONALIZATION;
+	if (p1 & 0x40)
+		r |= RESTRICT_REGISTRY_UPDATE;
+	return r;
 }
 
 /* the security domain of a load file: its AID into aid (the ISD's without
@@ -3927,6 +3992,250 @@ static uint16_t install_for_extradition(const struct sd_ref *sd, struct ss_apple
 	return SS_SW_OK;
 }
 
+/* One length-value field of an INSTALL data field with a one-byte length */
+static bool lv_take(const uint8_t *d, size_t lc, size_t *pos, const uint8_t **val, size_t *len)
+{
+	if (*pos >= lc || d[*pos] > lc - *pos - 1)
+		return false;
+	*len = d[*pos];
+	*val = d + *pos + 1;
+	*pos += 1 + *len;
+	return true;
+}
+
+/* One length-value field with a length of 1 to 3 bytes: '00' to '80', '81
+ * 80' to '81 FF', '82 01 00' to '82 FF FF' (11.5.2.3.5) */
+static bool lv_take_ber(const uint8_t *d, size_t lc, size_t *pos, const uint8_t **val, size_t *len)
+{
+	size_t p = *pos;
+
+	if (p >= lc)
+		return false;
+	if (d[p] <= 0x80) {
+		*len = d[p];
+		p += 1;
+	} else if (d[p] == 0x81 && p + 2 <= lc && d[p + 1] >= 0x80) {
+		*len = d[p + 1];
+		p += 2;
+	} else if (d[p] == 0x82 && p + 3 <= lc && d[p + 1]) {
+		*len = (size_t)d[p + 1] << 8 | d[p + 2];
+		p += 3;
+	} else {
+		return false;
+	}
+	if (*len > lc - p)
+		return false;
+	*val = d + p;
+	*pos = p + *len;
+	return true;
+}
+
+/* The Registry Update Parameters (table 11-52) */
+struct ru_params {
+	const uint8_t *services; /* 'CB': Global Service Parameters */
+	size_t services_len;
+	bool implicit; /* 'CF': implicit selection */
+	bool restrict_set; /* 'D9': Restrict Parameter */
+	uint8_t restrict_val;
+};
+
+static bool ru_params_parse(const uint8_t *p, size_t len, struct ru_params *r)
+{
+	size_t pos = 0, l, h;
+	uint8_t seen = 0;
+
+	memset(r, 0, sizeof(*r));
+	while (pos < len) {
+		uint8_t tag = p[pos], bit;
+
+		if (pos + 2 > len)
+			return false;
+		l = p[pos + 1];
+		h = 2;
+		if (l == 0x81 && pos + 3 <= len && p[pos + 2] >= 0x80) {
+			l = p[pos + 2];
+			h = 3;
+		} else if (l > 0x7F) {
+			return false;
+		}
+		if (l > len - pos - h)
+			return false;
+		switch (tag) {
+		case 0xEF: /* system specific: may be ignored (11.5.2.3.7) */
+			bit = 0x01;
+			break;
+		case 0xB6: /* the token identification (dm_token_id()) */
+			bit = 0x02;
+			break;
+		case 0xCF:
+			if (l != 1)
+				return false;
+			r->implicit = true;
+			bit = 0x04;
+			break;
+		case 0xCB:
+			if (l < 2 || l % 2)
+				return false;
+			r->services = p + pos + h;
+			r->services_len = l;
+			bit = 0x08;
+			break;
+		case 0xD9:
+			/* b8 RFU */
+			if (l != 1 || (p[pos + h] & 0x80))
+				return false;
+			r->restrict_set = true;
+			r->restrict_val = p[pos + h];
+			bit = 0x10;
+			break;
+		default:
+			return false;
+		}
+		if (seen & bit)
+			return false;
+		seen |= bit;
+		pos += h + l;
+	}
+	return true;
+}
+
+/* INSTALL [for registry update] (9.4.2, 11.5.2.3.5): the privileges, the
+ * Global Service Parameters or the Restrict Parameter of an application
+ * associated with the security domain sd (directly or through others), and
+ * with a security domain AID its extradition to it; without an application
+ * AID the Restrict Parameter for the OPEN (Global Lock privilege), with the
+ * ISD's for the ISD. Data: security domain AID, '00', application AID,
+ * privileges, registry update parameters, token (C.4.5, with Delegated
+ * Management only); the response the Registry Update Receipt (C.5.4). All
+ * or nothing: the caller runs it in a storage transaction. Implicit
+ * selection ('CF') is not implemented: refused. */
+static uint16_t install_for_registry_update(const struct sd_ref *sd, struct ss_applet_cmd *cmd, const uint8_t *data,
+					    size_t lc, bool dm)
+{
+	const uint8_t *to_aid, *empty, *app, *priv, *par, *tok;
+	size_t pos = 0, to_len, empty_len, app_len, priv_len, par_len, par_field, tok_field, tok_len, t;
+	uint8_t newpriv[3] = { 0 }, tail[3 * (1 + SS_APPLET_AID_MAX) + 4 + 3 + 255], tid[16];
+	struct ss_applet_instance inst;
+	struct ru_params rp;
+	struct sd_ref to, from;
+	bool isd_entry, extradite;
+	int idx = -1;
+	uint16_t sw;
+
+	if (!lv_take(data, lc, &pos, &to_aid, &to_len) || (to_len && !aid_len_valid(to_len)) ||
+	    !lv_take(data, lc, &pos, &empty, &empty_len) || empty_len || !lv_take(data, lc, &pos, &app, &app_len) ||
+	    (app_len && !aid_len_valid(app_len)) || !lv_take(data, lc, &pos, &priv, &priv_len) ||
+	    (priv_len != 0 && priv_len != 1 && priv_len != 3))
+		return SS_SW_ERR_DATA;
+	par_field = pos;
+	if (!lv_take_ber(data, lc, &pos, &par, &par_len))
+		return SS_SW_ERR_DATA;
+	tok_field = pos;
+	if (!lv_take_ber(data, lc, &pos, &tok, &tok_len) || pos != lc || !ru_params_parse(par, par_len, &rp))
+		return SS_SW_ERR_DATA;
+	extradite = to_len != 0;
+	isd_entry = app_len == sizeof(ss_gp_isd_aid) && !memcmp(app, ss_gp_isd_aid, app_len);
+	/* the Registry Update Token: with Delegated Management, never else */
+	if (tok_len && !dm)
+		return SS_SW_ERR_DATA;
+	if (dm) {
+		sw = dm_token_verify(cmd->p1, cmd->p2, data, tok_field, tok, tok_len);
+		if (sw != SS_SW_OK)
+			return sw;
+	}
+	if (ss_gp_card_lifecycle() == SS_GP_CARD_LOCKED)
+		return SS_SW_ERR_CONDITIONS;
+	if (extradite && (restrictions(sd) & RESTRICT_EXTRADITION))
+		return SS_SW_ERR_CONDITIONS;
+	/* implicit selection is not an option of this card */
+	if (rp.implicit)
+		return SS_SW_ERR_DATA;
+
+	if (!app_len || isd_entry) {
+		/* the functions of the OPEN, or of the ISD by itself: the
+		 * Restrict Parameter only */
+		uint8_t rec[CARD_REC_LEN];
+
+		if (!rp.restrict_set || priv_len || rp.services || extradite)
+			return SS_SW_ERR_DATA;
+		if (!app_len && !(sd->privileges[1] & SS_GP_PRIV2_GLOBAL_LOCK))
+			return SS_SW_ERR_CONDITIONS;
+		if (isd_entry && sd->rec >= 0)
+			return SS_SW_ERR_REF_NOT_FOUND;
+		if (ef_read(SS_GP_CARD_FID, 0, rec, sizeof(rec)) < 0)
+			return SS_SW_ERR_MEMORY;
+		/* those of the OPEN for good (11.5.2.3.7) */
+		if (!app_len)
+			rec[CARD_RESTRICT_OPEN] = (uint8_t)(restrict_bits(rec[CARD_RESTRICT_OPEN]) | rp.restrict_val);
+		else
+			rec[CARD_RESTRICT_ISD] = rp.restrict_val;
+		if (ef_write(SS_GP_CARD_FID, 0, rec, sizeof(rec)) < 0)
+			return SS_SW_ERR_MEMORY;
+		sd_isd(&from);
+	} else {
+		const struct ss_applet_loader *l = ss_applet_loader_get();
+
+		idx = ss_applet_registry_find(app, app_len, &inst);
+		if (idx < 0 || !app_managed(sd, &inst))
+			return SS_SW_ERR_REF_NOT_FOUND;
+		if (sd_load(&from, sd_of(&inst)) < 0)
+			sd_isd(&from);
+		if (priv_len) {
+			memcpy(newpriv, priv, priv_len);
+			/* the Security Domain privilege goes with the module */
+			if ((newpriv[0] & SS_GP_PRIV_SD) != (inst.privileges[0] & SS_GP_PRIV_SD))
+				return SS_SW_ERR_DATA;
+			/* Delegated Management excludes Authorized Management,
+			 * Token Verification and Receipt Generation (6.6.1) */
+			if ((newpriv[0] & SS_GP_PRIV_DM) &&
+			    ((newpriv[1] & SS_GP_PRIV2_AM) || (newpriv[1] & 0x20) || (newpriv[2] & 0x80)))
+				return SS_SW_ERR_DATA;
+			memcpy(inst.privileges, newpriv, 3);
+		}
+		if (rp.restrict_set) {
+			/* only of a security domain */
+			if (!(inst.privileges[0] & SS_GP_PRIV_SD))
+				return SS_SW_ERR_DATA;
+			inst.restricted = rp.restrict_val;
+		}
+		if (extradite) {
+			if (sd_find(&to, to_aid, to_len) < 0)
+				return SS_SW_ERR_REF_NOT_FOUND;
+			/* a security domain not to itself or one associated
+			 * with it */
+			if ((inst.privileges[0] & SS_GP_PRIV_SD) && to.rec >= 0) {
+				struct sd_ref self;
+
+				if (sd_load(&self, idx) < 0 || sd_under(to.rec, &self))
+					return SS_SW_ERR_CONDITIONS;
+			}
+			inst.sd = (uint8_t)(to.rec + 1);
+		}
+		if (rp.services && (!l || !l->update_services))
+			return SS_SW_ERR_DATA;
+		if (ss_applet_registry_write((unsigned int)idx, &inst) < 0)
+			return SS_SW_ERR_MEMORY;
+		if (rp.services) {
+			sw = l->update_services(app, app_len, rp.services, rp.services_len);
+			if (sw != SS_SW_OK)
+				return sw;
+		}
+	}
+	SS_LOGP(SADMIN, LINFO, "registry update of %s\n", app_len ? ss_hexdump(app, app_len) : "the OPEN");
+	/* the Registry Update Receipt (C.5.4): the security domains for an
+	 * extradition; the privileges and parameters as the command has them */
+	t = dm_lv(tail, from.aid, extradite ? from.aid_len : 0);
+	t += dm_lv(tail + t, app, app_len);
+	t += dm_lv(tail + t, extradite ? to.aid : NULL, extradite ? to.aid_len : 0);
+	t += dm_lv(tail + t, priv, priv_len);
+	if (tok_field - par_field > sizeof(tail) - t)
+		return SS_SW_ERR_DATA;
+	memcpy(tail + t, data + par_field, tok_field - par_field);
+	t += tok_field - par_field;
+	dm_response(cmd, dm, tid, dm_token_id(par, par_len, tid, sizeof(tid)), tail, t);
+	return SS_SW_OK;
+}
+
 static uint16_t install(struct ss_context *ctx, struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data,
 			size_t lc)
 {
@@ -3945,9 +4254,10 @@ static uint16_t install(struct ss_context *ctx, struct isd_session *isd, struct 
 		return install_for_extradition(&isd->sd, cmd, data, lc, isd->dm);
 	case 0x20:
 		return install_for_personalization(isd, cmd, data, lc);
+	case 0x40:
+		return install_for_registry_update(&isd->sd, cmd, data, lc, isd->dm);
 	default:
-		/* registry update, combined commands and chains of INSTALL
-		 * commands */
+		/* combined commands and chains of INSTALL commands */
 		return SS_SW_ERR_P1P2_INCORRECT;
 	}
 }
@@ -4852,8 +5162,23 @@ uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cm
 		 * Domain: PERSONALIZED, with the Authorized Management
 		 * privilege, or with Delegated Management and its tokens
 		 * (9.3.2) */
+		/* the privileges as the registry has them now: INSTALL [for
+		 * registry update] may have changed them since the selection */
+		if (isd->sd.rec >= 0) {
+			struct sd_ref now;
+
+			if (sd_load(&now, isd->sd.rec) == 0 && now.aid_len == isd->sd.aid_len &&
+			    !memcmp(now.aid, isd->sd.aid, now.aid_len))
+				memcpy(isd->sd.privileges, now.privileges, 3);
+		}
 		isd->dm = isd->sd.rec >= 0 && !(isd->sd.privileges[1] & SS_GP_PRIV2_AM) &&
 			  (isd->sd.privileges[0] & SS_GP_PRIV_DM);
+		/* the functions disabled by a Restrict Parameter (11.5.2.3.7) */
+		if (restrictions(&isd->sd) & restrict_of(cmd->ins, cmd->p1)) {
+			isd->load_pending = false;
+			sw = SS_SW_ERR_CONDITIONS;
+			break;
+		}
 		if (isd->sd.rec >= 0 && (cmd->ins == INS_INSTALL || cmd->ins == INS_LOAD || cmd->ins == INS_DELETE) &&
 		    (isd->sd.lifecycle != SS_GP_SD_PERSONALIZED ||
 		     (!(isd->sd.privileges[1] & SS_GP_PRIV2_AM) && !isd->dm &&

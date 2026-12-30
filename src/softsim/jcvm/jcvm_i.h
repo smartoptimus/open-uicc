@@ -838,6 +838,7 @@ int jc_applet_shareable_at(struct jc_vm *vm, int server, int8_t param, jc_word *
 uint16_t jc_gp_install_check(const uint8_t *params, size_t len);
 int jc_gp_install_record(const uint8_t *aid, size_t aid_len, const uint8_t *params, size_t len);
 void jc_gp_forget(const uint8_t *aid, size_t aid_len);
+uint16_t jc_gp_update_services(const uint8_t *aid, size_t aid_len, const uint8_t *names, size_t len);
 void jc_gp_tx_end(struct jc_vm *vm, bool abort);
 /* uicc.usim (jc_usim.c): the SUCI calculators from storage, the start and
  * the end of GET IDENTITY calling them, those of a context without applets

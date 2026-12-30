@@ -607,8 +607,13 @@ issues the command of that record (TS 102 226 5.2.1.2). Access rule: EF.ARR reco
 #### `3f00/a006`: GlobalPlatform card life cycle
 
 Transparent, 4 bytes: byte 0 is the life cycle state of the card (GP Card Specification
-v2.3 §5.1.1), bytes 1 to 3 are RFU. Default `0F` = SECURED. Changed with SET STATUS
-([`gp_isd.c`](../src/softsim/uicc/gp_isd.c)).
+v2.3 §5.1.1); bytes 1 and 2 are the functions of the OPEN and of the ISD disabled by
+INSTALL [for registry update] (the Restrict Parameter `D9`, v2.3.1 table 11-53: `01`
+DELETE, `02` LOAD, `04` install, `08` make selectable, `10` extradition, `20`
+personalization, `40` registry update; b8 set: none); byte 3 is RFU. Default `0F FF FF
+FF` = SECURED, nothing disabled. Changed with SET STATUS and INSTALL [for registry
+update] ([`gp_isd.c`](../src/softsim/uicc/gp_isd.c)); the restrictions of the OPEN are
+for good.
 
 #### `3f00/a007`: application registry
 
@@ -625,7 +630,7 @@ profile has the ARA-M in record 1 (see `a015`).
 | 34 | 1 | Life cycle state of the application (security domains: `03` INSTALLED, `07` SELECTABLE, `0F` PERSONALIZED, b8 LOCKED) |
 | 35 | 3 | Privileges (`80 ..` Security Domain: an instance of the module `A000000151535041`) |
 | 38 | 1 | Associated security domain: `00` or `FF` the ISD, n the security domain in record n (from 1) |
-| 39 | 1 | RFU |
+| 39 | 1 | Of a security domain: the functions disabled by INSTALL [for registry update] (as byte 1 of `a006`; `00` or b8 set: none) |
 
 Default: empty.
 

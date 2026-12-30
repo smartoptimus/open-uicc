@@ -1135,6 +1135,30 @@ int jc_gp_install_record(const uint8_t *aid, size_t aid_len, const uint8_t *para
 	return svc_save(t, k);
 }
 
+uint16_t jc_gp_update_services(const uint8_t *aid, size_t aid_len, const uint8_t *names, size_t len)
+{
+	struct svc t[SVC_MAX];
+	int n = svc_load(t), k = 0, i;
+	size_t j;
+
+	if (len < 2 || len % 2)
+		return SW_WRONG_DATA;
+	/* the names of its INSTALL go, those it registered as unique stay */
+	for (i = 0; i < n; i++)
+		if (!svc_of(&t[i], aid, aid_len) || t[i].kind != SVC_RECORDED)
+			t[k++] = t[i];
+	if (k + len / 2 > SVC_MAX)
+		return SW_NO_SPACE;
+	for (j = 0; j + 1 < len; j += 2, k++) {
+		memset(&t[k], 0, sizeof(t[k]));
+		t[k].aid_len = (uint8_t)aid_len;
+		memcpy(t[k].aid, aid, aid_len);
+		t[k].kind = SVC_RECORDED;
+		t[k].name = (uint16_t)(names[j] << 8 | names[j + 1]);
+	}
+	return svc_save(t, k) < 0 ? SW_NO_SPACE : SW_OK;
+}
+
 void jc_gp_forget(const uint8_t *aid, size_t aid_len)
 {
 	struct svc t[SVC_MAX];

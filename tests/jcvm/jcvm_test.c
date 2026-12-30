@@ -379,6 +379,15 @@ static void run(struct ss_context **pctx, const char *path)
 			low[k] = 0;
 			printf("install %s: %04x\n", low,
 			       install(*pctx, w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8]));
+		} else if (!strcmp(w[0], "services")) {
+			/* INSTALL [for registry update] with Global Service
+			 * Parameters ('CB') as the ISD passes them on */
+			const struct ss_applet_loader *l = ss_applet_loader_get();
+			uint8_t aid[16], names[64];
+			size_t al = unhex(aid, sizeof(aid), w[1]), nl = unhex(names, sizeof(names), w[2]);
+
+			assert(l && l->update_services);
+			printf("services %s %s: %04x\n", w[1], w[2], l->update_services(aid, al, names, nl));
 		} else if (!strcmp(w[0], "delete")) {
 			char low[40];
 			size_t k;
