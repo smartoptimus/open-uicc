@@ -61,6 +61,20 @@ static const struct ef efs[] = {
 #include "c31122_efs.h"
 };
 
+/* An EF that shall be present when services are available */
+struct ef_service {
+	uint16_t df;
+	uint16_t fid;
+	char table;
+	bool any;
+	uint8_t n;
+	uint8_t services[4];
+};
+
+static const struct ef_service ef_services[] = {
+#include "c31122_services.h"
+};
+
 #define USIM_AID "A0000000871002"
 
 /* A check that names the EF it failed for */
@@ -357,10 +371,43 @@ static void check_ef(const struct ef *ef)
 	CHECK_EF(ef, ac_ok(ef->update, k));
 }
 
+/* The body of a service table EF (df/fid) when the service of the table is
+ * available; its length, 0 without */
+static size_t read_table(bool available, uint16_t df, uint16_t fid, uint8_t *out, size_t max)
+{
+	size_t n;
+
+	if (!available || select_in_usim(df, fid) != 0x9000 || tx("00B0 0000 00") != 0x9000)
+		return 0;
+	n = rsp_len < max ? rsp_len : max;
+	memcpy(out, rsp, n);
+	return n;
+}
+
+/* Whether services that are available make the EF mandatory (TS 31.102
+ * clause 4: "If service n°X is "available", this file shall be present") */
+static bool service_needs(const struct ef *ef, const uint8_t *ust, size_t ust_len, const uint8_t *pst, size_t pst_len,
+			  const uint8_t *pst5, size_t pst5_len)
+{
+	for (size_t i = 0; i < sizeof(ef_services) / sizeof(ef_services[0]); i++) {
+		const struct ef_service *r = &ef_services[i];
+		unsigned int have = 0;
+
+		if (r->df != ef->df || r->fid != ef->fid)
+			continue;
+		for (unsigned int k = 0; k < r->n; k++)
+			have += r->table == 'U' ? ust_has(ust, ust_len, r->services[k]) :
+				r->table == 'P' ? ust_has(pst, pst_len, r->services[k]) :
+						  ust_has(ust, ust_len, 139) && ust_has(pst5, pst5_len, r->services[k]);
+		return r->any ? have > 0 : have == r->n;
+	}
+	return false;
+}
+
 void t_c31122_efs(void)
 {
-	uint8_t ust[32];
-	size_t ust_len, i, there = 0;
+	uint8_t ust[32], pst[16], pst5[16];
+	size_t ust_len, pst_len, pst5_len, i, there = 0;
 	bool supi_nai;
 	uint16_t df_missing = 0xFFFF;
 
@@ -373,11 +420,16 @@ void t_c31122_efs(void)
 	memcpy(ust, rsp, ust_len);
 	supi_nai = ust_has(ust, ust_len, 130);
 	note("service 130 (SUPI type other than IMSI) %savailable", supi_nai ? "" : "not ");
+	/* the ProSe Service Table (service 101) and the 5G ProSe Service Table
+	 * (service 139), for the EFs they make mandatory */
+	pst_len = read_table(ust_has(ust, ust_len, 101), 0x5F90, 0x4F10, pst, sizeof(pst));
+	pst5_len = read_table(ust_has(ust, ust_len, 139), 0x5FF0, 0x4F01, pst5, sizeof(pst5));
 
 	for (i = 0; i < sizeof(efs) / sizeof(efs[0]); i++) {
 		const struct ef *ef = &efs[i];
 		bool must = ef->mandatory || (ef->fid == 0x6F07 && !ef->df && !supi_nai) ||
-			    (ef->fid == 0x4F09 && ef->df == 0x5FC0 && supi_nai);
+			    (ef->fid == 0x4F09 && ef->df == 0x5FC0 && supi_nai) ||
+			    service_needs(ef, ust, ust_len, pst, pst_len, pst5, pst5_len);
 		bool must_not = (ef->fid == 0x6F07 && !ef->df && supi_nai) ||
 				(ef->fid == 0x4F09 && ef->df == 0x5FC0 && !supi_nai);
 		uint16_t sw;

@@ -379,7 +379,7 @@ RECS = {
     "6FCB": {1: "01" + "00" + ff(14)},
 }
 # EFs that perso.apdu makes already, with the same coding: only their content
-IN_PERSO = {"6F39"}
+IN_PERSO = {"6F39", "6F43"}
 UST = set()
 for fid, name, st, size, n, arr, sfi, content, services in USIM_EFS:
     if fid in IN_PERSO:
@@ -424,11 +424,20 @@ SUB = [
         ("4F86", "EF.OHNBN", "L", 30, 10, U(5), 0x06, None),
     ]),
 ]
+# DFs and their EFs that perso.apdu makes already, with the same coding
+IN_PERSO_DF = {"5F3B": {"4F20", "4F52"}}
 for dfid, dname, services, efs in SUB:
-    comment("/3f00/%s/%s  %s" % (USIM_DIR.lower(), dfid.lower(), dname))
     select(USIM_DIR)
-    create(df_body(dfid, arr=("6F06", 0x0F)))
+    if dfid in IN_PERSO_DF:
+        comment("/3f00/%s/%s  %s (made by perso.apdu with %s)" % (
+            USIM_DIR.lower(), dfid.lower(), dname, ", ".join("EF " + f for f in sorted(IN_PERSO_DF[dfid]))))
+        select(USIM_DIR, dfid)
+    else:
+        comment("/3f00/%s/%s  %s" % (USIM_DIR.lower(), dfid.lower(), dname))
+        create(df_body(dfid, arr=("6F06", 0x0F)))
     for fid, name, st, size, n, arr, sfi, content in efs:
+        if fid in IN_PERSO_DF.get(dfid, ()):
+            continue
         ef("/3f00/%s/%s/%s  %s" % (USIM_DIR.lower(), dfid.lower(), fid.lower(), name), fid, st, size, n,
            arr, sfi, content)
         select(USIM_DIR, dfid)

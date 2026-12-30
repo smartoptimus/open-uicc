@@ -30,8 +30,11 @@ What the card does
   reset).
 
 **USIM and ISIM, 3GPP TS 31.102 and TS 31.103 (Release 17)**
-- AUTHENTICATE with MILENAGE (also with constants of the operator) or Tuak (all
-  lengths) or the test algorithm of TS 34.108
+- AUTHENTICATE with MILENAGE (also with constants of the operator) or Tuak (TS 35.231
+  with keys of 128 and 256 bits and 1 to 255 iterations; through the AUTHENTICATE of
+  the USIM, whose AUTN and response TS 31.102 7.1.2 fix, a MAC of 8 bytes, CK and IK of
+  16 bytes and RES of 4, 8 or 16 bytes; all the lengths of TS 35.231 in the library) or
+  the test algorithm of TS 34.108
   (XOR, for test equipment), resynchronisation, the GSM context
   and the IMS AKA context; SQN handling of TS 33.102 Annex C; the ISIM with keys and SQN
   of its own or the USIM's. GBA_U in the USIM and the ISIM (TS 31.102 §7.1.1.4,

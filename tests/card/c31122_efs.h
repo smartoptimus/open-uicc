@@ -152,6 +152,7 @@
 	{ 0x5F90, 0x4F09, "PROSE_GC", 'T', false, 0x09, 9, 0, false, AC_PIN, AC_PIN }, /* 4.4.8.10 */
 	{ 0x5F90, 0x4F10, "PST", 'T', false, 0x10, 1, 0, false, AC_PIN, AC_ADM }, /* 4.4.8.11 */
 	{ 0x5F90, 0x4F11, "PROSE_UIRC", 'T', false, 0x11, 0, 0, false, AC_PIN, AC_ADM }, /* 4.4.8.12 */
+	/* V17.18.0 numbers both this EF and EF.PROSE_UIRC 4.4.8.12 */
 	{ 0x5F90, 0x4F12, "PROSE_GM_DISCOVERY", 'L', false, 0x12, 0, 0, false, AC_PIN, AC_ADM }, /* 4.4.8.12 */
 	{ 0x5F90, 0x4F13, "PROSE_RELAY", 'L', false, 0x13, 0, 0, false, AC_PIN, AC_ADM }, /* 4.4.8.13 */
 	{ 0x5F90, 0x4F14, "PROSE_RELAY_DISCOVERY", 'T', false, 0x14, 5, 0, false, AC_PIN, AC_ADM }, /* 4.4.8.14 */

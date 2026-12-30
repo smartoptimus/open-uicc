@@ -934,3 +934,15 @@ CC BY-SA 4.0.
   illegal_parameter. Vectors of `scp81` for the three cases and no extensions at all;
   `scp81_live` runs two sessions one after the other against OpenSSL, the second one
   resumed (`scp81_live` takes several ENVELOPEs).
+- Card test `c31122_efs`: an EF of TS 31.102 clause 4 that "shall be present" when
+  services are available is mandatory when they are (137 EFs: services of EF.UST, of the
+  ProSe Service Table and of the 5G ProSe Service Table; `tests/card/c31122_services.h`
+  from the clauses of V17.18.0). The profile had service 10 without EF.SMSS and service
+  27 without DF_GSM-ACCESS: `perso.apdu` now makes EF.SMSS (`6F43`) and DF_GSM-ACCESS
+  (`5F3B`) with EF.Kc and EF.KcGPRS; the example `handset-test` takes them from there.
+  Docs: EF.ARR is TS 31.102 4.2.55; EF.PROSE_UIRC and EF.PROSE_GM_DISCOVERY both have
+  4.4.8.12 in V17.18.0; the Tuak limits of the USIM's AUTHENTICATE.
+- `gba`: Local Key Establishment in the ISIM too (its own bootstrapping and Ks_int_NAF;
+  the USIM's Ks_int_NAF refused there). `csim`: MS KEY REQUEST with A_KEY_P_REV 6 (Service
+  Key Generation in C.S0016-D table 3.5.1.7-1, not a key exchange of 4.5.1.3) answered
+  protocol version mismatch, as the card did; the documentation lists 2, 3, 4, 5, 7 and 8.

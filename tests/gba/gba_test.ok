@@ -73,6 +73,20 @@ LKE: the second one kept: response: 9000
 LKE: the response before the data: 6985
 LKE: another tag: 6a80
 ODD AUTHENTICATE in the ADF with P2 '00': 6b00
+SELECT ADF.ISIM for LKE: 9000
+ISIM: SELECT EF.GBABP for LKE: 9000
+ISIM: UPDATE BINARY EF.GBABP: B-TID of its bootstrapping: 9000
+ISIM: NAF Derivation Mode for the NAF Key Centre: 9000
+ISIM: LKE Key Availability Check before: data: 62f3
+ISIM: LKE Key Availability Check before: response: 6a88
+ISIM: LKE Key Derivation with the Ks_int_NAF of the USIM: data: 62f3
+ISIM: LKE Key Derivation with the Ks_int_NAF of the USIM: response: 9862
+ISIM: LKE Key Derivation, a wrong request MAC: data: 62f3
+ISIM: LKE Key Derivation, a wrong request MAC: response: 9862
+ISIM: LKE Key Derivation: data: 62f3
+ISIM: LKE Key Derivation: response: 9000
+ISIM: LKE Key Availability Check: data: 62f3
+ISIM: LKE Key Availability Check: response: 9000
 SELECT ADF.USIM for MBMS: 9000
 MSK Update before the NAF derivation of the BM-SC: data: 62f3
 MSK Update before the NAF derivation of the BM-SC: response: 6985

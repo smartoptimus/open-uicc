@@ -718,6 +718,9 @@ step("VALIDATE, block 3", validate(3, b"\x00"), "03079000")
 # key exchanges
 step("KEY GENERATION REQUEST before MS KEY REQUEST", key_gen(b"\x02"), "06009000")
 step("MS KEY REQUEST, A_KEY_P_REV 9: protocol version mismatch", ms_key(9, bytes(20)), "039000")
+# '00000110' is Service Key Generation in Table 3.5.1.7-1 (C.S0016-D),
+# not a key exchange the MS Key Request names (4.5.1.3)
+step("MS KEY REQUEST, A_KEY_P_REV 6: protocol version mismatch", ms_key(6, bytes(20)), "039000")
 step("MS KEY REQUEST, A_KEY_P_REV 3 with P", ms_key(3, bytes(20), b"\x05", b"\x02"), "6a80")
 step("MS KEY REQUEST, Lc not that of P and G", "8050000017" + bytes(20).hex() + "02" + "0101" + "01", "6700")
 P512 = (1 << 511) | int.from_bytes(hashlib.sha256(b"P").digest() * 2, "big") | 1

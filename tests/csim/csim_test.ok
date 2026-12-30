@@ -96,6 +96,7 @@ VALIDATE, Validate SPASM in a user-initiated session: 9000
 VALIDATE, block 3: 9000
 KEY GENERATION REQUEST before MS KEY REQUEST: 9000
 MS KEY REQUEST, A_KEY_P_REV 9: protocol version mismatch: 9000
+MS KEY REQUEST, A_KEY_P_REV 6: protocol version mismatch: 9000
 MS KEY REQUEST, A_KEY_P_REV 3 with P: 6a80
 MS KEY REQUEST, Lc not that of P and G: 6700
 MS KEY REQUEST, A_KEY_P_REV 2 with P and G of the network: 9000

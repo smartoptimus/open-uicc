@@ -244,7 +244,9 @@ def key_id(terminal=b"IMEI012345", t_app=b"platform", u_app=b"platform", randx=b
     return terminal, t_app, u_app, randx
 
 
-def lke_derive(name, ks_int, btid, kid, limit, p2=0x86, mac_ok=True):
+def lke_derive(name, ks_int, btid, kid, limit, p2=0x86, mac_ok=True, refused=None):
+    """refused: the status word of a card with another Ks_int_NAF than
+    ks_int"""
     terminal, t_app, u_app, randx = kid
     ks_local = kdf(ks_int, 0x01, btid, terminal, ICCID, t_app, u_app, randx, limit)
     mac = hmac.new(ks_local, NAFKC + terminal + ICCID + t_app + u_app + randx + limit, hashlib.sha256).digest()[:16]
@@ -252,8 +254,8 @@ def lke_derive(name, ks_int, btid, kid, limit, p2=0x86, mac_ok=True):
         mac = bytes([mac[0] ^ 1]) + mac[1:]
     a0 = tlv(0x83, NAFKC) + tlv(0x84, terminal) + tlv(0x85, t_app) + tlv(0x86, u_app) + tlv(0x87, randx)
     obj = tlv(0x73, tlv(0x80, b"\x01") + tlv(0x81, limit) + tlv(0x82, mac) + tlv(0xA0, a0))
-    if not mac_ok:
-        odd(name, p2, obj, None, "9862")
+    if not mac_ok or refused:
+        odd(name, p2, obj, None, refused or "9862")
         return
     ok = hmac.new(ks_local, b"verification successful", hashlib.sha256).digest()[:16]
     odd(name, p2, obj, tlv(0x73, tlv(0x80, b"\xdb") + tlv(0x82, ok)))
@@ -306,6 +308,24 @@ lke_check("LKE: the second one kept", key_id(u_app=b"app0"))
 step("LKE: the response before the data", "0089a08600", "6985")
 step("LKE: another tag", "0089808605" + "5303800101", "6a80")
 step("ODD AUTHENTICATE in the ADF with P2 '00'", "0089800005" + "7303800101", "6b00")
+
+# LKE in the ISIM (TS 31.103 7.1.1.5, IST services GBA and LKE): the
+# Ks_int_NAF of the NAF Key Centre from the ISIM's own bootstrapping (rand3)
+# and its B-TID in the ISIM's EF.GBABP
+step("SELECT ADF.ISIM for LKE", "00a4040c10" + ISIM_AID.hex())
+btid3 = base64.b64encode(rand3) + b"@bsf.example.org"
+step("ISIM: SELECT EF.GBABP for LKE", "00a4000c026fd5")
+step("ISIM: UPDATE BINARY EF.GBABP: B-TID of its bootstrapping",
+     "00d60000" + lv(lv(rand3) + lv(btid3) + lv(life)).hex())
+naf("ISIM: NAF Derivation Mode for the NAF Key Centre", iks, rand3, NAFKC)
+iks_int = kdf(iks, 0x01, b"gba-u", rand3, IMPI, NAFKC)
+lke_check("ISIM: LKE Key Availability Check before", key_id(u_app=b"isim"), found=False)
+lke_derive("ISIM: LKE Key Derivation with the Ks_int_NAF of the USIM", ks_int, btid2, key_id(u_app=b"isim"), limit,
+           refused="9862")
+lke_derive("ISIM: LKE Key Derivation, a wrong request MAC", iks_int, btid3, key_id(u_app=b"isim"), limit,
+           mac_ok=False)
+lke_derive("ISIM: LKE Key Derivation", iks_int, btid3, key_id(u_app=b"isim"), limit)
+lke_check("ISIM: LKE Key Availability Check", key_id(u_app=b"isim"))
 
 
 
