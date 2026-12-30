@@ -958,4 +958,109 @@ SCP81 beside the PUSH channel: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
 PUSH channel: Channel status, link dropped: 910b
 PUSH channel: CLOSE CHANNEL: 9000
 PUSH channel: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+TLS session with an ID for resumption: SMS-PP with the triggering parameters: 911e
+TLS session with an ID for resumption: OPEN CHANNEL: 9000
+TLS session with an ID for resumption: OPEN CHANNEL: TERMINAL RESPONSE: 914d
+TLS session with an ID for resumption: ClientHello: SEND DATA: 9000
+TLS session with an ID for resumption: ClientHello: TERMINAL RESPONSE: 9000
+TLS session with an ID for resumption: ServerHello, ServerHelloDone: Data available: 910e
+TLS session with an ID for resumption: ServerHello, ServerHelloDone: RECEIVE DATA: 9000
+TLS session with an ID for resumption: ServerHello, ServerHelloDone: TERMINAL RESPONSE: 917f
+TLS session with an ID for resumption: ClientKeyExchange, ChangeCipherSpec, Finished: SEND DATA: 9000
+TLS session with an ID for resumption: ClientKeyExchange, ChangeCipherSpec, Finished: TERMINAL RESPONSE: 9000
+TLS session with an ID for resumption: server ChangeCipherSpec, Finished: Data available: 910e
+TLS session with an ID for resumption: server ChangeCipherSpec, Finished: RECEIVE DATA: 9000
+TLS session with an ID for resumption: server ChangeCipherSpec, Finished: TERMINAL RESPONSE: 91d4
+TLS session with an ID for resumption: first POST: SEND DATA: 9000
+TLS session with an ID for resumption: first POST: TERMINAL RESPONSE: 9000
+TLS session with an ID for resumption (GET DATA): a script: Data available: 910e
+TLS session with an ID for resumption (GET DATA): a script: RECEIVE DATA: 9000
+TLS session with an ID for resumption (GET DATA): a script: TERMINAL RESPONSE: 910e
+TLS session with an ID for resumption (GET DATA): a script: RECEIVE DATA: 9000
+TLS session with an ID for resumption (GET DATA): a script: TERMINAL RESPONSE: 91d7
+TLS session with an ID for resumption (GET DATA): POST with the response string: SEND DATA: 9000
+TLS session with an ID for resumption (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
+TLS session with an ID for resumption (GET DATA): POST with the response string: SEND DATA: 9000
+TLS session with an ID for resumption (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+TLS session with an ID for resumption (GET DATA): POST with the response string: SEND DATA: 9000
+TLS session with an ID for resumption (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
+TLS session with an ID for resumption: 204, the end: Data available: 910e
+TLS session with an ID for resumption: 204, the end: RECEIVE DATA: 9000
+TLS session with an ID for resumption: 204, the end: TERMINAL RESPONSE: 9152
+TLS session with an ID for resumption: close_notify: SEND DATA: 9000
+TLS session with an ID for resumption: close_notify: TERMINAL RESPONSE: 910b
+TLS session with an ID for resumption: CLOSE CHANNEL: 9000
+TLS session with an ID for resumption: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+TLS session resumed with max_fragment_length 2^10: SMS-PP with the triggering parameters: 911e
+TLS session resumed with max_fragment_length 2^10: OPEN CHANNEL: 9000
+TLS session resumed with max_fragment_length 2^10: OPEN CHANNEL: TERMINAL RESPONSE: 916d
+TLS session resumed with max_fragment_length 2^10: ClientHello: SEND DATA: 9000
+TLS session resumed with max_fragment_length 2^10: ClientHello: TERMINAL RESPONSE: 9000
+TLS session resumed with max_fragment_length 2^10: ServerHello, ChangeCipherSpec, Finished: Data available: 910e
+TLS session resumed with max_fragment_length 2^10: ServerHello, ChangeCipherSpec, Finished: RECEIVE DATA: 9000
+TLS session resumed with max_fragment_length 2^10: ServerHello, ChangeCipherSpec, Finished: TERMINAL RESPONSE: 9168
+TLS session resumed with max_fragment_length 2^10: ChangeCipherSpec, Finished: SEND DATA: 9000
+TLS session resumed with max_fragment_length 2^10: ChangeCipherSpec, Finished: TERMINAL RESPONSE: 91d4
+TLS session resumed with max_fragment_length 2^10: first POST: SEND DATA: 9000
+TLS session resumed with max_fragment_length 2^10: first POST: TERMINAL RESPONSE: 9000
+TLS session resumed with max_fragment_length 2^10 (GET DATA): a script: Data available: 910e
+TLS session resumed with max_fragment_length 2^10 (GET DATA): a script: RECEIVE DATA: 9000
+TLS session resumed with max_fragment_length 2^10 (GET DATA): a script: TERMINAL RESPONSE: 910e
+TLS session resumed with max_fragment_length 2^10 (GET DATA): a script: RECEIVE DATA: 9000
+TLS session resumed with max_fragment_length 2^10 (GET DATA): a script: TERMINAL RESPONSE: 91d7
+TLS session resumed with max_fragment_length 2^10 (GET DATA): POST with the response string: SEND DATA: 9000
+TLS session resumed with max_fragment_length 2^10 (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
+TLS session resumed with max_fragment_length 2^10 (GET DATA): POST with the response string: SEND DATA: 9000
+TLS session resumed with max_fragment_length 2^10 (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+TLS session resumed with max_fragment_length 2^10 (GET DATA): POST with the response string: SEND DATA: 9000
+TLS session resumed with max_fragment_length 2^10 (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
+TLS session resumed with max_fragment_length 2^10: 204, the end: Data available: 910e
+TLS session resumed with max_fragment_length 2^10: 204, the end: RECEIVE DATA: 9000
+TLS session resumed with max_fragment_length 2^10: 204, the end: TERMINAL RESPONSE: 9152
+TLS session resumed with max_fragment_length 2^10: close_notify: SEND DATA: 9000
+TLS session resumed with max_fragment_length 2^10: close_notify: TERMINAL RESPONSE: 910b
+TLS session resumed with max_fragment_length 2^10: CLOSE CHANNEL: 9000
+TLS session resumed with max_fragment_length 2^10: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+TLS session resumed without extensions: SMS-PP with the triggering parameters: 911e
+TLS session resumed without extensions: OPEN CHANNEL: 9000
+TLS session resumed without extensions: OPEN CHANNEL: TERMINAL RESPONSE: 916d
+TLS session resumed without extensions: ClientHello: SEND DATA: 9000
+TLS session resumed without extensions: ClientHello: TERMINAL RESPONSE: 9000
+TLS session resumed without extensions: ServerHello, ChangeCipherSpec, Finished: Data available: 910e
+TLS session resumed without extensions: ServerHello, ChangeCipherSpec, Finished: RECEIVE DATA: 9000
+TLS session resumed without extensions: ServerHello, ChangeCipherSpec, Finished: TERMINAL RESPONSE: 9168
+TLS session resumed without extensions: ChangeCipherSpec, Finished: SEND DATA: 9000
+TLS session resumed without extensions: ChangeCipherSpec, Finished: TERMINAL RESPONSE: 91d4
+TLS session resumed without extensions: first POST: SEND DATA: 9000
+TLS session resumed without extensions: first POST: TERMINAL RESPONSE: 9000
+TLS session resumed without extensions (GET DATA): a script: Data available: 910e
+TLS session resumed without extensions (GET DATA): a script: RECEIVE DATA: 9000
+TLS session resumed without extensions (GET DATA): a script: TERMINAL RESPONSE: 910e
+TLS session resumed without extensions (GET DATA): a script: RECEIVE DATA: 9000
+TLS session resumed without extensions (GET DATA): a script: TERMINAL RESPONSE: 91d7
+TLS session resumed without extensions (GET DATA): POST with the response string: SEND DATA: 9000
+TLS session resumed without extensions (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
+TLS session resumed without extensions (GET DATA): POST with the response string: SEND DATA: 9000
+TLS session resumed without extensions (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+TLS session resumed without extensions (GET DATA): POST with the response string: SEND DATA: 9000
+TLS session resumed without extensions (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
+TLS session resumed without extensions: 204, the end: Data available: 910e
+TLS session resumed without extensions: 204, the end: RECEIVE DATA: 9000
+TLS session resumed without extensions: 204, the end: TERMINAL RESPONSE: 9152
+TLS session resumed without extensions: close_notify: SEND DATA: 9000
+TLS session resumed without extensions: close_notify: TERMINAL RESPONSE: 910b
+TLS session resumed without extensions: CLOSE CHANNEL: 9000
+TLS session resumed without extensions: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
+TLS session resumed with max_fragment_length 2^9: SMS-PP with the triggering parameters: 911e
+TLS session resumed with max_fragment_length 2^9: OPEN CHANNEL: 9000
+TLS session resumed with max_fragment_length 2^9: OPEN CHANNEL: TERMINAL RESPONSE: 916d
+TLS session resumed with max_fragment_length 2^9: ClientHello: SEND DATA: 9000
+TLS session resumed with max_fragment_length 2^9: ClientHello: TERMINAL RESPONSE: 9000
+TLS session resumed with max_fragment_length 2^9: ServerHello: Data available: 910e
+TLS session resumed with max_fragment_length 2^9: ServerHello: RECEIVE DATA: 9000
+TLS session resumed with max_fragment_length 2^9: ServerHello: TERMINAL RESPONSE: 9114
+TLS session resumed with max_fragment_length 2^9: the alert: SEND DATA: 9000
+TLS session resumed with max_fragment_length 2^9: the alert: TERMINAL RESPONSE: 910b
+TLS session resumed with max_fragment_length 2^9: CLOSE CHANNEL: 9000
+TLS session resumed with max_fragment_length 2^9: CLOSE CHANNEL: TERMINAL RESPONSE: 9000
 done

@@ -332,7 +332,9 @@ static void transcript_hash(const struct ss_tls *t, uint8_t out[SS_SHA256_LEN])
  * 6066 4: another value illegal_parameter). Without max_fragment_length
  * the server keeps records of up to 2^14 bytes, which the card cannot
  * take: handshake_failure (the server shall accept it, GP Amendment B
- * 3.3.2). */
+ * 3.3.2). A resumed session (7.3) keeps the max_fragment_length of its
+ * full handshake: the server sends none of the extensions of RFC 6066 then
+ * (1.1, 4), and the 2^10 of the session if it does. */
 static int server_hello(struct ss_tls *t, const uint8_t *b, size_t len)
 {
 	size_t pos = 34, sid, end, elen;
@@ -362,7 +364,7 @@ static int server_hello(struct ss_tls *t, const uint8_t *b, size_t len)
 		t->resumed = true;
 	}
 	if (pos == len)
-		return ALERT_HANDSHAKE_FAILURE;
+		return t->resumed ? 0 : ALERT_HANDSHAKE_FAILURE;
 	if (pos + 2 > len || pos + 2 + (size_t)(b[pos] << 8 | b[pos + 1]) != len)
 		return ALERT_DECODE_ERROR;
 	end = len;
@@ -395,7 +397,7 @@ static int server_hello(struct ss_tls *t, const uint8_t *b, size_t len)
 		}
 		pos += elen;
 	}
-	return mfl ? 0 : ALERT_HANDSHAKE_FAILURE;
+	return mfl || t->resumed ? 0 : ALERT_HANDSHAKE_FAILURE;
 }
 
 /* MAC keys, then the keys of the cipher, from the master secret (6.3) */

@@ -8,8 +8,10 @@
  * (ETSI TS 102 223 6.4.27 to 6.4.31): OPEN CHANNEL connects to the address
  * and port of the command, SEND DATA writes to the socket, RECEIVE DATA
  * takes what came, CLOSE CHANNEL ends the run; the event Data available
- * (7.5.10) tells the card of data. Exit 0 when the card closed the channel
- * after the session, 1 otherwise (20 s at most).
+ * (7.5.10) tells the card of data. More ENVELOPEs (argv[2], ...) start
+ * sessions one after the other in the same card context, so that a session
+ * can resume the TLS session of one before. Exit 0 when the card closed the
+ * channel after each session, 1 otherwise (20 s at most each).
  */
 
 #undef NDEBUG
@@ -225,26 +227,10 @@ static void data_available(void)
 	proactive(transact(apdu, n, NULL, NULL));
 }
 
-int main(int argc, char **argv)
+/* The proactive session of the channel until the card closes it: true when
+ * it did before end */
+static bool session(time_t end)
 {
-	static const uint8_t tp[] = { 0x80, 0x10, 0x00, 0x00, 0x14, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-				      0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
-	uint8_t apdu[300], rsp[300];
-	size_t len, rsp_len;
-	uint16_t sw;
-	time_t end = time(NULL) + 20;
-
-	if (argc != 2)
-		return 2;
-	setvbuf(stdout, NULL, _IONBF, 0);
-	ss_log_mask = getenv("SCP81_LOG") ? ~0u : 0;
-	ctx = ss_new_ctx();
-	ss_reset(ctx);
-	assert(transact(tp, sizeof(tp), NULL, NULL) == 0x9000);
-	len = ss_binary_from_hexstr(apdu, sizeof(apdu), argv[1]);
-	sw = transact(apdu, len, rsp, &rsp_len);
-	hexprint("PoR", rsp, rsp_len);
-	proactive(sw);
 	while (!closed && time(NULL) < end) {
 		struct timeval tv = { 0, 50000 };
 		fd_set fds;
@@ -269,6 +255,37 @@ int main(int argc, char **argv)
 		printf("received %zd bytes\n", r);
 		if (was_empty)
 			data_available();
+	}
+	return closed;
+}
+
+int main(int argc, char **argv)
+{
+	static const uint8_t tp[] = { 0x80, 0x10, 0x00, 0x00, 0x14, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+				      0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+	uint8_t apdu[300], rsp[300];
+	size_t len, rsp_len;
+	uint16_t sw;
+	time_t end;
+	int arg;
+
+	if (argc < 2)
+		return 2;
+	setvbuf(stdout, NULL, _IONBF, 0);
+	ss_log_mask = getenv("SCP81_LOG") ? ~0u : 0;
+	ctx = ss_new_ctx();
+	ss_reset(ctx);
+	assert(transact(tp, sizeof(tp), NULL, NULL) == 0x9000);
+	for (arg = 1; arg < argc; arg++) {
+		closed = false;
+		rx_len = rx_pos = tx_len = 0;
+		end = time(NULL) + 20;
+		len = ss_binary_from_hexstr(apdu, sizeof(apdu), argv[arg]);
+		sw = transact(apdu, len, rsp, &rsp_len);
+		hexprint("PoR", rsp, rsp_len);
+		proactive(sw);
+		if (!session(end))
+			break;
 	}
 	ss_free_ctx(ctx);
 	printf(closed ? "done\n" : "not closed\n");

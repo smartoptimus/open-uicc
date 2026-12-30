@@ -159,6 +159,7 @@ def rec(t, frag):
 # the ServerHello's extensions: renegotiation_info (RFC 5746), and
 # max_fragment_length 2^10 as the card asks (RFC 6066 4)
 SERVER_EXT = bytes.fromhex("ff01000100" "0001000102")
+RENEG_EXT = bytes.fromhex("ff01000100")
 
 
 class Tls:
@@ -226,16 +227,18 @@ class Tls:
         self.transcript += fin
         return rec(22, cke) + rec(20, b"\x01") + self.client(22, fin)
 
-    def server_resume(self, sid, master, suite=None):
+    def server_resume(self, sid, master, suite=None, ext=RENEG_EXT, hello_only=False):
         """the abbreviated handshake (RFC 5246 7.3): ServerHello with the
         session ID, ChangeCipherSpec, Finished; the keys from the master
         secret of the session and the new randoms (suite: another cipher
-        suite in the ServerHello)"""
+        suite in the ServerHello). The extensions: by RFC 6066 1.1 none of
+        those of RFC 6066 (max_fragment_length is that of the session), the
+        empty renegotiation_info of RFC 5746; None for no extensions"""
         self.sr = bytes(range(0x50, 0x70))
         sh = hs(2, bytes([3, 3]) + self.sr + bytes([len(sid)]) + sid + (suite or self.suite).to_bytes(2, "big")
-                + b"\x00" + len(SERVER_EXT).to_bytes(2, "big") + SERVER_EXT)
+                + b"\x00" + (b"" if ext is None else len(ext).to_bytes(2, "big") + ext))
         self.transcript += sh
-        if suite:
+        if suite or hello_only:
             return rec(22, sh)
         self.master = master
         kb = prf(master, b"key expansion", self.sr + self.cr, 96)
@@ -1077,18 +1080,26 @@ master1 = full_with_sid("TLS session with an ID", 30, 2, SID1)
 # the next session offers it and the server resumes it: ServerHello,
 # ChangeCipherSpec and Finished, then the card's ChangeCipherSpec and
 # Finished and the first POST
-name = "TLS session resumed"
-t = Tls(0x00AE, PSK41C)
-triggered(name, 31, 3, t, SID1)
-sflight = t.server_resume(SID1, master1)
-cflight = t.client_resume()
-post1 = t.client(23, request(URI))
-ch = 3
-deliver(name + ": ServerHello, ChangeCipherSpec, Finished", ch, sflight, first_send(ch, cflight))
-sent(name + ": ChangeCipherSpec, Finished", ch, cflight, first_send(ch, post1))
-sent(name + ": first POST", ch, post1)
-get_data(t, ch, name)
-end(name, ch, t)
+
+
+
+def resumed(name, cntr, ch, sid, master, ext=RENEG_EXT):
+    """a session that offers sid, resumed by the server with the extensions
+    ext in its ServerHello"""
+    t = Tls(0x00AE, PSK41C)
+    triggered(name, cntr, ch, t, sid)
+    sflight = t.server_resume(sid, master, ext=ext)
+    cflight = t.client_resume()
+    post1 = t.client(23, request(URI))
+    deliver(name + ": ServerHello, ChangeCipherSpec, Finished", ch, sflight, first_send(ch, cflight))
+    sent(name + ": ChangeCipherSpec, Finished", ch, cflight, first_send(ch, post1))
+    sent(name + ": first POST", ch, post1)
+    get_data(t, ch, name)
+    end(name, ch, t)
+
+
+# without max_fragment_length (RFC 6066 1.1): the 2^10 of the session
+resumed("TLS session resumed", 31, 3, SID1, master1)
 # the server does not resume it: a full handshake with another session ID,
 # which the card keeps in its place
 master2 = full_with_sid("TLS session not resumed", 32, 1, SID2, SID1)
@@ -1136,6 +1147,25 @@ ev = tlv(0x99, b"\x0a") + tlv(0x82, b"\x82\x81") + tlv(0xB8, bytes([0x01, 0x05])
 step(name + ": Channel status, link dropped", bytes.fromhex("80c20000") + bytes([2 + len(ev), 0xD6, len(ev)]) + ev,
      announce(close_channel(1)))
 fetch(name + ": CLOSE CHANNEL", close_channel(1))
+step(name + ": CLOSE CHANNEL: TERMINAL RESPONSE", tr(0x41, 0x00))
+
+
+# ------------------ the extensions of the ServerHello of a resumed session
+master3 = full_with_sid("TLS session with an ID for resumption", 37, 2, SID1)
+# the max_fragment_length of the session again (against RFC 6066 1.1, but
+# it is the same): taken
+resumed("TLS session resumed with max_fragment_length 2^10", 38, 3, SID1, master3, SERVER_EXT)
+# no extensions at all
+resumed("TLS session resumed without extensions", 39, 2, SID1, master3, None)
+# another max_fragment_length: illegal_parameter (47, RFC 6066 4)
+name = "TLS session resumed with max_fragment_length 2^9"
+t = Tls(0x00AE, PSK41C)
+triggered(name, 40, 3, t, SID1)
+alert = rec(21, bytes([2, 47]))
+deliver(name + ": ServerHello", 3, t.server_resume(SID1, master3, ext=bytes.fromhex("ff01000100" "0001000101"), hello_only=True),
+        first_send(3, alert))
+sent(name + ": the alert", 3, alert, close_channel(3))
+fetch(name + ": CLOSE CHANNEL", close_channel(3))
 step(name + ": CLOSE CHANNEL: TERMINAL RESPONSE", tr(0x41, 0x00))
 
 

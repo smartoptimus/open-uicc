@@ -12,7 +12,10 @@ gen_vectors.py makes them) with the port of the server; the server checks
 the first POST (Host, X-Admin-Protocol, X-Admin-From), answers with a
 remote APDU string (GET DATA of the card data), checks the POST with its
 response string and ends with 204; the card sends close_notify and closes
-the channel.
+the channel. Then two sessions one after the other in the same card: the
+server gives a session ID in the first, the card offers it in the second
+and the server resumes it (RFC 5246 7.3; OpenSSL decides by itself which
+extensions its ServerHello of the resumed session has, RFC 6066 1.1).
 
     python3 -I tests/scp81/live.py <scp81_live program>
 
@@ -119,60 +122,70 @@ def check(cond, what):
         raise RuntimeError(what)
 
 
-def serve(srv, cipher, result):
+def serve(srv, cipher, result, sessions=1):
+    """sessions connections with one context (its session cache); the
+    last is to be a resumed TLS session when there are more"""
     try:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.minimum_version = ctx.maximum_version = ssl.TLSVersion.TLSv1_2
         ctx.set_ciphers(cipher + ":@SECLEVEL=0")
         ctx.set_psk_server_callback(lambda identity: PSK if identity == IDENTITY.decode() else b"", "hint")
-        c, _ = srv.accept()
-        c.settimeout(15)
-        s = ctx.wrap_socket(c, server_side=True)
-        check(s.cipher()[0] == cipher, "cipher suite " + s.cipher()[0])
-        line, h, body = read_request(s)
-        check(line == b"POST " + URI + b" HTTP/1.1", "first request line")
-        check(h.get(b"host") == HOST and h.get(b"x-admin-from") == AGENT, "Host, X-Admin-From")
-        check(h.get(b"x-admin-protocol") == b"globalplatform-remote-admin/1.0", "X-Admin-Protocol")
-        check(not body, "a body in the first POST")
-        script = tlv(0xAA, tlv(0x22, bytes.fromhex("80ca006600")))
-        s.sendall(b"HTTP/1.1 200 OK\r\nX-Admin-Protocol: globalplatform-remote-admin/1.0\r\n"
-                  b"X-Admin-Next-URI: /server/next\r\n"
-                  b"Content-Type: application/vnd.globalplatform.card-content-mgt;version=1.0\r\n"
-                  b"Content-Length: " + str(len(script)).encode() + b"\r\n\r\n" + script)
-        line, h, body = read_request(s)
-        check(line == b"POST /server/next HTTP/1.1", "second request line")
-        check(h.get(b"x-admin-script-status") == b"ok", "X-Admin-Script-Status")
-        check(h.get(b"content-type") == b"application/vnd.globalplatform.card-content-mgt-response;version=1.0",
-              "Content-Type")
-        want = tlv(0xAB, bytes.fromhex("800101") + tlv(0x23, bytes([0x66, len(CRD)]) + CRD + b"\x90\x00"))
-        check(body == want, "response string " + body.hex())
-        s.sendall(b"HTTP/1.1 204 No Content\r\nX-Admin-Protocol: globalplatform-remote-admin/1.0\r\n\r\n")
-        # close_notify of the card
-        check(s.recv(1) == b"", "data after the end")
-        s.close()
+        for k in range(sessions):
+            serve_one(srv, ctx, cipher, sessions > 1 and k == sessions - 1)
         result.append("ok")
     except Exception as e:  # reported by the main thread
         result.append(repr(e))
 
 
+def serve_one(srv, ctx, cipher, resumed):
+    c, _ = srv.accept()
+    c.settimeout(15)
+    s = ctx.wrap_socket(c, server_side=True)
+    check(s.cipher()[0] == cipher, "cipher suite " + s.cipher()[0])
+    check(s.session_reused == resumed, "session_reused %s" % s.session_reused)
+    line, h, body = read_request(s)
+    check(line == b"POST " + URI + b" HTTP/1.1", "first request line")
+    check(h.get(b"host") == HOST and h.get(b"x-admin-from") == AGENT, "Host, X-Admin-From")
+    check(h.get(b"x-admin-protocol") == b"globalplatform-remote-admin/1.0", "X-Admin-Protocol")
+    check(not body, "a body in the first POST")
+    script = tlv(0xAA, tlv(0x22, bytes.fromhex("80ca006600")))
+    s.sendall(b"HTTP/1.1 200 OK\r\nX-Admin-Protocol: globalplatform-remote-admin/1.0\r\n"
+              b"X-Admin-Next-URI: /server/next\r\n"
+              b"Content-Type: application/vnd.globalplatform.card-content-mgt;version=1.0\r\n"
+              b"Content-Length: " + str(len(script)).encode() + b"\r\n\r\n" + script)
+    line, h, body = read_request(s)
+    check(line == b"POST /server/next HTTP/1.1", "second request line")
+    check(h.get(b"x-admin-script-status") == b"ok", "X-Admin-Script-Status")
+    check(h.get(b"content-type") == b"application/vnd.globalplatform.card-content-mgt-response;version=1.0",
+          "Content-Type")
+    want = tlv(0xAB, bytes.fromhex("800101") + tlv(0x23, bytes([0x66, len(CRD)]) + CRD + b"\x90\x00"))
+    check(body == want, "response string " + body.hex())
+    s.sendall(b"HTTP/1.1 204 No Content\r\nX-Admin-Protocol: globalplatform-remote-admin/1.0\r\n\r\n")
+    # close_notify of the card
+    check(s.recv(1) == b"", "data after the end")
+    s.close()
+
+
 def main():
     prog = sys.argv[1]
     rc = 0
-    for cntr, cipher in ((1, "PSK-AES128-CBC-SHA256"), (2, "PSK-NULL-SHA256")):
+    for cntrs, cipher in (((1,), "PSK-AES128-CBC-SHA256"), ((2,), "PSK-NULL-SHA256"),
+                          ((3, 4), "PSK-AES128-CBC-SHA256")):
         srv = socket.socket()
         srv.bind(("127.0.0.1", 0))
         srv.listen(1)
         srv.settimeout(15)
         port = srv.getsockname()[1]
         result = []
-        t = threading.Thread(target=serve, args=(srv, cipher, result))
+        t = threading.Thread(target=serve, args=(srv, cipher, result, len(cntrs)))
         t.start()
-        apdu = envelope_sms(sms_packet(cntr, trigger(port))).hex()
-        p = subprocess.run([prog, apdu], capture_output=True, text=True, timeout=30, env=dict(os.environ))
-        t.join(20)
+        apdus = [envelope_sms(sms_packet(cntr, trigger(port))).hex() for cntr in cntrs]
+        p = subprocess.run([prog] + apdus, capture_output=True, text=True, timeout=30 * len(cntrs),
+                           env=dict(os.environ))
+        t.join(20 * len(cntrs))
         srv.close()
         ok = p.returncode == 0 and result == ["ok"]
-        print("%s: %s" % (cipher, "ok" if ok else "FAILED"))
+        print("%s%s: %s" % (cipher, ", resumed" if len(cntrs) > 1 else "", "ok" if ok else "FAILED"))
         if not ok:
             print(p.stdout, p.stderr, result)
             rc = 1

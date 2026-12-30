@@ -927,3 +927,10 @@ CC BY-SA 4.0.
   `c102230_transparent` step 10: over T=1 `6282` and Le - 1 bytes, over T=0 the TPDU's
   `6C Le-1` or a warning or error, not `9000` (any other status passed before). ctest
   `card_c102230_restore`.
+- SCP81: a resumed TLS session (RFC 5246 7.3) keeps the max_fragment_length of its full
+  handshake; its ServerHello without the extension, as RFC 6066 1.1 and 4 require, is
+  taken (before, the card answered handshake_failure; servers that repeat the extension,
+  as OpenSSL does, worked). The same value again is taken too, another one is
+  illegal_parameter. Vectors of `scp81` for the three cases and no extensions at all;
+  `scp81_live` runs two sessions one after the other against OpenSSL, the second one
+  resumed (`scp81_live` takes several ENVELOPEs).

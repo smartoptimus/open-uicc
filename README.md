@@ -149,8 +149,9 @@ What the card does
   5487; max_fragment_length 2^10 of RFC 6066, which the server must confirm, records over
   it refused with record_overflow; renegotiation_info of RFC 5746, no other extension in
   the ServerHello; the session of a full handshake with a session ID resumed by the next
-  ClientHello with the abbreviated handshake of RFC 5246 7.3, dropped after a fatal
-  alert) runs on it, the card sends HTTP POST requests
+  ClientHello with the abbreviated handshake of RFC 5246 7.3, whose ServerHello need not
+  repeat max_fragment_length (RFC 6066 1.1: the 2^10 of the session stays), dropped after
+  a fatal alert) runs on it, the card sends HTTP POST requests
   (X-Admin-Protocol, X-Admin-From, X-Admin-Script-Status, X-Admin-Resume) and runs the
   remote APDU strings of the responses (expanded format; Content-Length or chunked,
   X-Admin-Next-URI), close_notify at the end. X-Admin-Targeted-Application names the
