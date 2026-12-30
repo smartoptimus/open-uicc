@@ -124,6 +124,13 @@ bool CHECK_SW_(uint16_t sw, uint16_t want, const char *file, int line)
 	return false;
 }
 
+static void (*end_fn)(void);
+
+void at_end(void (*fn)(void))
+{
+	end_fn = fn;
+}
+
 void skip(const char *why)
 {
 	skip_reason = why;
@@ -385,6 +392,24 @@ static int run_one(const struct test *t, const char *script)
 	return how;
 }
 
+/* The function of at_end() of the test that ran: a failure in it fails
+ * the test, even one that was skipped */
+static int run_end(int how)
+{
+	void (*fn)(void) = end_fn;
+	const char *why = skip_reason;
+	int end;
+
+	if (!fn)
+		return how;
+	end_fn = NULL;
+	end = setjmp(test_end);
+	if (end == 0)
+		fn();
+	skip_reason = why;
+	return how == 2 && failed ? 1 : how;
+}
+
 static bool is_script(const char *arg)
 {
 	size_t n = strlen(arg);
@@ -543,7 +568,7 @@ int main(int argc, char **argv)
 			n_failed++;
 			continue;
 		}
-		n_failed += report(n, run_one(t, NULL), name);
+		n_failed += report(n, run_end(run_one(t, NULL)), name);
 	}
 	for (i = first; i < argc; i++) {
 		const char *base;

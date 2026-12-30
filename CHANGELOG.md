@@ -917,3 +917,13 @@ CC BY-SA 4.0.
   otherwise a token is refused (`6A80`). Implicit selection (`CF`) is refused (`6A80`).
   `a006` bytes 1–2 and `a007` byte 39 keep the restrictions. Tests: `ssd`, `jcvm_test`
   (`gp_api.script`).
+- Card tests: a test registers with `at_end()` what puts the card back, and the runner
+  runs it also when the test fails or is skipped. Suite `c102230` with `--modify` reads
+  the test files of TS 102 230-2 4.5.2.2 the card has (all records; the data objects of
+  the BER-TLV EFs) before it writes their initial conditions and puts them back after
+  (before, their contents stayed those of the test); a card with only some of the files is
+  left alone instead of having them deleted and made again; the type of a saved EF comes
+  from the file descriptor byte (a cyclic EF was taken for a linear fixed one).
+  `c102230_transparent` step 10: over T=1 `6282` and Le - 1 bytes, over T=0 the TPDU's
+  `6C Le-1` or a warning or error, not `9000` (any other status passed before). ctest
+  `card_c102230_restore`.

@@ -157,6 +157,10 @@ __attribute__((noreturn)) void require_failed(const char *file, int line, const 
 bool CHECK_SW_(uint16_t sw, uint16_t want, const char *file, int line);
 /* end the test as skipped */
 __attribute__((noreturn)) void skip(const char *why);
+/* fn runs once after the test, however it ends (passed, failed or
+ * skipped), after a reset of its own if it needs one: to put the card back
+ * as it was */
+void at_end(void (*fn)(void));
 void note(const char *fmt, ...);
 
 bool has_feature(const char *f);

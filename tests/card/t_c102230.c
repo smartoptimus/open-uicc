@@ -73,6 +73,7 @@ static const char *const lf2[4] = {
 static bool pin1_on;
 /* the test files were made by the test and are deleted after it */
 static bool made_here;
+static void done(void);
 
 /* ------------------------------------------------------------- helpers */
 
@@ -237,8 +238,27 @@ static void delete_files(void)
 		tx("00E4 0000 02 5FFA");
 	}
 	select_usim();
-	for (uint16_t f = 0x6F0A; f <= 0x6F10; f++)
+	for (uint16_t f = 0x6F0A; f <= 0x6F0E; f++)
 		tx("00E4 0000 02 %04X", f);
+}
+
+/* How many of the test files of 4.5.2.2 the card has */
+static unsigned int files_present(void)
+{
+	static const uint16_t ef[] = { 0x6F0A, 0x6F0B, 0x6F0C, 0x6F0D, 0x6F0E };
+	unsigned int n = 0;
+
+	select_usim();
+	for (unsigned int i = 0; i < sizeof(ef) / sizeof(ef[0]); i++)
+		n += sel(ef[i]) != 0x6A82;
+	select_usim();
+	if (sel(0x5FFA) != 0x6A82) {
+		n++;
+		n += sel(0x4FFA) != 0x6A82;
+		n += sel(0x4FFB) != 0x6A82;
+		n += sel(0x4FFC) != 0x6A82;
+	}
+	return n;
 }
 
 /* CREATE FILE with the content of the FCP in hex (spaces allowed) */
@@ -290,6 +310,105 @@ static void write_records(const char *const *recs, unsigned int n)
 		REQUIRE(tx("00DC %02X04 %02X %s", i + 1, (unsigned int)strlen(recs[i]) / 2, recs[i]) == 0x9000);
 }
 
+/* A saved EF of the USIM (in its DF df, or 0), written back by restore() */
+struct saved {
+	uint16_t df, fid;
+	bool transparent, cyclic;
+	unsigned int len, n;
+	uint8_t data[8][256];
+};
+
+/* the test files of 4.5.2.2: those the card had are put back after a test */
+static const struct {
+	uint16_t df, fid;
+} test_files[] = {
+	{ 0, 0x6F0A }, { 0, 0x6F0B },	   { 0, 0x6F0C },      { 0, 0x6F0D },
+	{ 0, 0x6F0E }, { 0x5FFA, 0x4FFA }, { 0x5FFA, 0x4FFB }, { 0x5FFA, 0x4FFC },
+};
+static struct saved kept[8];
+static unsigned int files_kept;
+
+static uint16_t sel_saved(const struct saved *s)
+{
+	select_usim();
+	if (s->df && sel(s->df) != 0x9000)
+		return 0x6A82;
+	return sel(s->fid);
+}
+
+static bool save_in(struct saved *s, uint16_t df, uint16_t fid)
+{
+	unsigned int type;
+
+	s->df = df;
+	s->fid = fid;
+	select_usim();
+	verify_pin1();
+	verify_pin2();
+	if (sel_saved(s) != 0x9000)
+		return false;
+	{
+		size_t dn;
+		const uint8_t *d = fcp_tag(0x82, &dn);
+
+		/* the file descriptor byte: '41' transparent, '42' linear
+		 * fixed, '46' cyclic */
+		if (!d || !dn)
+			return false;
+		type = d[0] & 0x07;
+	}
+	s->transparent = type == 1;
+	s->cyclic = type == 6;
+	if (s->transparent) {
+		s->len = (unsigned int)fcp_u(0x80);
+		s->n = 1;
+		if (s->len < 1 || s->len > 255 || tx("00B0 0000 %02X", s->len) != 0x9000 || rsp_len != s->len)
+			return false;
+		memcpy(s->data[0], rsp, s->len);
+		REQUIRE(sel_saved(s) == 0x9000);
+		return true;
+	}
+	fcp_records(&s->len, &s->n);
+	if (s->n > 8 || s->len < 1 || s->len > 255)
+		return false;
+	for (unsigned int i = 0; i < s->n; i++) {
+		if (tx("00B2 %02X04 %02X", i + 1, s->len) != 0x9000 || rsp_len != s->len)
+			return false;
+		memcpy(s->data[i], rsp, s->len);
+	}
+	REQUIRE(sel_saved(s) == 0x9000);
+	return true;
+}
+
+static bool save(struct saved *s, uint16_t fid)
+{
+	return save_in(s, 0, fid);
+}
+
+/* the records of a cyclic EF go back in PREVIOUS mode from the oldest, so
+ * that record 1 is again the last one written */
+static void restore(const struct saved *s)
+{
+	uint8_t cmd[5 + 255];
+
+	start();
+	verify_pin1();
+	verify_pin2();
+	if (!CHECK_SW(sel_saved(s), 0x9000))
+		return;
+	for (unsigned int i = 0; i < s->n; i++) {
+		unsigned int r = s->cyclic ? s->n - 1 - i : i;
+
+		cmd[0] = 0x00;
+		cmd[1] = s->transparent ? 0xD6 : 0xDC;
+		cmd[2] = (uint8_t)(s->transparent || s->cyclic ? 0 : r + 1);
+		cmd[3] = (uint8_t)(s->transparent ? 0 : s->cyclic ? 0x03 : 0x04);
+		cmd[4] = (uint8_t)s->len;
+		memcpy(cmd + 5, s->data[r], s->len);
+		CHECK_SW(tx_bin(cmd, 5 + s->len), 0x9000);
+	}
+}
+
 /* The required application files of 4.5.2.2 with their suggested
  * contents; PIN1 and PIN2 verified after */
 static void make_files(void)
@@ -298,13 +417,27 @@ static void make_files(void)
 	static const char *const sublf[3] = { "A0A1A2A3A4A5A6A7A8A9", "B0B1B2B3B4B5B6B7B8B9", "C0C1C2C3C4C5C6C7C8C9" };
 	static const char *const subcyc[3] = { "0001", "0002", "0003" };
 
+	unsigned int present;
+
 	start();
-	made_here = !(sel(0x6F0A) == 0x9000 && sel(0x6F0B) == 0x9000 && sel(0x6F0C) == 0x9000 &&
-		      sel(0x6F0D) == 0x9000 && sel(0x6F0E) == 0x9000 && tx("00A4 0904 04 5FFA 4FFA 00") == 0x9000 &&
-		      sel(0x4FFB) == 0x9000 && sel(0x4FFC) == 0x9000);
-	if (made_here) {
+	/* all of them (put back after the test), or none (made and deleted
+	 * by it); a card with only some of them is not changed */
+	present = files_present();
+	if (present && present != 9)
+		skip("the card has only some of the test files of 4.5.2.2");
+	made_here = !present;
+	/* the files go after the test however it ends: deleted when made
+	 * here, else their contents back */
+	files_kept = 0;
+	at_end(done);
+	if (!made_here) {
+		for (unsigned int i = 0; i < sizeof(test_files) / sizeof(test_files[0]); i++) {
+			if (!save_in(&kept[i], test_files[i].df, test_files[i].fid))
+				skip("test files that cannot be read back whole to be put back");
+			files_kept = i + 1;
+		}
+	} else {
 		verify_adm();
-		delete_files();
 		select_usim();
 		create_ef(0x6F0A, 0x41, 11, 0);
 		create_ef(0x6F0B, 0x42, 20, 4);
@@ -335,71 +468,23 @@ static void make_files(void)
 	write_cyclic(cyc, 4);
 }
 
-/* Delete the test files after a reset, when the test made them */
+/* After a reset: delete the test files when the test made them, else put
+ * back their contents of before; once, at the end of the test or by
+ * at_end() */
 static void done(void)
 {
+	unsigned int n = files_kept;
+
+	at_end(NULL);
+	files_kept = 0;
 	start();
+	for (unsigned int i = 0; i < n; i++)
+		restore(&kept[i]);
 	if (!made_here)
 		return;
+	made_here = false;
 	verify_adm();
 	delete_files();
-}
-
-/* A saved EF of the USIM, written back by restore() */
-struct saved {
-	uint16_t fid;
-	bool transparent;
-	unsigned int len, n;
-	uint8_t data[8][256];
-};
-
-static bool save(struct saved *s, uint16_t fid)
-{
-	s->fid = fid;
-	select_usim();
-	verify_pin1();
-	if (sel(fid) != 0x9000)
-		return false;
-	s->transparent = (fcp_u(0x82) >> 8 & 0x07) == 1;
-	if (s->transparent) {
-		s->len = (unsigned int)fcp_u(0x80);
-		s->n = 1;
-		if (s->len < 1 || s->len > 255 || tx("00B0 0000 %02X", s->len) != 0x9000)
-			return false;
-		memcpy(s->data[0], rsp, s->len);
-		REQUIRE(sel(fid) == 0x9000);
-		return true;
-	}
-	fcp_records(&s->len, &s->n);
-	if (s->n > 8)
-		s->n = 8;
-	if (s->len < 1 || s->len > 255)
-		return false;
-	for (unsigned int i = 0; i < s->n; i++) {
-		if (tx("00B2 %02X04 %02X", i + 1, s->len) != 0x9000)
-			return false;
-		memcpy(s->data[i], rsp, s->len);
-	}
-	REQUIRE(sel(fid) == 0x9000);
-	return true;
-}
-
-static void restore(const struct saved *s)
-{
-	uint8_t cmd[5 + 255];
-
-	start();
-	verify_pin1();
-	REQUIRE(sel(s->fid) == 0x9000);
-	for (unsigned int i = 0; i < s->n; i++) {
-		cmd[0] = 0x00;
-		cmd[1] = s->transparent ? 0xD6 : 0xDC;
-		cmd[2] = (uint8_t)(s->transparent ? 0 : i + 1);
-		cmd[3] = (uint8_t)(s->transparent ? 0 : 0x04);
-		cmd[4] = (uint8_t)s->len;
-		memcpy(cmd + 5, s->data[i], s->len);
-		CHECK_SW(tx_bin(cmd, 5 + s->len), 0x9000);
-	}
 }
 
 /* ------------------------------------------------- 6.6.3 EF structures */
@@ -421,11 +506,25 @@ void t_c102230_transparent(void)
 	CHECK(rsp_len == size);
 	CHECK_SW(tx("00B0 0001 %02X", size - 1), 0x9000);
 	CHECK(rsp_len == size - 1);
-	/* T=1: Le - 1 bytes and '6282'; T=0: '6C Le-1', which the transport
-	 * answers with the command again, or an error */
-	sw = tx("00B0 0001 %02X", size);
-	if (sw == 0x6282 || sw == 0x9000)
+	/* T=1 (step 10b): Le - 1 bytes and '6282'; T=0 (step 10a): the
+	 * procedure bytes '6C Le-1', or a warning or an error but not '9000',
+	 * seen in the TPDU itself */
+	if (!strcmp(card_protocol(the_card), "T=1")) {
+		CHECK_SW(tx("00B0 0001 %02X", size), 0x6282);
 		CHECK(rsp_len == size - 1);
+	} else {
+		uint8_t tpdu[5] = { 0x00, 0xB0, 0x00, 0x01, (uint8_t)size }, out[300];
+		size_t n = card_tpdu(the_card, tpdu, sizeof(tpdu), out, sizeof(out));
+
+		REQUIRE(n >= 2);
+		sw = (uint16_t)(out[n - 2] << 8 | out[n - 1]);
+		if ((sw >> 8) == 0x6C)
+			CHECK((sw & 0xFF) == size - 1);
+		else
+			CHECK(sw != 0x9000 && (sw >> 8) >= 0x62 && (sw >> 8) <= 0x6F && (sw >> 8) != 0x66);
+		/* the procedure bytes and the status come without data */
+		CHECK(n == 2);
+	}
 	done();
 }
 
@@ -1510,6 +1609,87 @@ static void ber_clear(void)
 }
 
 static bool ber_made_here;
+static void ber_done(void);
+
+/* The data objects of a BER-TLV EF the card had, put back by ber_done() */
+static struct {
+	uint16_t fid;
+	size_t len;
+	uint8_t objs[2100];
+} ber_kept[2];
+static unsigned int ber_files_kept;
+
+static bool ber_save(unsigned int k, uint16_t fid)
+{
+	uint8_t list[128];
+	size_t n, pos = 0, len;
+	char tag[8];
+
+	ber_kept[k].fid = fid;
+	ber_kept[k].len = 0;
+	if (sel(fid) != 0x9000 || tx("80CB 0080 01 5C 00") != 0x9000 || rsp_len < 2 || rsp[0] != 0x5C ||
+	    rsp[1] >= 0x80 || rsp[1] > rsp_len - 2)
+		return false;
+	n = rsp[1];
+	memcpy(list, rsp + 2, n);
+	while (pos < n) {
+		size_t tl = 1;
+
+		if ((list[pos] & 0x1F) == 0x1F)
+			while (pos + tl < n && (list[pos + tl++] & 0x80))
+				;
+		if (tl > 3)
+			return false;
+		for (size_t i = 0; i < tl; i++)
+			sprintf(tag + 2 * i, "%02X", list[pos + i]);
+		if (get_object(tag, ber_kept[k].objs + ber_kept[k].len, sizeof(ber_kept[k].objs) - ber_kept[k].len,
+			       &len) != 0x9000 ||
+		    !len)
+			return false;
+		ber_kept[k].len += len;
+		pos += tl;
+	}
+	return true;
+}
+
+/* the length of the BER-TLV object at d (n bytes), 0 if it is not one */
+static size_t ber_len(const uint8_t *d, size_t n)
+{
+	size_t p = 1, l;
+
+	if (n && (d[0] & 0x1F) == 0x1F)
+		while (p < n && (d[p++] & 0x80))
+			;
+	if (p >= n)
+		return 0;
+	if (d[p] < 0x80) {
+		l = d[p++];
+	} else if (d[p] == 0x81 && p + 1 < n) {
+		l = d[p + 1];
+		p += 2;
+	} else if (d[p] == 0x82 && p + 2 < n) {
+		l = (size_t)d[p + 1] << 8 | d[p + 2];
+		p += 3;
+	} else {
+		return 0;
+	}
+	return l <= n - p ? p + l : 0;
+}
+
+static void ber_restore(unsigned int k)
+{
+	size_t pos = 0, l;
+
+	start();
+	verify_pin1();
+	if (!CHECK_SW(sel(ber_kept[k].fid), 0x9000))
+		return;
+	ber_clear();
+	while (pos < ber_kept[k].len && (l = ber_len(ber_kept[k].objs + pos, ber_kept[k].len - pos)) > 0) {
+		CHECK_SW(set_object(ber_kept[k].objs + pos, l), 0x9000);
+		pos += l;
+	}
+}
 
 /* EFBER-TLV_1 with '81 02 01 02', A2 of 1440 bytes, '83 00', and an empty
  * EFBER-TLV_2; PIN1 verified, EFBER-TLV_1 selected */
@@ -1517,13 +1697,23 @@ static void ber_files(void)
 {
 	uint8_t obj[1500];
 
+	unsigned int present;
+
 	start();
-	ber_made_here = !(sel(BER) == 0x9000 && sel(BER_INFO) == 0x9000);
-	if (ber_made_here) {
+	present = (sel(BER) != 0x6A82) + (sel(BER_INFO) != 0x6A82);
+	if (present == 1)
+		skip("the card has only one of the BER-TLV test files");
+	ber_made_here = !present;
+	ber_files_kept = 0;
+	at_end(ber_done);
+	if (!ber_made_here) {
+		verify_pin1();
+		if (!ber_save(0, BER) || !ber_save(1, BER_INFO))
+			skip("BER-TLV test files that cannot be read back whole to be put back");
+		ber_files_kept = 2;
+	} else {
 		verify_adm();
 		select_usim();
-		tx("00E4 0000 02 %04X", BER);
-		tx("00E4 0000 02 %04X", BER_INFO);
 		if (create("8202 3921 8302 6F0F 8A01 05 AB16 " SA_RW " 8002 0800 8800") != 0x9000)
 			skip("no BER-TLV EF in ADF.USIM");
 		created(create("8202 3921 8302 6F10 8A01 05 AB16 " SA_RW " 8002 0100 8800"));
@@ -1539,11 +1729,20 @@ static void ber_files(void)
 	REQUIRE(tx("80DB 0080 02 8300") == 0x9000);
 }
 
+/* After a reset: delete the BER-TLV test files when the test made them,
+ * else put back their objects of before; once */
 static void ber_done(void)
 {
+	unsigned int n = ber_files_kept;
+
+	at_end(NULL);
+	ber_files_kept = 0;
 	start();
+	for (unsigned int i = 0; i < n; i++)
+		ber_restore(i);
 	if (!ber_made_here)
 		return;
+	ber_made_here = false;
 	verify_adm();
 	tx("00E4 0000 02 %04X", BER);
 	tx("00E4 0000 02 %04X", BER_INFO);
