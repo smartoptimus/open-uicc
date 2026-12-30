@@ -118,6 +118,19 @@ if(TARGET uicc-test)
 	string(APPEND t230 " --set 'lchans=${SS_CARD_LCHANS}' --set 'features=${SS_CARD_FEATURES}' --modify --destructive c102230")
 	add_test(NAME profile_ts102230 COMMAND sh -c "${t230}")
 
+	# a card with USIM service n°130 and neither EF.IMSI nor EF.SUPI_NAI:
+	# c31122/c31122_efs has to fail on EF.SUPI_NAI
+	set(nosupi "rm -rf c31122_no_supi.out && sh '${PROJECT_SOURCE_DIR}/profile/build.sh' '${PROJECT_BINARY_DIR}' c31122_no_supi.out")
+	string(APPEND nosupi " '${PROJECT_SOURCE_DIR}/profile/perso.apdu'")
+	string(APPEND nosupi " '${PROJECT_SOURCE_DIR}/tests/card/c31122_no_supi.apdu'")
+	string(APPEND nosupi " '${PROJECT_SOURCE_DIR}/profile/lock.apdu' > c31122_no_supi.log")
+	string(APPEND nosupi " && rm -rf c31122_no_supi.run && cp -R c31122_no_supi.out c31122_no_supi.run")
+	string(APPEND nosupi " && { '$<TARGET_FILE:uicc-test>' --card sim:c31122_no_supi.run")
+	string(APPEND nosupi " --conf '${PROJECT_SOURCE_DIR}/tests/card/profiles/softsim.conf' c31122/c31122_efs; true; }")
+	add_test(NAME card_c31122_no_supi COMMAND sh -c "${nosupi}")
+	set_tests_properties(card_c31122_no_supi PROPERTIES PASS_REGULAR_EXPRESSION
+		"FAILED [^ ]*t_c31122.c:[0-9]+: EF[.]SUPI_NAI 5FC0/4F09: !must")
+
 	# the handset test card of profile/examples: the script made by
 	# handset-test.py, the card tests with its description, then its checks
 	set(ht "rm -rf handset.out && sh '${PROJECT_SOURCE_DIR}/profile/build.sh' '${PROJECT_BINARY_DIR}' handset.out")

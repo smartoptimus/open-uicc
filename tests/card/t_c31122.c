@@ -6,8 +6,10 @@
  *
  * - c31122_efs: 7.1 procedure 1 and 8.3 procedure 2. Every EF of TS 31.102
  *   clause 4 under ADF.USIM and its DFs with fixed file IDs (c31122_efs.h):
- *   the mandatory ones there, EF.IMSI unless service 130 (SUPI type other
- *   than IMSI) is available and EF.SUPI_NAI only then; of each EF that is
+ *   the mandatory ones there, EF.IMSI if and only if service 130 (SUPI
+ *   type other than IMSI) is not available, EF.SUPI_NAI if and only if it
+ *   is (TS 31.102 4.2.2, 4.4.11.10; a mandatory EF in a DF that is not
+ *   there counts as missing); of each EF that is
  *   there the file ID, the structure, the size or the record length, the
  *   SFI, a reference to EF.ARR ('8B') and the access conditions of READ and
  *   UPDATE in the record it names;
@@ -374,17 +376,22 @@ void t_c31122_efs(void)
 
 	for (i = 0; i < sizeof(efs) / sizeof(efs[0]); i++) {
 		const struct ef *ef = &efs[i];
-		bool must = ef->mandatory || (ef->fid == 0x6F07 && !ef->df && !supi_nai);
+		bool must = ef->mandatory || (ef->fid == 0x6F07 && !ef->df && !supi_nai) ||
+			    (ef->fid == 0x4F09 && ef->df == 0x5FC0 && supi_nai);
 		bool must_not = (ef->fid == 0x6F07 && !ef->df && supi_nai) ||
 				(ef->fid == 0x4F09 && ef->df == 0x5FC0 && !supi_nai);
 		uint16_t sw;
 
-		/* a DF that is not there: none of its EFs */
-		if (ef->df && ef->df == df_missing)
+		/* a DF that is not there: none of its EFs, so none of them may be
+		 * mandatory (CR2) */
+		if (ef->df && ef->df == df_missing) {
+			CHECK_EF(ef, !must);
 			continue;
+		}
 		if (ef->df && select_in_usim(0, ef->df) != 0x9000) {
 			note("no DF %04X", ef->df);
 			df_missing = ef->df;
+			CHECK_EF(ef, !must);
 			continue;
 		}
 		sw = select_in_usim(ef->df, ef->fid);

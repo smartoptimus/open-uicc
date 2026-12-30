@@ -902,3 +902,6 @@ CC BY-SA 4.0.
   domain of the entry's registry record: an application that a Supplementary
   Security Domain installed is associated with it and not with the ISD (it said the
   ISD for every application); the ISD itself with none. Test `gp_api.script`.
+- Card test `c31122_efs`: with USIM service n°130 EF.SUPI_NAI is mandatory (TS 31.102
+  4.4.11.10; a card with neither EF.IMSI nor EF.SUPI_NAI passed), and a missing DF
+  counts as missing its mandatory EFs; ctest `card_c31122_no_supi`.
