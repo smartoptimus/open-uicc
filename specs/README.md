@@ -18,11 +18,14 @@ CC BY-SA 4.0.** Each keeps its publisher's copyright and terms of use.
 - [`nist/`](nist) holds the NIST publications used (FIPS, SP 800). They are
   works of the United States Government and not subject to copyright in the
   United States.
+- [`secg/`](secg) holds SEC 2, "Standards for Efficient Cryptography 2 (SEC 2)"
+  (Certicom Corp., version 1.0 of 2000 and version 2.0 of 2010), unmodified,
+  under its license to copy the document when it is identified by that name.
 - ETSI, 3GPP, 3GPP2 (and ARIB), GlobalPlatform, Oracle, ISO, IEC, ANSI and
   GSMA do not allow their documents to be reproduced without permission, so
   they are not in the repository; the links below lead to them. Most are free
-  of charge. [`fetch.sh`](fetch.sh) downloads the free ETSI, 3GPP and 3GPP2
-  documents into `specs/docs/`, which git ignores:
+  of charge. [`fetch.sh`](fetch.sh) downloads the free ETSI, 3GPP, 3GPP2 and
+  BSI documents into `specs/docs/`, which git ignores:
 
 ```
 sh specs/fetch.sh               # everything it knows
@@ -116,11 +119,14 @@ ARIB publishes the same texts as ARIB STD-T64, and the ARIB copies were read.
 | [3GPP2 C.S0023](https://www.arib.or.jp/english/html/overview/doc/STD-T64v6_90/Specification/ARIB_STD-T64-C.S0023-Dv3.0.pdf) | D v3.0 | Removable User Identity Module for Spread Spectrum Systems (R-UIM) | The R-UIM, cdma2000 commands, EFs (`uicc_2g.c`, `uicc_csim*.c`) |
 | [3GPP2 C.S0016](https://www.arib.or.jp/english/html/overview/doc/STD-T64v6_90/Specification/ARIB_STD-T64-C.S0016-Dv2.0.pdf) | D v2.0 | Over-the-Air Service Provisioning for Spread Spectrum Systems (OTASP/OTAPA) | OTASP blocks, key exchanges, secure mode (`uicc_csim_otasp.c`) |
 | [3GPP2 C.S0074](https://www.arib.or.jp/english/html/overview/doc/STD-T64v6_90/Specification/ARIB_STD-T64-C.S0074-Bv1.0.pdf) | B v1.0 | UICC-Terminal interface; Physical and Logical Characteristics for cdma2000 Spread Spectrum Systems | cdma2000 additions to TS 102 221 |
-| [3GPP2 C.S0004, C.S0005](https://www.3gpp2.org/Public_html/Specs/index.cfm) | — | Signaling Link Access Control (LAC); Upper Layer (Layer 3) Signaling | Message and record formats of the tests |
+| [3GPP2 C.S0004](https://www.arib.or.jp/english/html/overview/doc/STD-T64v6_90/Specification/ARIB_STD-T64-C.S0004-Ev3.0.pdf) | E v3.0 | Signaling Link Access Control (LAC) Standard for cdma2000 Spread Spectrum Systems | The inputs of RUN CAVE (2.1.1.1.2.1, `uicc_csim.c`) |
+| [3GPP2 C.S0005](https://www.arib.or.jp/english/html/overview/doc/STD-T64v6_90/Specification/ARIB_STD-T64-C.S0005-Ev3.0.pdf) | E v3.0 | Upper Layer (Layer 3) Signaling Standard for cdma2000 Spread Spectrum Systems | IMSI digits (2.3.1), SSD update and unique challenge (2.3.12.1.4, 2.3.12.1.5), AKA (2.3.12.5.2): `uicc_csim*.c`, the tests |
 | [3GPP2 S.S0053](https://www.arib.or.jp/english/html/overview/doc/STD-T64v6_90/Specification/ARIB_STD-T64-S.S0053-0v2.0.pdf) | 0 v2.0 | Common Cryptographic Algorithms | CAVE (`uicc_csim_cave.c`) |
-| [3GPP2 S.S0054](https://www.3gpp2.org/Public_html/Specs/index.cfm) | 0 v2.0 | Interface Specification for Common Cryptographic Algorithms | CAVE interfaces |
+| [3GPP2 S.S0054](https://www.arib.or.jp/english/html/overview/doc/STD-T64v6_90/Specification/ARIB_STD-T64-S.S0054-0v1.0.pdf) | 0 v1.0 | Interface Specification for Common Cryptographic Algorithms | CAVE interfaces |
 | [3GPP2 S.S0055](https://www.arib.or.jp/english/html/overview/doc/STD-T64v6_90/Specification/ARIB_STD-T64-S.S0055-Av4.0.pdf) | A v4.0 | Enhanced Cryptographic Algorithms | 3GPP2 AKA, ESP_AES (`uicc_csim*.c`) |
 | [3GPP2 S.S0078](https://www.3gpp2.org/Public_html/Specs/S.S0078-A_v4.0_080118.pdf) | A v4.0 | Common Security Algorithms | EHMAC-SHA-1, BCMCS (`uicc_csim_services.c`) |
+| [3GPP2 S.S0078](https://www.arib.or.jp/english/html/overview/doc/STD-T64v6_90/Specification/ARIB_STD-T64-S.S0078-Bv1.0.pdf) | B v1.0 | Common Security Algorithms | UMAC_Generation (2.1.2.3, `ss_aka3gpp2.c`), its test vectors (4.2) |
+| [3GPP2 C.R1001](https://www.arib.or.jp/english/html/overview/doc/STD-T64v6_90/Specification/ARIB_STD-T64-C.R1001-Iv2.0.pdf) | I v2.0 | Administration of Parameter Value Assignments for cdma2000 Spread Spectrum Standards | Data encoding of EF.HOME_TAG (table 9.1-1, `profile/perso.apdu`) |
 | [3GPP2 S.S0083](https://www.3gpp2.org/Public_html/Specs/S.S0083-A_v1.0_040826.pdf) | A v1.0 | Broadcast-Multicast Service Security Framework | BCMCS keys |
 | [3GPP2 S.S0086](https://www.3gpp2.org/Public_html/Specs/S.S0086-B_v2.0_080222.pdf) | B v2.0 | IMS Security Framework | IMS service keys |
 | [3GPP2 S.S0110](https://www.3gpp2.org/Public_html/Specs/S.S0110-0_v1.0_060224.pdf) | 0 v1.0 | IP-based Location Services Security | S-SAFE, TLS-PSK (`uicc_csim_services.c`) |
@@ -172,6 +178,9 @@ repository), [API documentation](https://docs.oracle.com/en/java/javacard/3.2/jc
 | [NIST SP 800-38C](https://doi.org/10.6028/NIST.SP.800-38C) | CCM | [nist/](nist/nistspecialpublication800-38c.pdf) | `src/softsim/crypto` |
 | [NIST SP 800-38D](https://doi.org/10.6028/NIST.SP.800-38D) | GCM and GMAC | [nist/](nist/nistspecialpublication800-38d.pdf) | `src/softsim/crypto` |
 | [NIST SP 800-108r1](https://doi.org/10.6028/NIST.SP.800-108r1-upd1) | Key derivation using pseudorandom functions | [nist/](nist/NIST.SP.800-108r1-upd1.pdf) | SCP03 key derivation |
+| [FIPS 186-2 with Change Notice 1](https://csrc.nist.gov/pubs/fips/186-2/upd1/final) | Digital Signature Standard, withdrawn; its random number generator (appendix 3.1, change notice 1) | [nist/](nist/fips186-2-change1.pdf) | PRF of EAP-SIM and EAP-AKA (`ss_sha1.c`, RFC 4186, RFC 4187) |
+| [SEC 2 v1.0](https://www.secg.org/SEC2-Ver-1.0.pdf), [SEC 2 v2.0](https://www.secg.org/sec2-v2.pdf) (Certicom Corp.) | Standards for Efficient Cryptography 2 (SEC 2): Recommended Elliptic Curve Domain Parameters | [secg/](secg) | secp256r1 (`ss_p256.c`, `ss_fe.c`, SUCI profile B), the curves of Java Card (`jc_curves.c`; sect113r1 is only in v1.0) |
+| [BSI TR-03110 Part 3](https://www.bsi.bund.de/EN/Themen/Unternehmen-und-Organisationen/Standards-und-Zertifizierung/Technische-Richtlinien/TR-nach-Thema-sortiert/tr03110/tr-03110.html) | Advanced Security Mechanisms for Machine Readable Travel Documents and eIDAS Token, Part 3: Common Specifications, version 2.21 | — | Generic mapping of PACE (A.3.4.1) in KeyAgreement (`jc_cipher.c`) |
 | ANSI X9.62, X9.63 ([ANSI webstore](https://webstore.ansi.org/)) | ECDSA; key agreement and KDF with elliptic curves | — | ECDSA, ECIES of SUCI; the same KDF is in the free [SEC 1](https://www.secg.org/sec1-v2.pdf) |
 | ISO/IEC 9796-2, 9797-1, 10118-3 ([ISO](https://www.iso.org/)) | Signatures with message recovery; MAC algorithms; hash functions | — | Java Card signatures, DES MACs |
 | ISO/IEC 13239 ([ISO](https://www.iso.org/)) | HDLC procedures | — | CRC of OTA |
@@ -183,6 +192,7 @@ All in [`rfc/`](rfc); the links lead to the RFC Editor.
 
 | RFC | Title | In open-uicc |
 |---|---|---|
+| [RFC 793](https://www.rfc-editor.org/info/rfc793) | Transmission Control Protocol | The checksum of CAT_TP (`cattp.h`, `tests/card/t_bip.c`) |
 | [RFC 1321](https://www.rfc-editor.org/info/rfc1321) | The MD5 Message-Digest Algorithm | `src/softsim/crypto`, CSIM services |
 | [RFC 2104](https://www.rfc-editor.org/info/rfc2104) | HMAC: Keyed-Hashing for Message Authentication | `src/softsim/crypto` |
 | [RFC 2195](https://www.rfc-editor.org/info/rfc2195) | IMAP/POP AUTHorize Extension (CRAM-MD5) | CSIM application authentication |
@@ -212,10 +222,11 @@ All in [`rfc/`](rfc); the links lead to the RFC Editor.
 | [RFC 6066](https://www.rfc-editor.org/info/rfc6066) | TLS Extensions: Extension Definitions | max_fragment_length of SCP81 (`tls.c`) |
 | [RFC 7748](https://www.rfc-editor.org/info/rfc7748) | Elliptic Curves for Security (X25519) | SUCI profile A (`uicc_suci.c`) |
 | [RFC 8017](https://www.rfc-editor.org/info/rfc8017) | PKCS #1: RSA Cryptography Specifications Version 2.2 | RSA of Java Card |
+| [RFC 8018](https://www.rfc-editor.org/info/rfc8018) | PKCS #5: Password-Based Cryptography Specification Version 2.1 | PKCS #5 padding of Java Card (6.1.1, `jc_cipher.c`, `jc_sign.c`) |
 | [RFC 8032](https://www.rfc-editor.org/info/rfc8032) | Edwards-Curve Digital Signature Algorithm (EdDSA) | `src/softsim/crypto` |
 | [RFC 9048](https://www.rfc-editor.org/info/rfc9048) | EAP-AKA' | `uicc_eap.c` |
 
-## ISO/IEC, IEC, GSMA
+## ISO/IEC, IEC, IEEE, GSMA
 
 Purchased from their publishers; not free.
 
@@ -224,6 +235,10 @@ Purchased from their publishers; not free.
 | ISO/IEC 7816-3 ([ISO](https://www.iso.org/)) | Cards with contacts; Electrical interface and transmission protocols | ATR, T=0 |
 | ISO/IEC 7816-4 ([ISO](https://www.iso.org/)) | Organization, security and commands for interchange | Commands, status words, secure messaging |
 | ISO/IEC 8825-1 = [ITU-T X.690](https://www.itu.int/rec/T-REC-X.690) (free) | ASN.1 encoding rules (BER, DER) | BER-TLV |
+| ISO 3309 ([ISO](https://www.iso.org/)), withdrawn; its frame check sequence is now in ISO/IEC 13239 (Cryptography, above) | HDLC procedures; Frame structure | CRC-16 and CRC-32 of the Java Card Checksum (`jc_engines.c`), CRC-32 of the stored records (`storage.c`) |
+| ISO 16609 ([ISO](https://www.iso.org/)) | Financial services; Requirements for message authentication using symmetric techniques | The DEA (`ss_des.c`), with FIPS 46-3 |
+| IEEE 1363 ([IEEE](https://standards.ieee.org/)) | Standard Specifications for Public-Key Cryptography | ECDH primitives SVDP-DH and SVDP-DHC of KeyAgreement (`jc_cipher.c`) |
+| IEEE 1619 ([IEEE](https://standards.ieee.org/)) | Cryptographic Protection of Data on Block-Oriented Storage Devices | AES-XTS with ciphertext stealing of Java Card (`jc_cipher.c`) |
 | IEC 61162-1 ([IEC webstore](https://webstore.iec.ch/)) | Maritime navigation; Digital interfaces (NMEA 0183) | NMEA sentences of GeoLocationInfo (`jc_usim.c`) |
 | GSMA SGP.22 ([GSMA](https://www.gsma.com/solutions-and-impact/technologies/esim/)) | RSP Technical Specification (free) | Reference (eUICC is not implemented) |
 

@@ -890,3 +890,11 @@ CC BY-SA 4.0.
   and the available memory, file details and reserved size in 'A5' (11.1.1.4.1,
   11.1.1.4.6); a RETRIEVE DATA "first block" that fails leaves the ongoing transfer alone
   (11.3.0).
+- Specifications: `specs/README.md` lists the documents the code cites that were
+  missing (RFC 793, RFC 8018 for PKCS #5, FIPS 186-2 with change notice 1, SEC 2,
+  BSI TR-03110 Part 3, 3GPP2 C.R1001-I, S.S0078-B, C.S0004-E, C.S0005-E, ISO 3309,
+  ISO 16609, IEEE 1363, IEEE 1619) with their versions and links; RFC 793, RFC 8018,
+  FIPS 186-2 and SEC 2 (v1.0, v2.0, under its license to copy) are now in `specs/`;
+  `specs/fetch.sh` also downloads ETSI TS 102 127, 102 268, 102 484, 3GPP TS 33.110,
+  33.246, TS 101 220 V18.3.0 (the version of the catalog), 3GPP2 C.S0004, C.S0005,
+  S.S0054, S.S0078-B, C.R1001 and BSI TR-03110 Part 3.
