@@ -3,7 +3,10 @@
 # The results that tests/ts31048/run.sh expects of the test area scripts of
 # 3GPP TS 31.048 V5.1.0 Annex E on the card of profile/examples/ts31048.apdu:
 # "pass", or the number of failed checks of a script that does not pass and
-# why (docs/card-tests.md, "TS 31.048"). A script not listed must pass.
+# why (docs/card-tests.md, "TS 31.048"). A script not listed must pass. The
+# checks that fail are in steps.txt; "scripts:" is the number of scripts of
+# Annex E.
+scripts: 52
 #
 # Remote applet management with the test applets (sim.toolkit and sim.access
 # of 3GPP TS 43.019): an INSTALL [for install] whose SIM file access and

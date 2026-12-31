@@ -211,14 +211,18 @@ TARs `012345` and `012347` of remote file management without a minimum security 
 DF_SIMTEST `0319` with its EFs `6F01` to `6F12` (Annex C.2). Its description is
 [`ts31048.conf`](../profile/examples/ts31048.conf).
 
-    specs/fetch.sh 31.048                  # specs/docs/3gpp/31048-510.zip
+    sh specs/fetch.sh 31.048               # specs/docs/3gpp/31048-510.zip (V5.1.0)
     ctest -R ts31048                       # tests/ts31048/run.sh
     python3 utils/ts31048.py specs/docs/3gpp/31048-510.zip /tmp/ts31048
     uicc-test --card pcsc --conf profile/examples/ts31048.conf --modify /tmp/ts31048/usim_rfm_ucc_inpt_1.apdu
 
 `ctest ts31048` runs each script on a fresh copy of the card and compares the result
-with [`tests/ts31048/expected.txt`](../tests/ts31048/expected.txt); it is skipped
-without the archive. Results:
+with [`tests/ts31048/expected.txt`](../tests/ts31048/expected.txt) (the number of
+scripts, the result of each) and the checks that fail, by script line and status word,
+with [`tests/ts31048/steps.txt`](../tests/ts31048/steps.txt), so that another failing
+step does not pass for the expected one; it is skipped without the archive.
+`fetch.sh` takes the archive of V5.1.0 by its name (`31048-510.zip`), the version the
+expectations are for. Results:
 
 | Test areas | Scripts | Result |
 |---|---|---|

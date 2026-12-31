@@ -72,7 +72,7 @@ etsi 102484 url:$etsi/102400_102499/102484/11.02.00_60/ts_102484v110200p.pdf
 3gpp 55.205 3gpp:h
 3gpp 31.122 3gpp:h
 3gpp 51.017 3gpp:4
-3gpp 31.048 3gpp:5
+3gpp 31.048 url:$tgpp/31_series/31.048/31048-510.zip
 3gpp 23.048 3gpp:5
 3gpp 51.013 3gpp:h
 3gpp 31.124 3gpp:h

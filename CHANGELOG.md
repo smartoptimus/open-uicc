@@ -958,3 +958,9 @@ CC BY-SA 4.0.
   (not 6.2, which is USSD); `9834` is not one of TS 51.011. The SCP02 test runs option
   `35`, SCP03 is in S8 mode, the Java Card API is 3.2 on the VM and RE 3.1, the 256-byte
   APDU limit is that of the card's own commands.
+- TS 31.048 tests: `specs/fetch.sh` takes `31048-510.zip` by name (before, the newest
+  file of Release 5, which a later version would have changed); `tests/ts31048/run.sh`
+  checks the number of scripts, that the scripts named in its expectations exist, and the
+  failed checks of each script by line and status word (`tests/ts31048/steps.txt`), not
+  only their number; the documentation gives `sh specs/fetch.sh` (the script is not
+  executable).
