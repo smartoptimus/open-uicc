@@ -187,6 +187,8 @@ if(TARGET uicc-test AND Python3_FOUND)
 endif()
 if(Python3_FOUND)
 	add_test(NAME profile_tree_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/utils/tree.py check)
+	add_test(NAME specs_catalog COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tests/specs/check_catalog.py
+		${PROJECT_SOURCE_DIR})
 endif()
 
 if(CONFIG_BUILD_FUZZERS)

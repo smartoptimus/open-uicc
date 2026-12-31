@@ -24,14 +24,16 @@ CC BY-SA 4.0.** Each keeps its publisher's copyright and terms of use.
 - [`nist/`](nist) holds the NIST publications used (FIPS, SP 800). They are
   works of the United States Government and not subject to copyright in the
   United States.
-- [`secg/`](secg) holds SEC 2, "Standards for Efficient Cryptography 2 (SEC 2)"
-  (Certicom Corp., version 1.0 of 2000 and version 2.0 of 2010), unmodified,
-  under its license to copy the document when it is identified by that name.
-- ETSI, 3GPP, 3GPP2 (and ARIB), GlobalPlatform, Oracle, ISO, IEC, ANSI and
-  GSMA do not allow their documents to be reproduced without permission, so
-  they are not in the repository; the links below lead to them. Most are free
-  of charge. [`fetch.sh`](fetch.sh) downloads the free ETSI, 3GPP, 3GPP2 and
-  BSI documents into `specs/docs/`, which git ignores:
+- [`secg/`](secg) holds "Standards for Efficient Cryptography 1 (SEC 1)" (Certicom
+  Corp., version 2.0 of 2009) and "Standards for Efficient Cryptography 2 (SEC 2)"
+  (version 1.0 of 2000 and version 2.0 of 2010), unmodified, under their license to
+  copy the documents when they are identified by those names.
+- ETSI, 3GPP, 3GPP2 (and ARIB), ITU, GlobalPlatform, Oracle, ISO, IEC, IEEE,
+  ANSI and GSMA do not allow their documents to be reproduced without permission, so
+  they are not in the repository; the links below lead to them. The BSI
+  technical guidelines carry no license to copy them, so they are not here either.
+  Most are free of charge. [`fetch.sh`](fetch.sh) downloads the free ETSI, 3GPP, 3GPP2, BSI and
+  ITU-T documents into `specs/docs/`, which git ignores:
 
 ```
 sh specs/fetch.sh               # everything it knows
@@ -180,16 +182,17 @@ repository), [API documentation](https://docs.oracle.com/en/java/javacard/3.2/jc
 | [FIPS 180-4](https://doi.org/10.6028/NIST.FIPS.180-4) | Secure Hash Standard (SHA-1, SHA-2) | [nist/](nist/NIST.FIPS.180-4.pdf) | `src/softsim/crypto` |
 | [FIPS 202](https://doi.org/10.6028/NIST.FIPS.202) | SHA-3 Standard | [nist/](nist/NIST.FIPS.202.pdf) | `src/softsim/crypto` |
 | [FIPS 186-4](https://doi.org/10.6028/NIST.FIPS.186-4) | Digital Signature Standard (DSA, RSA, ECDSA, curves); withdrawn on 3 February 2024, superseded by [FIPS 186-5](https://doi.org/10.6028/NIST.FIPS.186-5) (the curves are in SP 800-186); kept as the version GP Card Specification 2.3.1 B.4 cites | [nist/](nist/NIST.FIPS.186-4.pdf) | ECDSA, DSA, RSA keys |
-| [BSI TR-03111 v2.10](https://www.bsi.bund.de/dok/TR-03111-en) | Elliptic Curve Cryptography | — | the ECC keys of PUT KEY (GP 11.8.2.3.5), the plain `r \|\| s` ECDSA signatures of Delegated Management (GP B.4) |
+| [BSI TR-03111](https://www.bsi.bund.de/dok/TR-03111-en) | Elliptic Curve Cryptography, version 2.10 of 1 June 2018 (the file is named `BSI-TR-03111_V-2-1_pdf.pdf`) | — | the ECC keys of PUT KEY (GP 11.8.2.3.5), the plain `r \|\| s` ECDSA signatures of Delegated Management (GP B.4) |
 | [NIST SP 800-38A](https://doi.org/10.6028/NIST.SP.800-38A) | Block cipher modes of operation | [nist/](nist/nistspecialpublication800-38a.pdf) | `src/softsim/crypto` |
 | [NIST SP 800-38B](https://doi.org/10.6028/NIST.SP.800-38B) | CMAC | [nist/](nist/NIST.SP.800-38B.pdf) | AES-CMAC (OTA, SCP03) |
 | [NIST SP 800-38C](https://doi.org/10.6028/NIST.SP.800-38C) | CCM | [nist/](nist/nistspecialpublication800-38c.pdf) | `src/softsim/crypto` |
 | [NIST SP 800-38D](https://doi.org/10.6028/NIST.SP.800-38D) | GCM and GMAC | [nist/](nist/nistspecialpublication800-38d.pdf) | `src/softsim/crypto` |
 | [NIST SP 800-108r1](https://doi.org/10.6028/NIST.SP.800-108r1-upd1) | Key derivation using pseudorandom functions | [nist/](nist/NIST.SP.800-108r1-upd1.pdf) | SCP03 key derivation |
 | [FIPS 186-2 with Change Notice 1](https://csrc.nist.gov/pubs/fips/186-2/upd1/final) | Digital Signature Standard, withdrawn; its random number generator (appendix 3.1, change notice 1) | [nist/](nist/fips186-2-change1.pdf) | PRF of EAP-SIM and EAP-AKA (`ss_sha1.c`, RFC 4186, RFC 4187) |
-| [SEC 2 v1.0](https://www.secg.org/SEC2-Ver-1.0.pdf), [SEC 2 v2.0](https://www.secg.org/sec2-v2.pdf) (Certicom Corp.) | Standards for Efficient Cryptography 2 (SEC 2): Recommended Elliptic Curve Domain Parameters | [secg/](secg) | secp256r1 (`ss_p256.c`, `ss_fe.c`, SUCI profile B), the curves of Java Card (`jc_curves.c`; sect113r1 is only in v1.0) |
+| [SEC 1 v2.0](https://www.secg.org/sec1-v2.pdf) (Certicom Corp.) | Standards for Efficient Cryptography 1 (SEC 1): Elliptic Curve Cryptography | [secg/](secg/sec1-v2.pdf) | point encoding and decoding (2.3.3, 2.3.4; `ss_ecp.c`, `ss_ec2m.c`, `ss_p256.c`), ECDSA (4.1; `ss_ecdsa.c`), the KDF of ANSI X9.63 (3.6.1; `ss_sha256.c`, SUCI) |
+| [SEC 2 v1.0](https://www.secg.org/SEC2-Ver-1.0.pdf), [SEC 2 v2.0](https://www.secg.org/sec2-v2.pdf) (Certicom Corp.) | Standards for Efficient Cryptography 2 (SEC 2): Recommended Elliptic Curve Domain Parameters | [secg/](secg/SEC2-Ver-1.0.pdf), [secg/](secg/sec2-v2.pdf) | secp256r1 (`ss_p256.c`, `ss_fe.c`, SUCI profile B), the curves of Java Card (`jc_curves.c`; sect113r1 is only in v1.0) |
 | [BSI TR-03110 Part 3](https://www.bsi.bund.de/EN/Themen/Unternehmen-und-Organisationen/Standards-und-Zertifizierung/Technische-Richtlinien/TR-nach-Thema-sortiert/tr03110/tr-03110.html) | Advanced Security Mechanisms for Machine Readable Travel Documents and eIDAS Token, Part 3: Common Specifications, version 2.21 of 21 December 2016 (the file is named `BSI_TR-03110_Part-3-V2_2.pdf`) | — | Generic mapping of PACE (A.3.4.1) in KeyAgreement (`jc_cipher.c`) |
-| ANSI X9.62, X9.63 ([ANSI webstore](https://webstore.ansi.org/)) | ECDSA; key agreement and KDF with elliptic curves | — | ECDSA, ECIES of SUCI; the same KDF is in the free [SEC 1](https://www.secg.org/sec1-v2.pdf) |
+| ANSI X9.62, X9.63 ([ANSI webstore](https://webstore.ansi.org/)) | ECDSA; key agreement and KDF with elliptic curves | — | ECDSA, ECIES of SUCI; the same algorithms are in SEC 1 (above) |
 | ISO/IEC 9796-2, 9797-1, 10118-3 ([ISO](https://www.iso.org/)) | Signatures with message recovery; MAC algorithms; hash functions | — | Java Card signatures, DES MACs |
 | ISO/IEC 13239 ([ISO](https://www.iso.org/)) | HDLC procedures | — | CRC of OTA |
 | GM/T 0002, 0003, 0004, 0009 ([GB/T 32907, 32918, 32905](https://openstd.samr.gov.cn/)) | SM4, SM2, SM3, SM2 usage | — | SM2, SM3, SM4 (`src/softsim/crypto`) |
@@ -226,6 +229,7 @@ All in [`rfc/`](rfc); the links lead to the RFC Editor.
 | [RFC 5246](https://www.rfc-editor.org/info/rfc5246) | The Transport Layer Security (TLS) Protocol Version 1.2 | TLS 1.2 client of SCP81, with session resumption (7.3, F.1.4) (`tls.c`) |
 | [RFC 5487](https://www.rfc-editor.org/info/rfc5487) | Pre-Shared Key Cipher Suites for TLS with SHA-256/384 and AES Galois Counter Mode | `TLS_PSK_WITH_AES_128_CBC_SHA256`, `TLS_PSK_WITH_NULL_SHA256` (`tls.c`) |
 | [RFC 5639](https://www.rfc-editor.org/info/rfc5639) | ECC Brainpool Standard Curves | `src/softsim/crypto` |
+| [RFC 5652](https://www.rfc-editor.org/info/rfc5652) | Cryptographic Message Syntax (CMS) | The padding of 6.3 for the PKCS #5 padding of Java Card (`jc_cipher.c`, with RFC 8018 B.2.5) |
 | [RFC 5746](https://www.rfc-editor.org/info/rfc5746) | Transport Layer Security (TLS) Renegotiation Indication Extension | renegotiation_info of SCP81 (`tls.c`) |
 | [RFC 6066](https://www.rfc-editor.org/info/rfc6066) | TLS Extensions: Extension Definitions | max_fragment_length of SCP81 (`tls.c`) |
 | [RFC 7748](https://www.rfc-editor.org/info/rfc7748) | Elliptic Curves for Security (X25519, X448) | SUCI profile A (`uicc_suci.c`); X25519 and X448 of KeyAgreement (`jc_cipher.c`) |

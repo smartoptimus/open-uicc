@@ -2,14 +2,14 @@
 # SPDX-License-Identifier: CC-BY-SA-4.0
 #
 # Download the freely available specifications open-uicc is written from
-# (ETSI, 3GPP, 3GPP2 through ARIB, BSI) into specs/docs/ (ignored by git). The documents keep their publishers'
+# (ETSI, 3GPP, 3GPP2 through ARIB, BSI, ITU-T) into specs/docs/ (ignored by git). The documents keep their publishers'
 # copyright and terms of use; they are not part of open-uicc.
 #
 # Usage: sh specs/fetch.sh [pattern...]
 #   Without patterns everything is downloaded. A pattern selects the entries
 #   whose group or name contains it, e.g. "etsi", "3gpp2", "31.102".
-#   The RFCs, the NIST publications and SEC 2 are in specs/rfc, specs/nist
-#   and specs/secg.
+#   The RFCs, the NIST publications, SEC 1 and SEC 2 are in specs/rfc,
+#   specs/nist and specs/secg.
 #   Files already present are kept.
 
 set -eu
@@ -21,9 +21,11 @@ tgpp=https://www.3gpp.org/ftp/Specs/archive
 arib=https://www.arib.or.jp/english/html/overview/doc/STD-T64v6_90/Specification
 tgpp2=https://www.3gpp2.org/Public_html/Specs
 bsi=https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TR03110
+bsi111=https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TR03111
+itu=https://www.itu.int/rec
 
 # group name location
-#   url:<url>              fixed address
+#   url:<url>              fixed address; <url>#<file> saves it as <file>
 #   3gpp:<release letter>  the newest version of that release in the 3GPP
 #                          archive (h = Release 17)
 list() {
@@ -97,6 +99,8 @@ etsi 102484 url:$etsi/102400_102499/102484/11.02.00_60/ts_102484v110200p.pdf
 3gpp2 S.S0110-0 url:$tgpp2/S.S0110-0_v1.0_060224.pdf
 3gpp2 X.S0022-A url:$tgpp2/X.S0022-A_v1.0_070424.pdf
 bsi TR-03110-3 url:$bsi/BSI_TR-03110_Part-3-V2_2.pdf?__blob=publicationFile
+bsi TR-03111 url:$bsi111/BSI-TR-03111_V-2-1_pdf.pdf?__blob=publicationFile
+itu X.690 url:$itu/dologin_pub.asp?lang=e&id=T-REC-X.690-202102-I!!PDF-E&type=items#T-REC-X.690-202102.pdf
 EOF
 }
 
@@ -142,8 +146,16 @@ while read -r group name where; do
 		;;
 	esac
 	mkdir -p "$out/$group"
-	file=${url##*/}
-	file=${file%%\?*}
+	case "$url" in
+	*#*)
+		file=${url##*#}
+		url=${url%#*}
+		;;
+	*)
+		file=${url##*/}
+		file=${file%%\?*}
+		;;
+	esac
 	dest="$out/$group/$file"
 	if [ -s "$dest" ]; then
 		echo "have $group/$file"

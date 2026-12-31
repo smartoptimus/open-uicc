@@ -992,3 +992,11 @@ CC BY-SA 4.0.
   New optional EF `a02c`. The curve tables of the Java Card API are shared with the ISD
   (`crypto/ss_curves.c`), ECDSA in `crypto/ss_ecdsa.c`. Test `ssd` with keys and
   signatures of another implementation.
+- The specification catalog: RFC 5652 (the padding of 6.3, cited for the PKCS #5 padding of
+  Java Card) and SEC 1 v2.0 (point encoding, ECDSA, the X9.63 KDF, cited in the crypto code)
+  are now in `specs/rfc` and `specs/secg` with their rows; `fetch.sh` also downloads BSI
+  TR-03111 v2.10 and ITU-T X.690 (`<url>#<file>` names a download). All
+  stored RFCs, NIST publications and SEC documents are byte for byte the publishers' files,
+  all 71 downloads of `fetch.sh` work. New test `specs_catalog`: every RFC the repository
+  cites is stored and listed, every stored document is listed, every ETSI, 3GPP and 3GPP2
+  row of the catalog is in `fetch.sh`.

@@ -628,6 +628,8 @@ static bool pad_block(struct cstate *cs, size_t bs, bool final_empty_ok)
 		cs->blen = (uint8_t)(n + 1 + ((bs - (n + 1) % bs) % bs));
 		return true;
 	case P_PKCS5:
+		/* RFC 8018 6.1.1 for blocks of 8 bytes, the same padding for
+		 * blocks of 16 bytes as RFC 5652 6.3 (RFC 8018 B.2.5) */
 		memset(cs->buf + n, (int)(bs - n % bs), bs - n % bs);
 		cs->blen = (uint8_t)(n + bs - n % bs);
 		return true;
