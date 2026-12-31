@@ -172,21 +172,10 @@ int jc_key_ecp(struct jc_vm *vm, const struct jc_key *k, struct ss_ecp_curve *c)
 int jc_key_ec2m(struct jc_vm *vm, const struct jc_key *k, struct ss_ec2m_curve *c);
 
 /* domain parameters (jc_curves.c) */
-struct jc_curve {
-	uint16_t named; /* NamedParameterSpec, 0 for none */
-	uint16_t bits;
-	bool f2m;
-	uint16_t k[3]; /* binary field: the middle terms */
-	const uint8_t *p;
-	size_t p_len;
-	const uint8_t *a, *b, *g;
-	size_t g_len;
-	const uint8_t *n;
-	size_t n_len;
-	uint8_t h;
-};
-extern const struct jc_curve jc_curves[];
-extern const unsigned int jc_curve_count;
+/* the curves of the crypto library (crypto/ss_curves.c) */
+#define jc_curve ss_curve
+#define jc_curves ss_curves
+#define jc_curve_count ss_curve_count
 extern const uint8_t jc_dh1024_p[128], jc_dh1024_q[], jc_dh1024_g[128];
 extern const uint8_t jc_dh2048_p[256], jc_dh2048_q[], jc_dh2048_g[256];
 extern const size_t jc_dh1024_q_len, jc_dh2048_q_len;
@@ -194,6 +183,7 @@ extern const size_t jc_dh1024_q_len, jc_dh2048_q_len;
 /* block ciphers of the secret keys (jc_cipher.c): Triple DES, AES, SEED, SM4;
  * key_len 0 for the whole key, or the first key_len bytes */
 #include "crypto/ss_aes.h"
+#include "crypto/ss_curves.h"
 #include "crypto/ss_des.h"
 #include "crypto/ss_hash.h"
 #include "crypto/ss_seed.h"

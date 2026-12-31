@@ -669,9 +669,38 @@ bytes, GP 11.1.6, from 0 up, staying at `FFFF`), the length and the value of the
 Identification Number of the ISD (GET DATA `0042`, up to 16 bytes), `FF`. The Card Image
 Number (GET DATA `0045`) is the ICCID; the SD unique data of a confirmation is IIN || CIN. The
 token and receipt keys are key sets of the ISD with KVN `70` and `71` (one AES or DES key,
-KID 1, loaded with PUT KEY), as the GlobalPlatform UICC Configuration numbers them.
+KID 1, loaded with PUT KEY), as the GlobalPlatform UICC Configuration numbers them, or the
+asymmetric keys of `a02c`.
 
 Default: counter 0, IIN `894901`.
+
+#### `3f00/a02b`: implicit selection (optional)
+
+Linear fixed, records of 8 bytes (8 in the profile; `gp_isd.c`). Record n belongs to the
+application in record n of the registry (`a006`): its implicit selection parameters (GP Card
+Specification v2.3.1 11.1.7, table 11-15; `CF` values, up to 8), `FF` after them. Written
+by INSTALL [for install], [for make selectable] and [for registry update], freed by DELETE. A
+Card Reset application without a `CF` gets the basic channel of the contact interface.
+Without the file, or for an application past its last record, a `CF` is refused (`6A80`).
+
+Default: all `FF`.
+
+#### `3f00/a02c`: asymmetric token and receipt keys (optional)
+
+Linear fixed, 16 records of 128 bytes (`gp_isd.c`): records 1 to 8 the token key (KVN `70`),
+9 to 16 the receipt key (KVN `71`), each read as one area of 1024 bytes: the key type of the
+key (`A1` RSA public, `A2` or `A4` RSA private, `B0` or `B1` ECC), then the components as type
+(1 byte), length (2 bytes) and value, `FF` at the end; `FF` for no key. Written by PUT KEY
+(table 11-16: `A0`, `A1`, `A2`, `A3`, `A4` to `A8`, `B0`, `B1`, `F0`; the private components
+decrypted with the DEK of the session, tables 11-70 and 11-71), cleared by DELETE [key]
+(`D0`, `D2`). A KVN has either a symmetric key in the key sets or an asymmetric one here.
+Tokens (annex C.4): RSA up to 1024 bits with PKCS #1 v1.5 and SHA-1, from 1025 to 2048 bits
+with PSS, SHA-256 and a salt of 32 bytes (table C-1, B.3), ECDSA in the `r || s` format with
+the digest of table B-3 on the curves `00` to `08` of table B-2 (B.4). Receipts (C.5): the
+same with the receipt key; an RSA receipt key has at most 1024 bits (the response of a
+command has room for one signature of 128 bytes).
+
+Default: all `FF`.
 
 #### `3f00/a02a`: the Controlling Authority Security Domain
 

@@ -86,7 +86,7 @@ static bool entry_find(const uint8_t *aid, size_t len, struct entry *e)
 		e->inst.aid_len = (uint8_t)len;
 		memcpy(e->inst.aid, aid, len);
 		e->inst.lifecycle = ss_gp_card_lifecycle();
-		memcpy(e->inst.privileges, ss_gp_isd_privileges, 3);
+		ss_gp_isd_privileges_now(e->inst.privileges);
 		return true;
 	}
 	e->idx = ss_applet_registry_find(aid, len, &e->inst);

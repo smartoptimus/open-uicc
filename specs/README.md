@@ -180,6 +180,7 @@ repository), [API documentation](https://docs.oracle.com/en/java/javacard/3.2/jc
 | [FIPS 180-4](https://doi.org/10.6028/NIST.FIPS.180-4) | Secure Hash Standard (SHA-1, SHA-2) | [nist/](nist/NIST.FIPS.180-4.pdf) | `src/softsim/crypto` |
 | [FIPS 202](https://doi.org/10.6028/NIST.FIPS.202) | SHA-3 Standard | [nist/](nist/NIST.FIPS.202.pdf) | `src/softsim/crypto` |
 | [FIPS 186-4](https://doi.org/10.6028/NIST.FIPS.186-4) | Digital Signature Standard (DSA, RSA, ECDSA, curves); withdrawn on 3 February 2024, superseded by [FIPS 186-5](https://doi.org/10.6028/NIST.FIPS.186-5) (the curves are in SP 800-186); kept as the version GP Card Specification 2.3.1 B.4 cites | [nist/](nist/NIST.FIPS.186-4.pdf) | ECDSA, DSA, RSA keys |
+| [BSI TR-03111 v2.10](https://www.bsi.bund.de/dok/TR-03111-en) | Elliptic Curve Cryptography | — | the ECC keys of PUT KEY (GP 11.8.2.3.5), the plain `r \|\| s` ECDSA signatures of Delegated Management (GP B.4) |
 | [NIST SP 800-38A](https://doi.org/10.6028/NIST.SP.800-38A) | Block cipher modes of operation | [nist/](nist/nistspecialpublication800-38a.pdf) | `src/softsim/crypto` |
 | [NIST SP 800-38B](https://doi.org/10.6028/NIST.SP.800-38B) | CMAC | [nist/](nist/NIST.SP.800-38B.pdf) | AES-CMAC (OTA, SCP03) |
 | [NIST SP 800-38C](https://doi.org/10.6028/NIST.SP.800-38C) | CCM | [nist/](nist/nistspecialpublication800-38c.pdf) | `src/softsim/crypto` |

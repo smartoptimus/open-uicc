@@ -95,9 +95,52 @@ static uint16_t ldr_block(uint8_t block_nr, bool last, const uint8_t *data, size
 	return 0x9000;
 }
 
+/* deleting a load file: as if it went */
+static uint16_t ldr_delete(const uint8_t *elf_aid, size_t elf_aid_len)
+{
+	(void)elf_aid;
+	(void)elf_aid_len;
+	return 0x9000;
+}
+
 static const struct ss_applet_loader loader = {
 	.load_begin = ldr_begin,
 	.load_block = ldr_block,
+	.delete_elf = ldr_delete,
+};
+
+/* the module of the load file that the combined INSTALL [for load, install
+ * and make selectable] loads (A0000001514143 4C04, module ...4C0401): its
+ * applications install and select */
+static uint16_t comb_install(const uint8_t *aid, size_t aid_len, const uint8_t *params, size_t params_len)
+{
+	(void)aid;
+	(void)aid_len;
+	(void)params;
+	(void)params_len;
+	return 0x9000;
+}
+
+static uint16_t comb_process(void *priv, struct ss_applet_cmd *cmd)
+{
+	(void)priv;
+	(void)cmd;
+	return 0x9000;
+}
+
+static const struct ss_applet_ops comb_ops = {
+	.install = comb_install,
+	.process = comb_process,
+};
+
+static const struct ss_applet_module comb_module = {
+	.name = "combined",
+	.elf_aid = { 0xA0, 0x00, 0x00, 0x01, 0x51, 0x41, 0x43, 0x4C, 0x04 },
+	.elf_aid_len = 9,
+	.module_aid = { 0xA0, 0x00, 0x00, 0x01, 0x51, 0x41, 0x43, 0x4C, 0x04, 0x01 },
+	.module_aid_len = 10,
+	.ops = &comb_ops,
+	.loaded = true,
 };
 
 int main(void)
@@ -110,6 +153,7 @@ int main(void)
 	ctx = ss_new_ctx();
 	ss_reset(ctx);
 	ss_applet_register_loader(&loader);
+	assert(ss_applet_register_module(&comb_module) == 0);
 	for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
 		const struct step *s = &steps[i];
 		size_t len, n, want_len;

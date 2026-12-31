@@ -19,6 +19,8 @@ add_library(crypto
 		ss_hash.c
 		ss_seed.c
 		ss_ecp.c
+		ss_curves.c
+		ss_ecdsa.c
 		ss_ec2m.c
 		ss_ed.c
 		ss_rsa.c

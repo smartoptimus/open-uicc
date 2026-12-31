@@ -132,11 +132,104 @@ INSTALL [for registry update] the ISD may not delete: 9000
 DELETE APP4 while the ISD may not: 6985
 INSTALL [for registry update] the ISD may delete again: 9000
 DELETE APP4: 9000
+INSTALL [for install] with 'CF': only with make selectable: 6a80
+INSTALL [for install and make selectable] APP4, implicitly selectable on channel 1: 9000
+GET STATUS of APP4: 'CF' 41: 9000
+INSTALL [for install and make selectable] APP6 on channel 1 too: taken: 6985
+INSTALL [for install and make selectable] APP6, the contactless interface (not on this card): 6a80
+INSTALL [for install and make selectable] APP6, the RFU bit: 6a80
+INSTALL [for install and make selectable] APP6, channel 31: 6a80
+INSTALL [for install and make selectable] APP6, 'CF' of 2 bytes: 6a80
+INSTALL [for registry update] APP4: channel 2 added: 9000
+INSTALL [for registry update] APP4: explicit selection only: 9000
+GET STATUS of APP4: 'CF' 41, 42, 00: 9000
+INSTALL [for registry update] the OPEN with 'CF': 6a80
+INSTALL [for install] APP6: 9000
+INSTALL [for make selectable] APP6 on channel 2: taken: 6985
+INSTALL [for make selectable] APP6, another parameter: 6a80
+INSTALL [for make selectable] APP6 on channel 3: 9000
+GET STATUS of APP6: 'CF' 43: 9000
+DELETE APP6: 9000
+INSTALL [for install and make selectable] APP6 with the Card Reset privilege: 9000
+GET STATUS of APP6: 'CF' 40: 9000
+DELETE APP4 with its implicit selection: 9000
+GET STATUS of the ISD: without Card Reset while APP6 has it: 9000
+INSTALL [for install and make selectable] APP7 with Card Reset too: 6985
+INSTALL [for install] APP7: 9000
+INSTALL [for make selectable] APP7 with Card Reset: APP6 has it: 6985
+INSTALL [for make selectable] APP7, other privileges ignored: 9000
+GET STATUS of APP7: no privileges: 9000
+DELETE APP7: 9000
+INSTALL [for registry update] APP6: channel 1, free again: 9000
+GET STATUS of APP6: 'CF' 40, 41: 9000
+DELETE APP6: 9000
+GET STATUS of the ISD: Card Reset back: 9000
+INSTALL [for install and make selectable] of 272 bytes: the first command: 9000
+INSTALL [for install and make selectable]: the last command: 9000
+GET STATUS of APP7 of the chain: 9000
+DELETE APP7: 9000
+INSTALL chain: the first command: 9000
+INSTALL chain: the last command with another P1: 6a86
+INSTALL chain: the last command without its first: 6a80
+SSD3: INSTALL [for install and make selectable] in two commands: the first: 9000
+SSD3: INSTALL [for install and make selectable]: the last, the Install Receipt: 9000
+DELETE APP7 by the ISD: 9000
+INSTALL [for load, install and make selectable]: the first command, P2 '01': 9000
+LOAD of the combined process: no receipt: 9000
+INSTALL [for load, install and make selectable]: the last command, P2 '03': 9000
+GET STATUS of APP7 of the combined process: 9000
+DELETE APP7: 9000
+INSTALL [for load, install and make selectable] P2 '03' without the first: 6985
+INSTALL [for load, install and make selectable] P2 '02': 6a86
+SSD3: combined process with a Load Token in the first command: 6a80
+SSD3: INSTALL [for load, install and make selectable], P2 '01': 9000
+SSD3: LOAD block 0 of the combined process: 9000
+SSD3: LOAD block 1 (last): no Load Receipt: 9000
+SSD3: P2 '03' with the token of the last command alone: 6982
+GET STATUS of the load file after the token: back with the ISD: 9000
+SSD3: P2 '01' again: 9000
+SSD3: LOAD block 0 again: 9000
+SSD3: LOAD block 1 again: 9000
+SSD3: P2 '03' with the token over both commands: the combined receipt: 9000
+GET STATUS of APP7: with SSD3: 9000
+DELETE APP7 by the ISD: 9000
 INSTALL [for registry update] the Restrict Parameter with b8: 6a80
 INSTALL [for registry update] the OPEN without the Restrict Parameter: 6a80
 INSTALL [for registry update] the OPEN: no more registry updates: 9000
 INSTALL [for registry update] after it: 6985
 SSD3: INSTALL [for registry update] after it: 6985
+DELETE [key] of the AES token key: 9000
+DELETE [key] of KVN 70 again: 6a88
+DELETE [key] with a key identifier 2: 6a80
+DELETE [key] of the AES receipt key: 9000
+PUT KEY: an RSA public key of 1024 bits as the token key: 9000
+PUT KEY: KVN 70 as a new key again: 6a80
+PUT KEY: an AES key in place of the RSA token key: 6a80
+PUT KEY: an RSA public key without its exponent: 6a80
+PUT KEY: an RSA private key as the token key, command 1 of 2: 9000
+PUT KEY: an RSA private key as the token key, command 2 of 2: 6a80
+PUT KEY: an RSA private key of 1024 bits in the Chinese remainder form as the receipt key, command 1 of 2: 9000
+PUT KEY: an RSA private key of 1024 bits in the Chinese remainder form as the receipt key, command 2 of 2: 9000
+SSD3: INSTALL with an AES token: wrong: 6982
+SSD3: INSTALL with the RSA token (PKCS #1 v1.5): the RSA receipt: 9000
+DELETE APP7 by the ISD: 9000
+SSD3: INSTALL with a wrong RSA token: 6982
+DELETE [key] of the RSA token key: 9000
+PUT KEY: an RSA public key of 2048 bits, command 1 of 2: 9000
+PUT KEY: an RSA public key of 2048 bits, command 2 of 2: 9000
+SSD3: INSTALL with the RSA-PSS token, command 1 of 2: 9000
+SSD3: INSTALL with the RSA-PSS token, command 2 of 2: 9000
+SSD3: DELETE APP7 with the RSA-PSS token: the RSA receipt, command 1 of 2: 9000
+SSD3: DELETE APP7 with the RSA-PSS token: the RSA receipt, command 2 of 2: 9000
+DELETE [key] of the RSA token key: 9000
+PUT KEY: an ECC public key on a curve the card does not have ('09'): 6a80
+PUT KEY: an ECC public key not on the curve: 6a80
+PUT KEY: an ECC public key on P-256 as the token key: 9000
+DELETE [key] of the RSA receipt key: 9000
+PUT KEY: an ECC private key on P-256 as the receipt key: 9000
+SSD3: INSTALL with the ECDSA token: the ECDSA receipt: 9000
+DELETE APP7 by the ISD: 9000
+SSD3: INSTALL with an ECDSA token of another key: 6982
 MANAGE CHANNEL close 2: 9000
 card reset
 SELECT SSD2: 9000

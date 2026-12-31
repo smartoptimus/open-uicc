@@ -193,14 +193,22 @@ What the card does
   `8113`); SELECTABLE to PERSONALIZED, card content management with Authorized Management,
   or with Delegated Management (9.3.2, annex C): the tokens of INSTALL [for load], [for
   install], [for make selectable], [for extradition] and DELETE verified with the ISD's token
-  key (KVN `70`, AES or DES), the Load File Data Block Hash checked, receipts with the receipt
-  key (KVN `71`) and the confirmation counter; GET STATUS, SET STATUS and DELETE of what is associated
+  key (KVN `70`: AES, DES, an RSA public key of 1024 to 2048 bits or an ECC public key on a
+  curve of table B-2, annex B.3, B.4), the Load File Data Block Hash checked, receipts with
+  the receipt key (KVN `71`: AES, DES, RSA up to 1024 bits or ECC) and the confirmation
+  counter; GET STATUS, SET STATUS and DELETE of what is associated
   with them, INSTALL [for extradition], load files and applications associated with the
   security domain that made them; INSTALL [for registry update] (11.5.2.3.5) of privileges,
   Global Service Parameters (`CB`, Java Card applets) and the security domain, and the
   Restrict Parameter (`D9`, table 11-53) of a security domain or, with Global Lock, of the
   OPEN, with the Registry Update Token and Receipt under Delegated Management; an application's SecureChannel uses its security domain's
-  keys.
+  keys. Implicit selection (`CF`, 11.1.7, table 11-15) on the contact interface for channels
+  0 to 19 in INSTALL [for install], [for make selectable] and [for registry update], unique per
+  channel (6.4.1), in GET STATUS; the Card Reset and Final Application privileges held by one
+  application at a time, the ISD giving them up (6.6.2). Chains of INSTALL, PUT KEY and DELETE
+  commands (P1 b8, 11.1.5.1, 11.5.2.1) and the combined INSTALL [for load, install and make
+  selectable] (P1 `0E`, P2 `01` and `03`, 9.3.8, 11.5.2.1) with its token over both commands
+  (C.4.7) and its receipt (C.5.6).
 - Confidential setup of security domains (Amendment A v1.2, TS 102 226 10.3): the
   Controlling Authority Security Domain (`A00000015153504341534400`, installed before the
   card is SECURED) with SK.CASD.CT (RSA-1024 to RSA-2048 in the CRT format), its
@@ -270,8 +278,11 @@ What the card does
 **Not there (yet)**: of the Java Card platform the optional packages `javacardx.framework.nio`,
 `javacardx.framework.event`,
 `javacardx.biometry`, `javacardx.external` and `javacardx.security.cert`, `.derivation`; more than one
-card-owned BIP channel of the same kind at a time, eUICC (SGP.22/32); of Delegated Management RSA and
-ECC tokens and receipts, implicit selection (`CF`) in INSTALL [for registry update]; of Amendment A the Pull Model, Scenario #2.A,
+card-owned BIP channel of the same kind at a time, eUICC (SGP.22/32); of Delegated Management RSA
+receipt keys over 1024 bits and ECC keys on curves of their own (key types `B2` to `B7`); implicit
+selection (`CF`) on a contactless interface and at the reset of a UICC (TS 102 221 has the MF
+selected after the reset and on a new channel);
+of Amendment A the Pull Model, Scenario #2.A,
 the key agreement scenarios, confidential loading (`D4`); of TS 102 484 the TLS and IPsec channels,
 the Platform to Platform CAT channel, eCAT, weak keys and certificates; COMP128-2
 and COMP128-3 for the SIM's RUN GSM ALGORITHM (described for implementers in

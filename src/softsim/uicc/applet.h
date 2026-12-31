@@ -26,6 +26,7 @@ struct ss_context;
 #define SS_GP_KEYS_FID 0xA008 /* SCP03 key sets */
 #define SS_GP_SD_KEYS_FID 0xA020 /* key sets of the Supplementary Security Domains */
 #define SS_GP_ELF_SD_FID 0xA021 /* security domains of the load files */
+#define SS_GP_IMPLICIT_FID 0xA02B /* implicit selection of the applications */
 
 /* Application life cycle coding (GlobalPlatform Card Specification v2.3.1
  * table 11-4) */
@@ -39,9 +40,11 @@ struct ss_context;
  * byte 2 authorized management, global registry */
 #define SS_GP_PRIV_SD 0x80
 #define SS_GP_PRIV_DM 0x20
+#define SS_GP_PRIV_CARD_RESET 0x04
 #define SS_GP_PRIV2_AM 0x40
 #define SS_GP_PRIV2_GLOBAL_LOCK 0x08
 #define SS_GP_PRIV2_GLOBAL_REGISTRY 0x04
+#define SS_GP_PRIV2_FINAL_APP 0x02
 
 /* Card life cycle coding (table 11-3) */
 #define SS_GP_CARD_OP_READY 0x01
@@ -228,6 +231,10 @@ int ss_gp_sd_of_tar(const uint8_t *tar, uint8_t *msl);
 int ss_gp_admin_params(int sd_rec, uint8_t *v, size_t *len);
 /* the privileges of the ISD (GP table 6-1) */
 extern const uint8_t ss_gp_isd_privileges[3];
+/*! The privileges of the ISD now: ss_gp_isd_privileges without Card Reset
+ *  or Final Application while another application has it (GP Card
+ *  Specification v2.3.1 6.6.2) */
+void ss_gp_isd_privileges_now(uint8_t out[3]);
 /* the value of a data object of the ISD that GET DATA gives, its length or
  * -ENOENT */
 int ss_gp_card_data(uint16_t tag, uint8_t *out, size_t max);

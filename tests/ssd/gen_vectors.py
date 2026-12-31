@@ -187,10 +187,11 @@ def install_data(elf, module, aid, priv, params=b"\xc9\x00"):
     return lv(elf) + lv(module) + lv(aid) + lv(priv) + lv(params) + b"\0"
 
 
-def entry(aid, lifecycle, priv, elf, sd):
-    """a GET STATUS entry of an application in the TLV format"""
-    return tlv(0xE3, tlv(0x4F, aid) + tlv(0x9F70, bytes([lifecycle])) + tlv(0xC5, priv) + tlv(0xC4, elf)
-               + tlv(0xCC, sd))
+def entry(aid, lifecycle, priv, elf, sd, cf=b""):
+    """a GET STATUS entry of an application in the TLV format, with its
+    Implicit Selection parameters cf (table 11-36)"""
+    return tlv(0xE3, tlv(0x4F, aid) + tlv(0x9F70, bytes([lifecycle])) + tlv(0xC5, priv)
+               + b"".join(tlv(0xCF, bytes([c])) for c in cf) + tlv(0xC4, elf) + tlv(0xCC, sd))
 
 
 def fci(aid):
@@ -367,21 +368,39 @@ v.open("SSD3")
 step("SSD3: SET STATUS itself PERSONALIZED", v.wrap(0xF0, 0x40, 0x0F, SSD3))
 
 
+def token_part(p1, p2, data):
+    """P1, P2, the length of the data without the token (one byte, three
+    from 256 on) and that data (C.4)"""
+    n = bytes([len(data)]) if len(data) < 256 else b"\x00" + len(data).to_bytes(2, "big")
+    return bytes([p1, p2]) + n + data
+
+
 def token(p1, p2, data):
     """over P1, P2, Lc without the token and that data (C.4)"""
-    return cmac(TOKEN_KEY, bytes([p1, p2, len(data)]) + data)
+    return cmac(TOKEN_KEY, token_part(p1, p2, data))
+
+
+def ber_lv(v):
+    """a length of 1 to 3 bytes (11.5.2.3) and the value"""
+    if len(v) < 0x80:
+        return bytes([len(v)]) + v
+    if len(v) < 0x100:
+        return b"\x81" + bytes([len(v)]) + v
+    return b"\x82" + len(v).to_bytes(2, "big") + v
 
 
 counter = 0
 
 
-def confirmation(tail, token_id=b""):
-    """the length, the receipt and the confirmation data (11.1.6, C.5)"""
+def confirmation(tail, token_id=b"", sign=None):
+    """the length, the receipt and the confirmation data (11.1.6, C.5);
+    sign: the receipt key's signature of its input, else the CMAC with the
+    AES receipt key"""
     global counter
     counter += 1
     cd = b"\x02" + counter.to_bytes(2, "big") + lv(IIN + CIN) + (lv(token_id) if token_id else b"")
-    c = lv(cmac(RECEIPT_KEY, cd + tail)) + cd
-    return lv(c)
+    c = ber_lv((sign or (lambda m: cmac(RECEIPT_KEY, m)))(cd + tail)) + cd
+    return ber_lv(c)
 
 
 def install_dm(p1, elf, module, aid, priv=b"\0\0\0", params=b"\xc9\x00", good=True):
@@ -533,6 +552,142 @@ step("DELETE APP4 while the ISD may not", s.wrap(0xE4, 0x00, 0x00, tlv(0x4F, APP
 step("INSTALL [for registry update] the ISD may delete again",
      s.wrap(0xE6, 0x40, 0x00, ru(ISD, params=tlv(0xD9, b"\x00")) + b"\0"), "009000")
 step("DELETE APP4", s.wrap(0xE4, 0x00, 0x00, tlv(0x4F, APP4)), "009000")
+
+# ---------------------------- Implicit Selection parameter ('CF', 11.1.7,
+# 6.4.1): the contact interface ('40'), logical channels of the card
+APP6 = bytes.fromhex("a0000001514143430106")
+step("INSTALL [for install] with 'CF': only with make selectable",
+     s.wrap(0xE6, 0x04, 0x00, install_data(ARA_ELF, ARA_M, APP4, b"\0\0\0", b"\xc9\x00\xcf\x01\x41")), "6a80")
+step("INSTALL [for install and make selectable] APP4, implicitly selectable on channel 1",
+     s.wrap(0xE6, 0x0C, 0x00, install_data(ARA_ELF, ARA_M, APP4, b"\0\0\0", b"\xc9\x00\xcf\x01\x41")), "009000")
+step("GET STATUS of APP4: 'CF' 41", s.wrap(0xF2, 0x40, 0x02, tlv(0x4F, APP4)),
+     entry(APP4, 0x07, b"\0\0\0", ARA_ELF, ISD, b"\x41").hex() + "9000")
+step("INSTALL [for install and make selectable] APP6 on channel 1 too: taken",
+     s.wrap(0xE6, 0x0C, 0x00, install_data(ARA_ELF, ARA_M, APP6, b"\0\0\0", b"\xc9\x00\xcf\x01\x41")), "6985")
+step("INSTALL [for install and make selectable] APP6, the contactless interface (not on this card)",
+     s.wrap(0xE6, 0x0C, 0x00, install_data(ARA_ELF, ARA_M, APP6, b"\0\0\0", b"\xc9\x00\xcf\x01\x81")), "6a80")
+step("INSTALL [for install and make selectable] APP6, the RFU bit",
+     s.wrap(0xE6, 0x0C, 0x00, install_data(ARA_ELF, ARA_M, APP6, b"\0\0\0", b"\xc9\x00\xcf\x01\x60")), "6a80")
+step("INSTALL [for install and make selectable] APP6, channel 31",
+     s.wrap(0xE6, 0x0C, 0x00, install_data(ARA_ELF, ARA_M, APP6, b"\0\0\0", b"\xc9\x00\xcf\x01\x5f")), "6a80")
+step("INSTALL [for install and make selectable] APP6, 'CF' of 2 bytes",
+     s.wrap(0xE6, 0x0C, 0x00, install_data(ARA_ELF, ARA_M, APP6, b"\0\0\0", b"\xc9\x00\xcf\x02\x41\x42")), "6a80")
+step("INSTALL [for registry update] APP4: channel 2 added",
+     s.wrap(0xE6, 0x40, 0x00, ru(APP4, params=tlv(0xCF, b"\x42")) + b"\0"), "009000")
+step("INSTALL [for registry update] APP4: explicit selection only",
+     s.wrap(0xE6, 0x40, 0x00, ru(APP4, params=tlv(0xCF, b"\x03")) + b"\0"), "009000")
+step("GET STATUS of APP4: 'CF' 41, 42, 00", s.wrap(0xF2, 0x40, 0x02, tlv(0x4F, APP4)),
+     entry(APP4, 0x07, b"\0\0\0", ARA_ELF, ISD, b"\x41\x42\x00").hex() + "9000")
+step("INSTALL [for registry update] the OPEN with 'CF'",
+     s.wrap(0xE6, 0x40, 0x00, ru(b"", params=tlv(0xD9, b"\x00") + tlv(0xCF, b"\x41")) + b"\0"), "6a80")
+# INSTALL [for install], then INSTALL [for make selectable] with 'CF'
+step("INSTALL [for install] APP6", s.wrap(0xE6, 0x04, 0x00, install_data(ARA_ELF, ARA_M, APP6, b"\0\0\0")),
+     "009000")
+step("INSTALL [for make selectable] APP6 on channel 2: taken",
+     s.wrap(0xE6, 0x08, 0x00, b"\0\0" + lv(APP6) + b"\0" + lv(tlv(0xCF, b"\x42")) + b"\0"), "6985")
+step("INSTALL [for make selectable] APP6, another parameter",
+     s.wrap(0xE6, 0x08, 0x00, b"\0\0" + lv(APP6) + b"\0" + lv(tlv(0xC9, b"")) + b"\0"), "6a80")
+step("INSTALL [for make selectable] APP6 on channel 3",
+     s.wrap(0xE6, 0x08, 0x00, b"\0\0" + lv(APP6) + b"\0" + lv(tlv(0xEF, b"") + tlv(0xCF, b"\x43")) + b"\0"),
+     "009000")
+step("GET STATUS of APP6: 'CF' 43", s.wrap(0xF2, 0x40, 0x02, tlv(0x4F, APP6)),
+     entry(APP6, 0x07, b"\0\0\0", ARA_ELF, ISD, b"\x43").hex() + "9000")
+step("DELETE APP6", s.wrap(0xE4, 0x00, 0x00, tlv(0x4F, APP6)), "009000")
+# the Card Reset privilege without 'CF': the basic channel of the contact
+# interface when no other application has it
+step("INSTALL [for install and make selectable] APP6 with the Card Reset privilege",
+     s.wrap(0xE6, 0x0C, 0x00, install_data(ARA_ELF, ARA_M, APP6, b"\x04\0\0")), "009000")
+step("GET STATUS of APP6: 'CF' 40", s.wrap(0xF2, 0x40, 0x02, tlv(0x4F, APP6)),
+     entry(APP6, 0x07, b"\x04\0\0", ARA_ELF, ISD, b"\x40").hex() + "9000")
+# a deleted application gives its channels back
+step("DELETE APP4 with its implicit selection", s.wrap(0xE4, 0x00, 0x00, tlv(0x4F, APP4)), "009000")
+# Card Reset: one application at a time, the ISD gives it up (6.6.2)
+APP7 = bytes.fromhex("a0000001514143430107")
+step("GET STATUS of the ISD: without Card Reset while APP6 has it", s.wrap(0xF2, 0x80, 0x02, tlv(0x4F, b"")),
+     tlv(0xE3, tlv(0x4F, ISD) + tlv(0x9F70, b"\x0f") + tlv(0xC5, bytes.fromhex("9afe80"))).hex() + "9000")
+step("INSTALL [for install and make selectable] APP7 with Card Reset too",
+     s.wrap(0xE6, 0x0C, 0x00, install_data(ARA_ELF, ARA_M, APP7, b"\x04\0\0")), "6985")
+step("INSTALL [for install] APP7", s.wrap(0xE6, 0x04, 0x00, install_data(ARA_ELF, ARA_M, APP7, b"\0\0\0")),
+     "009000")
+step("INSTALL [for make selectable] APP7 with Card Reset: APP6 has it",
+     s.wrap(0xE6, 0x08, 0x00, b"\0\0" + lv(APP7) + b"\x01\x04\0\0"), "6985")
+step("INSTALL [for make selectable] APP7, other privileges ignored",
+     s.wrap(0xE6, 0x08, 0x00, b"\0\0" + lv(APP7) + b"\x01\x80\0\0"), "009000")
+step("GET STATUS of APP7: no privileges", s.wrap(0xF2, 0x40, 0x02, tlv(0x4F, APP7)),
+     entry(APP7, 0x07, b"\0\0\0", ARA_ELF, ISD).hex() + "9000")
+step("DELETE APP7", s.wrap(0xE4, 0x00, 0x00, tlv(0x4F, APP7)), "009000")
+step("INSTALL [for registry update] APP6: channel 1, free again",
+     s.wrap(0xE6, 0x40, 0x00, ru(APP6, params=tlv(0xCF, b"\x41")) + b"\0"), "009000")
+step("GET STATUS of APP6: 'CF' 40, 41", s.wrap(0xF2, 0x40, 0x02, tlv(0x4F, APP6)),
+     entry(APP6, 0x07, b"\x04\0\0", ARA_ELF, ISD, b"\x40\x41").hex() + "9000")
+step("DELETE APP6", s.wrap(0xE4, 0x00, 0x00, tlv(0x4F, APP6)), "009000")
+step("GET STATUS of the ISD: Card Reset back", s.wrap(0xF2, 0x80, 0x02, tlv(0x4F, b"")),
+     tlv(0xE3, tlv(0x4F, ISD) + tlv(0x9F70, b"\x0f") + tlv(0xC5, bytes.fromhex("9efe80"))).hex() + "9000")
+
+# ------------------- chains of INSTALL commands (11.5.2.1) and the combined
+# INSTALL [for load, install and make selectable] (11.5.2.2, C.4.7, C.5.6)
+# with the load file A00000015141434C04 of the test's module
+ELF4 = bytes.fromhex("a00000015141434c04")
+MOD4 = ELF4 + b"\x01"
+d = lv(ELF4) + lv(MOD4) + lv(APP7) + lv(b"\0\0\0") + ber_lv(b"\xc9\x81\xe6" + bytes(range(230))) + b"\0"
+step("INSTALL [for install and make selectable] of %d bytes: the first command" % len(d),
+     s.wrap(0xE6, 0x8C, 0x00, d[:200]), "009000")
+step("INSTALL [for install and make selectable]: the last command", s.wrap(0xE6, 0x0C, 0x00, d[200:]), "009000")
+step("GET STATUS of APP7 of the chain", s.wrap(0xF2, 0x40, 0x02, tlv(0x4F, APP7)),
+     entry(APP7, 0x07, b"\0\0\0", ELF4, ISD).hex() + "9000")
+step("DELETE APP7", s.wrap(0xE4, 0x00, 0x00, tlv(0x4F, APP7)), "009000")
+step("INSTALL chain: the first command", s.wrap(0xE6, 0x8C, 0x00, d[:200]), "009000")
+step("INSTALL chain: the last command with another P1", s.wrap(0xE6, 0x04, 0x00, d[200:]), "6a86")
+step("INSTALL chain: the last command without its first", s.wrap(0xE6, 0x0C, 0x00, d[200:]), "6a80")
+# the chain of SSD3 with Delegated Management: the token over the whole data
+# field, its length on three bytes
+d = lv(ELF4) + lv(MOD4) + lv(APP7) + lv(b"\0\0\0") + ber_lv(b"\xc9\x81\xe6" + bytes(range(230)))
+dt = d + lv(token(0x0C, 0x00, d))
+step("SSD3: INSTALL [for install and make selectable] in two commands: the first",
+     v.wrap(0xE6, 0x8C, 0x00, dt[:200]), "009000")
+step("SSD3: INSTALL [for install and make selectable]: the last, the Install Receipt",
+     v.wrap(0xE6, 0x0C, 0x00, dt[200:]), confirmation(lv(ELF4) + lv(APP7)).hex() + "9000")
+step("DELETE APP7 by the ISD", s.wrap(0xE4, 0x00, 0x00, tlv(0x4F, APP7)), "009000")
+# the combined process by the ISD: no tokens, '00' to each command
+dl = lv(ELF4) + b"\0\0\0"
+step("INSTALL [for load, install and make selectable]: the first command, P2 '01'",
+     s.wrap(0xE6, 0x0E, 0x01, dl + b"\0"), "009000")
+step("LOAD of the combined process: no receipt", s.wrap(0xE8, 0x80, 0x00, LOAD_FILE), "009000")
+di = lv(ELF4) + lv(MOD4) + lv(APP7) + lv(b"\0\0\0") + lv(b"\xc9\x00")
+step("INSTALL [for load, install and make selectable]: the last command, P2 '03'",
+     s.wrap(0xE6, 0x0E, 0x03, di + b"\0"), "009000")
+step("GET STATUS of APP7 of the combined process", s.wrap(0xF2, 0x40, 0x02, tlv(0x4F, APP7)),
+     entry(APP7, 0x07, b"\0\0\0", ELF4, ISD).hex() + "9000")
+step("DELETE APP7", s.wrap(0xE4, 0x00, 0x00, tlv(0x4F, APP7)), "009000")
+step("INSTALL [for load, install and make selectable] P2 '03' without the first",
+     s.wrap(0xE6, 0x0E, 0x03, di + b"\0"), "6985")
+step("INSTALL [for load, install and make selectable] P2 '02'", s.wrap(0xE6, 0x0E, 0x02, dl + b"\0"), "6a86")
+# by SSD3 with Delegated Management: no Load Token in the first command, the
+# Load File Data Block Hash, no Load Receipt; the token of the last command
+# over both (C.4.7), the combined receipt with the security domain (C.5.6)
+dl = lv(ELF4) + lv(SSD3) + lv(lfdbh) + lv(b"")
+step("SSD3: combined process with a Load Token in the first command",
+     v.wrap(0xE6, 0x0E, 0x01, dl + lv(token(0x0E, 0x01, dl))), "6a80")
+step("SSD3: INSTALL [for load, install and make selectable], P2 '01'", v.wrap(0xE6, 0x0E, 0x01, dl + b"\0"),
+     "009000")
+step("SSD3: LOAD block 0 of the combined process", v.wrap(0xE8, 0x00, 0x00, LOAD_FILE[:100]), "009000")
+step("SSD3: LOAD block 1 (last): no Load Receipt", v.wrap(0xE8, 0x80, 0x01, LOAD_FILE[100:]), "009000")
+params = tlv(0xC9, b"") + tlv(0xB6, tlv(0x93, b"\x00\x0b"))
+di = lv(ELF4) + lv(MOD4) + lv(APP7) + lv(b"\0\0\0") + lv(params)
+good = cmac(TOKEN_KEY, token_part(0x0E, 0x01, dl) + token_part(0x0E, 0x03, di))
+step("SSD3: P2 '03' with the token of the last command alone",
+     v.wrap(0xE6, 0x0E, 0x03, di + lv(token(0x0E, 0x03, di))), "6982")
+step("GET STATUS of the load file after the token: back with the ISD", s.wrap(0xF2, 0x20, 0x02, tlv(0x4F, ELF4)),
+     tlv(0xE3, tlv(0x4F, ELF4) + tlv(0x9F70, b"\x01") + tlv(0xCC, ISD)).hex() + "9000")
+step("SSD3: P2 '01' again", v.wrap(0xE6, 0x0E, 0x01, dl + b"\0"), "009000")
+step("SSD3: LOAD block 0 again", v.wrap(0xE8, 0x00, 0x00, LOAD_FILE[:100]), "009000")
+step("SSD3: LOAD block 1 again", v.wrap(0xE8, 0x80, 0x01, LOAD_FILE[100:]), "009000")
+step("SSD3: P2 '03' with the token over both commands: the combined receipt",
+     v.wrap(0xE6, 0x0E, 0x03, di + lv(good)), confirmation(lv(ELF4) + lv(APP7) + lv(SSD3), b"\x00\x0b").hex()
+     + "9000")
+step("GET STATUS of APP7: with SSD3", s.wrap(0xF2, 0x40, 0x02, tlv(0x4F, APP7)),
+     entry(APP7, 0x07, b"\0\0\0", ELF4, SSD3).hex() + "9000")
+step("DELETE APP7 by the ISD", s.wrap(0xE4, 0x00, 0x00, tlv(0x4F, APP7)), "009000")
 step("INSTALL [for registry update] the Restrict Parameter with b8",
      s.wrap(0xE6, 0x40, 0x00, ru(b"", params=tlv(0xD9, b"\x80")) + b"\0"), "6a80")
 step("INSTALL [for registry update] the OPEN without the Restrict Parameter",
@@ -542,6 +697,197 @@ step("INSTALL [for registry update] the OPEN: no more registry updates",
 step("INSTALL [for registry update] after it", s.wrap(0xE6, 0x40, 0x00, ru(APP5, b"\0\0\0") + b"\0"), "6985")
 d = ru(APP2, b"\0\0\0")
 step("SSD3: INSTALL [for registry update] after it", v.wrap(0xE6, 0x40, 0x00, d + lv(token(0x40, 0x00, d))), "6985")
+
+# ------------------------------- RSA and ECC tokens and receipts (C.1.1,
+# table C-1, B.3, B.4): the keys by PUT KEY (11.8.2.3) after DELETE [key]
+# of the AES ones (11.2.2.3.2); the private components under the DEK of the
+# session
+import hashlib  # noqa: E402
+
+SHA1_INFO = bytes.fromhex("3021300906052b0e03021a05000414")
+
+
+class Rsa:
+    def __init__(self, p, q, e=65537):
+        self.p, self.q, self.e, self.n = p, q, e, p * q
+        self.k = (self.n.bit_length() + 7) // 8
+        self.d = pow(e, -1, (p - 1) * (q - 1))
+
+    def b(self, x, n=None):
+        return x.to_bytes(n or (x.bit_length() + 7) // 8, "big")
+
+    def raw(self, m):
+        return self.b(pow(int.from_bytes(m, "big"), self.d, self.n), self.k)
+
+    def v15(self, msg):
+        """RSASSA-PKCS1-v1_5 with SHA-1 (B.3.1.1)"""
+        t = SHA1_INFO + hashlib.sha1(msg).digest()
+        return self.raw(b"\x00\x01" + b"\xff" * (self.k - len(t) - 3) + b"\x00" + t)
+
+    def pss(self, msg, salt=bytes(range(32))):
+        """RSASSA-PSS with SHA-256, MGF1 of SHA-256, a salt of 32 bytes
+        (B.3.2.1)"""
+        bits = self.n.bit_length() - 1
+        em_len = (bits + 7) // 8
+        h = hashlib.sha256(b"\0" * 8 + hashlib.sha256(msg).digest() + salt).digest()
+        db = b"\0" * (em_len - len(salt) - 32 - 2) + b"\x01" + salt
+        mask, c = b"", 0
+        while len(mask) < len(db):
+            mask += hashlib.sha256(h + c.to_bytes(4, "big")).digest()
+            c += 1
+        db = bytes(x ^ y for x, y in zip(db, mask))
+        db = bytes([db[0] & (0xFF >> (8 * em_len - bits))]) + db[1:]
+        return self.raw(db + h + b"\xbc")
+
+
+RSA1 = Rsa(0xef3996c0458d29b43192553fc0ae8e2f4ca91ff87bfbd84eebafdd736fc41871af8c17abf0671f22cf52356189310ac4c3fcfd4c006e2420142b34de6f8d1367,
+           0xc3e82adabcea839aa0a3a79b2c8becb54b08afc6b408719a03b17d45120093cdc727e5741c4e658ed747d3ee9fa671edcf2121ff7da86e19c3b0fcf08a2617e9)
+RSA2 = Rsa(0xdbbd2403235fbf40c470d3d5bb30471ece87bed257b27b4767516c9f3b59807cd9a1e015065275e4cce07bba0605ce01d6d1d5a577fc873c3d7f7821fba8f37646b9dca2cfdd8a36633fe0157a36e72f6dce012dd992aec1f7de3dc7eee2b4716c403dbff1dd397bbe1493d1903ca3537ad41f99b74efb837139b6795c88155d,
+           0xb962145ec07e1b0e63b28be48898db807b2eae46795c4ca216e3553449c47c1187a6508c1b8c6015893c3b68c183d1404e51a2bcd42475617d2d2a40a8d46e109c8e20011e917fd7f71debd703d5541fced9df4e452c81d10ba8831efbd0784329a96cd7eee6c9bfbe9ce19265721e647cc21180eb0264042e0809780a52db95)
+
+# P-256 (FIPS 186-4 D.1.2.3, key parameter reference '00')
+EC_P = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff
+EC_A = EC_P - 3
+EC_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551
+EC_G = (0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296,
+        0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5)
+
+
+def ec_add(p1, p2):
+    if p1 is None:
+        return p2
+    if p2 is None:
+        return p1
+    if p1[0] == p2[0] and (p1[1] + p2[1]) % EC_P == 0:
+        return None
+    if p1 == p2:
+        m = (3 * p1[0] * p1[0] + EC_A) * pow(2 * p1[1], -1, EC_P) % EC_P
+    else:
+        m = (p2[1] - p1[1]) * pow(p2[0] - p1[0], -1, EC_P) % EC_P
+    x = (m * m - p1[0] - p2[0]) % EC_P
+    return (x, (m * (p1[0] - x) - p1[1]) % EC_P)
+
+
+def ec_mul(k, pt=EC_G):
+    r = None
+    while k:
+        if k & 1:
+            r = ec_add(r, pt)
+        pt = ec_add(pt, pt)
+        k >>= 1
+    return r
+
+
+def ecdsa(d, msg, k):
+    """ECDSA with SHA-256, r || s (B.4.3)"""
+    e = int.from_bytes(hashlib.sha256(msg).digest(), "big")
+    r = ec_mul(k)[0] % EC_N
+    s_ = pow(k, -1, EC_N) * (e + r * d) % EC_N
+    return r.to_bytes(32, "big") + s_.to_bytes(32, "big")
+
+
+def rand_k():
+    """the card's next ss_utils_random() of 32 bytes (the test's: (call << 4)
+    | (i & 15))"""
+    global calls
+    calls += 1
+    return int.from_bytes(bytes(((calls << 4) | (i & 15)) & 0xFF for i in range(32)), "big")
+
+
+EC_D_TOKEN = 0x1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988
+EC_D_RECEIPT = 0x2a3b4c5d6e7f80912a3b4c5d6e7f80912a3b4c5d6e7f80912a3b4c5d6e7f8091
+
+
+def ec_pub(d):
+    q = ec_mul(d)
+    return b"\x04" + q[0].to_bytes(32, "big") + q[1].to_bytes(32, "big")
+
+
+def del_key(kvn):
+    return s.wrap(0xE4, 0x00, 0x00, tlv(0xD2, bytes([kvn])))
+
+
+def put_key(kvn, comps, p1=0x00):
+    """PUT KEY of KID 1: the components (type, value, private) in the basic
+    format, no key check value"""
+    d = bytes([kvn])
+    for t, val, private in comps:
+        d += bytes([t]) + ber_lv(s.encrypt(val) if private else val)
+    return d + b"\x00"
+
+
+def chained(name, sess, ins, p1, p2, d, rsp, part=200):
+    """the command in commands of part bytes, P1 b8 set on all but the last
+    (11.1.5.1)"""
+    n = (len(d) + part - 1) // part
+    for i in range(n):
+        last = i == n - 1
+        step("%s, command %d of %d" % (name, i + 1, n) if n > 1 else name,
+             sess.wrap(ins, p1 | (0 if last else 0x80), p2, d[i * part:(i + 1) * part]),
+             rsp if last else ("00" if ins == 0xE6 or ins == 0xE4 else "") + "9000")
+
+
+step("DELETE [key] of the AES token key", del_key(0x70), "009000")
+step("DELETE [key] of KVN 70 again", del_key(0x70), "6a88")
+step("DELETE [key] with a key identifier 2", s.wrap(0xE4, 0x00, 0x00, tlv(0xD0, b"\x02") + tlv(0xD2, b"\x71")), "6a80")
+step("DELETE [key] of the AES receipt key", del_key(0x71), "009000")
+d = put_key(0x70, [(0xA1, RSA1.b(RSA1.n), False), (0xA0, b"\x01\x00\x01", False)])
+step("PUT KEY: an RSA public key of 1024 bits as the token key", s.wrap(0xD8, 0x00, 0x01, d), "709000")
+step("PUT KEY: KVN 70 as a new key again", s.wrap(0xD8, 0x00, 0x01, d), "6a80")
+step("PUT KEY: an AES key in place of the RSA token key",
+     s.wrap(0xD8, 0x00, 0x01, b"\x70" + b"\x88\x10" + s.encrypt(TOKEN_KEY) + b"\x03" + kcv_aes(TOKEN_KEY)), "6a80")
+step("PUT KEY: an RSA public key without its exponent",
+     s.wrap(0xD8, 0x70, 0x01, put_key(0x70, [(0xA1, RSA1.b(RSA1.n), False)])), "6a80")
+chained("PUT KEY: an RSA private key as the token key", s, 0xD8, 0x70, 0x01,
+        put_key(0x70, [(0xA2, RSA1.b(RSA1.n), False), (0xA3, RSA1.b(RSA1.d, 128), True)]), "6a80")
+d = put_key(0x71, [(0xA4, RSA1.b(RSA1.p), True), (0xA5, RSA1.b(RSA1.q), True),
+                   (0xA6, RSA1.b(pow(RSA1.q, -1, RSA1.p), 64), True), (0xA7, RSA1.b(RSA1.d % (RSA1.p - 1), 64), True),
+                   (0xA8, RSA1.b(RSA1.d % (RSA1.q - 1), 64), True)])
+chained("PUT KEY: an RSA private key of 1024 bits in the Chinese remainder form as the receipt key",
+        s, 0xD8, 0x00, 0x01, d, "719000")
+d = install_dm(0x0C, ELF4, MOD4, APP7)[:-17]
+step("SSD3: INSTALL with an AES token: wrong", v.wrap(0xE6, 0x0C, 0x00, d + lv(token(0x0C, 0x00, d))), "6982")
+step("SSD3: INSTALL with the RSA token (PKCS #1 v1.5): the RSA receipt",
+     v.wrap(0xE6, 0x0C, 0x00, d + ber_lv(RSA1.v15(token_part(0x0C, 0x00, d)))),
+     confirmation(lv(ELF4) + lv(APP7), sign=RSA1.v15).hex() + "9000")
+step("DELETE APP7 by the ISD", s.wrap(0xE4, 0x00, 0x00, tlv(0x4F, APP7)), "009000")
+bad = RSA1.v15(token_part(0x0C, 0x00, d))
+step("SSD3: INSTALL with a wrong RSA token",
+     v.wrap(0xE6, 0x0C, 0x00, d + ber_lv(bytes([bad[0] ^ 1]) + bad[1:])), "6982")
+# RSA of 2048 bits (scheme 2, PSS): PUT KEY and INSTALL in two commands each
+step("DELETE [key] of the RSA token key", del_key(0x70), "009000")
+d = put_key(0x70, [(0xA1, RSA2.b(RSA2.n), False), (0xA0, b"\x01\x00\x01", False)])
+chained("PUT KEY: an RSA public key of 2048 bits", s, 0xD8, 0x00, 0x01, d, "709000")
+d = install_dm(0x0C, ELF4, MOD4, APP7)[:-17]
+dt = d + ber_lv(RSA2.pss(token_part(0x0C, 0x00, d)))
+chained("SSD3: INSTALL with the RSA-PSS token", v, 0xE6, 0x0C, 0x00, dt,
+        confirmation(lv(ELF4) + lv(APP7), sign=RSA1.v15).hex() + "9000")
+# a DELETE of two commands with the token of 256 bytes
+dd = tlv(0x4F, APP7)
+dt = dd + b"\x9e\x82\x01\x00" + RSA2.pss(token_part(0x00, 0x00, dd))
+chained("SSD3: DELETE APP7 with the RSA-PSS token: the RSA receipt", v, 0xE4, 0x00, 0x00, dt,
+        confirmation(lv(APP7), sign=RSA1.v15).hex() + "9000")
+# ECC on P-256 (key parameter reference '00'): ECDSA tokens and receipts
+step("DELETE [key] of the RSA token key", del_key(0x70), "009000")
+step("PUT KEY: an ECC public key on a curve the card does not have ('09')",
+     s.wrap(0xD8, 0x00, 0x01, put_key(0x70, [(0xB0, ec_pub(EC_D_TOKEN), False), (0xF0, b"\x09", False)])), "6a80")
+step("PUT KEY: an ECC public key not on the curve",
+     s.wrap(0xD8, 0x00, 0x01, put_key(0x70, [(0xB0, ec_pub(EC_D_TOKEN)[:-1] + b"\x00", False),
+                                             (0xF0, b"\x00", False)])), "6a80")
+step("PUT KEY: an ECC public key on P-256 as the token key",
+     s.wrap(0xD8, 0x00, 0x01, put_key(0x70, [(0xB0, ec_pub(EC_D_TOKEN), False), (0xF0, b"\x00", False)])), "709000")
+step("DELETE [key] of the RSA receipt key", del_key(0x71), "009000")
+step("PUT KEY: an ECC private key on P-256 as the receipt key",
+     s.wrap(0xD8, 0x00, 0x01, put_key(0x71, [(0xB1, EC_D_RECEIPT.to_bytes(32, "big"), True),
+                                             (0xF0, b"\x00", False)])), "719000")
+d = install_dm(0x0C, ELF4, MOD4, APP7)[:-17]
+k = rand_k()
+step("SSD3: INSTALL with the ECDSA token: the ECDSA receipt",
+     v.wrap(0xE6, 0x0C, 0x00, d + ber_lv(ecdsa(EC_D_TOKEN, token_part(0x0C, 0x00, d), 0x1234567))),
+     confirmation(lv(ELF4) + lv(APP7), sign=lambda m: ecdsa(EC_D_RECEIPT, m, k)).hex() + "9000")
+step("DELETE APP7 by the ISD", s.wrap(0xE4, 0x00, 0x00, tlv(0x4F, APP7)), "009000")
+step("SSD3: INSTALL with an ECDSA token of another key",
+     v.wrap(0xE6, 0x0C, 0x00, d + ber_lv(ecdsa(EC_D_RECEIPT, token_part(0x0C, 0x00, d), 0x1234567))), "6982")
 step("MANAGE CHANNEL close 2", "00708002")
 
 # ------------------------------------------------------------- after a reset

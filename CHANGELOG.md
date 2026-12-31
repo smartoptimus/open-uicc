@@ -914,7 +914,7 @@ CC BY-SA 4.0.
   of the ISD, or without an application AID of the OPEN for good (Global Lock privilege);
   the disabled functions answer `6985`. Lengths of 1 to 3 bytes for the parameters and the
   token. With Delegated Management the Registry Update Token (C.4.5) and Receipt (C.5.4),
-  otherwise a token is refused (`6A80`). Implicit selection (`CF`) is refused (`6A80`).
+  otherwise a token is refused (`6A80`).
   `a006` bytes 1–2 and `a007` byte 39 keep the restrictions. Tests: `ssd`, `jcvm_test`
   (`gp_api.script`).
 - Card tests: a test registers with `at_end()` what puts the card back, and the runner
@@ -964,3 +964,31 @@ CC BY-SA 4.0.
   failed checks of each script by line and status word (`tests/ts31048/steps.txt`), not
   only their number; the documentation gives `sh specs/fetch.sh` (the script is not
   executable).
+- Implicit selection (GP Card Specification v2.3.1 6.4.1, 11.1.7, table 11-15): `CF` in
+  INSTALL [for install], [for make selectable] and [for registry update] (it was refused):
+  contact interface, channels 0 to 19 (as many as the card has), a value taken by another
+  application `6985`, contactless or RFU bits `6A80`, more than 8 `6A84`; GET STATUS gives them; DELETE frees
+  them; a Card Reset application without `CF` takes the basic channel. The Card Reset and
+  the Final Application privileges (6.6.2) go to one application at a time and the ISD
+  gives them up; in INSTALL [for make selectable] the privileges are 0, 1 or 3 bytes and
+  only Card Reset counts (table 11-44). The UICC still selects the MF after the reset and
+  on MANAGE CHANNEL (TS 102 221). New optional EF `a02b`; Java Card `GPRegistryEntry`
+  and GET STATUS see the privileges as they are now.
+- Chains of commands (11.1.5.1, 11.5.2.1): INSTALL, PUT KEY and DELETE with P1 b8 set are
+  kept until the last one (up to 1024 bytes), a chain broken by another command or P1 is
+  dropped (`6A86` for another P1 or P2). The combined INSTALL [for load, install and make
+  selectable] (P1 `0E`, P2 `01`, LOAD, P2 `03`; 9.3.8, 11.5.2.1): another INSTALL in between `6985`, a
+  failed last step deletes the load file; under Delegated Management the token over both
+  commands (C.4.7) and one receipt (C.5.6, with the security domain's AID). Lengths of 1
+  to 3 bytes in all INSTALL parameter and token fields. Test `ssd`, card test
+  `javacard_combined`.
+- Delegated Management with RSA and ECC keys (GP Card Specification v2.3.1 annex B.3, B.4,
+  C, table C-1): PUT KEY of RSA public and private keys (also in the Chinese remainder form)
+  and ECC keys with a key parameter reference `00` to `08` (table B-2; P-256, P-384, P-521,
+  brainpoolP256r1/t1, P384r1/t1, P512r1/t1) as the token (`70`) and receipt (`71`) keys,
+  the private components encrypted with the DEK, no key check value; DELETE [key] with
+  `D0` and `D2` (table 11-24). Tokens: PKCS #1 v1.5 with SHA-1 up to 1024 bits, PSS with
+  SHA-256 above, ECDSA; receipts the same (RSA up to 1024 bits). Receipt lengths in BER.
+  New optional EF `a02c`. The curve tables of the Java Card API are shared with the ISD
+  (`crypto/ss_curves.c`), ECDSA in `crypto/ss_ecdsa.c`. Test `ssd` with keys and
+  signatures of another implementation.

@@ -17,6 +17,10 @@
  *   with P3 '00', the responses with GET RESPONSE: 600 bytes of data
  *   received in parts, 400 bytes back reversed, 1000 bytes of response,
  *   Ne, an extended APDU to an applet without ExtendedLength refused.
+ * - javacard_combined: the test applet Basic through the combined INSTALL
+ *   [for load, install and make selectable] (GP Card Specification v2.3.1
+ *   11.5.2.2: P2 '01', LOAD, P2 '03'), then a second instance by a chain of
+ *   two INSTALL commands (11.5.2.1, a data field of more than 255 bytes).
  * - javacard_rmi: Java Card RMI (Runtime Environment Specification chapter
  *   8) with the test applet Rmi: the answer to SELECT (FCI with the INVOKE
  *   instruction and the initial reference of PurseImpl in its package),
@@ -249,4 +253,89 @@ void t_javacard_rmi(void)
 
 	REQUIRE(gp_open());
 	CHECK_SW(gp_delete(rmi_pkg, sizeof(rmi_pkg), true), 0x9000);
+}
+
+static const uint8_t app2[] = { 0xF0, 0x55, 0x49, 0x43, 0x43, 0x10, 0x02 };
+
+void t_javacard_combined(void)
+{
+	uint8_t d[400];
+	size_t n = 0, off;
+	uint8_t nr = 0;
+	uint16_t sw;
+
+	if (!gp_open())
+		skip("no SCP03 session with the ISD");
+	gp_delete(pkg, sizeof(pkg), true);
+	/* P2 '01': the data of INSTALL [for load] */
+	d[n++] = sizeof(pkg);
+	memcpy(d + n, pkg, sizeof(pkg));
+	n += sizeof(pkg);
+	memset(d + n, 0, 4);
+	n += 4;
+	sw = gp_cmd(0xE6, 0x0E, 0x01, d, n, true);
+	if (sw == 0x6A86)
+		skip("no combined INSTALL [for load, install and make selectable]");
+	REQUIRE(sw == 0x9000 && rsp_len == 1 && rsp[0] == 0x00);
+	for (off = 0; off < sizeof(cap_basic); off += 200) {
+		size_t k = sizeof(cap_basic) - off > 200 ? 200 : sizeof(cap_basic) - off;
+
+		REQUIRE(gp_cmd(0xE8, off + k == sizeof(cap_basic) ? 0x80 : 0x00, nr++, cap_basic + off, k, true) ==
+			0x9000);
+	}
+	/* P2 '03': the data of INSTALL [for install] */
+	n = 0;
+	d[n++] = sizeof(pkg);
+	memcpy(d + n, pkg, sizeof(pkg));
+	n += sizeof(pkg);
+	d[n++] = sizeof(app);
+	memcpy(d + n, app, sizeof(app));
+	n += sizeof(app);
+	d[n++] = sizeof(app);
+	memcpy(d + n, app, sizeof(app));
+	n += sizeof(app);
+	d[n++] = 1;
+	d[n++] = 0x00;
+	memcpy(d + n, "\x05\xC9\x03\xAA\xBB\xCC\x00", 7);
+	n += 7;
+	CHECK_SW(gp_cmd(0xE6, 0x0E, 0x03, d, n, true), 0x9000);
+	/* the application data of the install parameters, the counter */
+	expect("00A4 0400 07 F0554943431001 00", "00005e9000");
+	expect("803E 0000 00", "aabbcc00009000");
+
+	/* a second instance by two INSTALL commands: system specific
+	 * parameters ('EF', ignored) of 220 bytes */
+	REQUIRE(gp_open());
+	n = 0;
+	d[n++] = sizeof(pkg);
+	memcpy(d + n, pkg, sizeof(pkg));
+	n += sizeof(pkg);
+	d[n++] = sizeof(app);
+	memcpy(d + n, app, sizeof(app));
+	n += sizeof(app);
+	d[n++] = sizeof(app2);
+	memcpy(d + n, app2, sizeof(app2));
+	n += sizeof(app2);
+	d[n++] = 1;
+	d[n++] = 0x00;
+	d[n++] = 0x81;
+	d[n++] = 3 + 220 + 5;
+	d[n++] = 0xEF;
+	d[n++] = 0x81;
+	d[n++] = 220;
+	memset(d + n, 0x00, 220);
+	n += 220;
+	memcpy(d + n, "\xC9\x03\xAA\xBB\xCC\x00", 6);
+	n += 6;
+	REQUIRE(n > 255);
+	CHECK_SW(gp_cmd(0xE6, 0x8C, 0x00, d, 200, true), 0x9000);
+	CHECK_SW(gp_cmd(0xE6, 0x0C, 0x00, d + 200, n - 200, true), 0x9000);
+	/* the second instance: the deselect count (a static field) has the
+	 * deselection of the first */
+	expect("00A4 0400 07 F0554943431002 00", "00015e9000");
+	expect("803E 0000 00", "aabbcc00009000");
+
+	REQUIRE(gp_open());
+	CHECK_SW(gp_delete(pkg, sizeof(pkg), true), 0x9000);
+	CHECK(tx("00A4 0400 07 F0554943431001 00") != 0x9000);
 }

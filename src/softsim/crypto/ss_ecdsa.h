@@ -1,0 +1,31 @@
+/*
+ * SPDX-License-Identifier: CC-BY-SA-4.0
+ *
+ * ECDSA (ANSI X9.62, SEC 1 4.1) over a prime curve of ss_curves.c, the
+ * signature in the plain format of BSI TR-03111 (r || s, each of the length
+ * of the order): the signatures of GlobalPlatform tokens and receipts (Card
+ * Specification v2.3.1 B.4.3).
+ */
+
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include "ss_curves.h"
+#include "ss_mpi.h"
+
+/* The length of the order of the curve in bytes; 0 for a binary curve */
+size_t ss_ecdsa_order_len(const struct ss_curve *c);
+/* A public key (an encoded point) on the curve; a private key below the
+ * order and not zero */
+bool ss_ecdsa_public_valid(const struct ss_curve *c, const uint8_t *q, size_t q_len);
+bool ss_ecdsa_private_valid(const struct ss_curve *c, const uint8_t *d, size_t d_len);
+/* Verify sig (2 order lengths) of the digest h with the public key q
+ * (uncompressed or compressed point) */
+bool ss_ecdsa_verify(const struct ss_curve *c, const uint8_t *q, size_t q_len, const uint8_t *h, size_t h_len,
+		     const uint8_t *sig, size_t sig_len);
+/* Sign the digest h with the private key d (d_len bytes); the signature
+ * (2 order lengths) in sig, its length, -1 on an error */
+int ss_ecdsa_sign(const struct ss_curve *c, const uint8_t *d, size_t d_len, const uint8_t *h, size_t h_len,
+		  uint8_t *sig, ss_mpi_rng rng, void *arg);
