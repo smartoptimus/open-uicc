@@ -182,11 +182,11 @@ What the card does
   channel, without such keys trusted (the ISD processes the packet's security, §6.1).
 
 **GlobalPlatform**
-- Issuer Security Domain (Card Specification v2.3): GET DATA, GET STATUS, INSTALL
+- Issuer Security Domain (Card Specification v2.3.1): GET DATA, GET STATUS, INSTALL
   (also [for personalization], with STORE DATA passed to the application),
   LOAD, DELETE, SET STATUS, PUT KEY (AES and DES key sets, OTA key sets); SCP02 (option
-  `35`: C-MAC, C-DECRYPTION, R-MAC from EXTERNAL AUTHENTICATE or BEGIN/END R-MAC SESSION) with DES key sets, also on the OTA key sets; SCP03 with AES-128/192/256 and all security
-  levels.
+  `35`: C-MAC, C-DECRYPTION, R-MAC from EXTERNAL AUTHENTICATE or BEGIN/END R-MAC SESSION) with DES key sets, also on the OTA key sets; SCP03 (Amendment D) in S8 mode (8-byte
+  cryptograms and MACs; not S16) with AES-128/192/256 and all security levels.
 - Supplementary Security Domains (Card Specification v2.3.1 7.2): instances of the built-in
   security domain module (`A000000151535041`) with their own SCP02/SCP03 key sets, first
   loaded by their parent with INSTALL [for personalization] and STORE DATA (DGI `00B9`,
@@ -211,7 +211,9 @@ What the card does
   security domain.
 - Card applications in C next to the file system, selected by AID on any channel,
   and an interface for a virtual machine to load code.
-- A Java Card virtual machine and runtime environment (Java Card 3.2 Classic): CAP
+- A Java Card virtual machine and runtime environment (Java Card Classic: the API of
+  3.2, `JCSystem.getVersion()` 3.2, on the Virtual Machine and Runtime Environment
+  Specifications 3.1): CAP
   files (compact format 2.1 to 2.3) loaded through the ISD, linked by token against
   `java.lang`, `javacard.framework`, `javacard.security`, `javacardx.crypto` and the
   optional packages `javacardx.framework.util` (with `intx`), `javacardx.framework.math`,

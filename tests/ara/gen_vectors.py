@@ -454,6 +454,17 @@ aram.rules[REF_256][2] = None
 new_tag()
 store("STORE DATA (Delete) by the empty AID-REF-DO: none, the Android rules have none", 0x90, 0x07,
       tlv(0xF1, aid_ref(b"")), "6a88")
+# the hash of SHA-256 together with a package name, as Android allows
+PKG2 = b"org.example.carrierapp"
+REF_256_PKG = dev_ref(bytes(range(0xA0, 0xC0))) + tlv(0xCA, PKG2)
+perso(ARA_M)
+store("STORE DATA (Store): carrier privilege rule with a SHA-256 hash and a package name", 0x90, 0x00,
+      tlv(0xF0, tlv(0xE2, tlv(0xE1, REF_256_PKG) + ar_do(perm=bytes.fromhex("0000000000000001")))))
+aram.store(REF_256_PKG, None, None, bytes.fromhex("0000000000000001"))
+new_tag()
+step("GET DATA [Specific] of the rule with a SHA-256 hash and a package name",
+     ch(1, "80caff50" + "%02x" % len(tlv(0xE1, REF_256_PKG)) + tlv(0xE1, REF_256_PKG).hex() + "00"),
+     tlv(0xFF50, ar_do(*aram.rules[REF_256_PKG])).hex() + "9000")
 step("GET DATA [Specific] of the carrier privilege rule", ch(1, "80caff50" + "%02x" % len(tlv(0xE1, REF_AND))
                                                           + tlv(0xE1, REF_AND).hex() + "00"),
      tlv(0xFF50, ar_do(*aram.rules[REF_AND])).hex() + "9000")

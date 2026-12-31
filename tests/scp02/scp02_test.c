@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: CC-BY-SA-4.0
  *
  * Secure Channel Protocol '02' of the ISD (GlobalPlatform Card Specification
- * v2.3.1 annex E, option '15') with the DES key set of the test profile:
+ * v2.3.1 annex E, option '35') with the DES key set of the test profile:
  * INITIALIZE UPDATE (card cryptogram, the sequence counter), EXTERNAL
  * AUTHENTICATE at security levels '03' and '01', commands with C-MAC and
  * C-DECRYPTION, PUT KEY of a new DES key set (keys under the DEK session

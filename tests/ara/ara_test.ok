@@ -114,13 +114,18 @@ STORE DATA (Store): PERM-AR-DO of 4 bytes: 6a80
 STORE DATA (Store): DeviceAppID of 16 bytes: 6a80
 STORE DATA (Delete) the PERM-AR-DO of the SHA-256 rule: 9000
 STORE DATA (Delete) by the empty AID-REF-DO: none, the Android rules have none: 6a88
+INSTALL [for personalization]: 9000
+STORE DATA (Store): carrier privilege rule with a SHA-256 hash and a package name: 9000
+GET DATA [Specific] of the rule with a SHA-256 hash and a package name: 9000
 GET DATA [Specific] of the carrier privilege rule: 9000
 GET DATA [All] after the deletions: 9000
+GET DATA [All] after the deletions, [Next]: 9000
 card reset
 MANAGE CHANNEL open 1: 9000
 SELECT ARA-M on channel 1: 9000
 GET DATA [Refresh tag] after the reset: 9000
 GET DATA [All] after the reset: 9000
+GET DATA [All] after the reset, [Next]: 9000
 SELECT ISD: 9000
 INITIALIZE UPDATE: 9000
 EXTERNAL AUTHENTICATE (SL 01): 9000
@@ -135,6 +140,7 @@ GET DATA [All] with both ARA-Cs, [Next]: 9000
 DELETE ARA-C 1: 9000
 GET DATA [Refresh tag] after DELETE: 9000
 GET DATA [All] without ARA-C 1: 9000
+GET DATA [All] without ARA-C 1, [Next]: 9000
 INSTALL [for personalization]: 9000
 STORE DATA (Get-Client-AIDs) after DELETE: 9000
 SELECT MF: 9000
@@ -145,6 +151,7 @@ UPDATE RECORD 8: new EFs with ADM: 9000
 SELECT MF: 9000
 CREATE FILE: DF 7F50 with the PKCS#15 AID as its DF name: 9000
 GET DATA [All], a PKCS#15 DF without ODF: 9000
+GET DATA [All], a PKCS#15 DF without ODF, [Next]: 9000
 CREATE FILE 4311: 9000
 UPDATE BINARY 4311: 9000
 CREATE FILE 4312: 9000
@@ -158,6 +165,7 @@ UPDATE BINARY 4300: 9000
 CREATE FILE 5207: 9000
 UPDATE BINARY 5207: 9000
 GET DATA [All], ODF missing: 9000
+GET DATA [All], ODF missing, [Next]: 9000
 CREATE FILE 5031: 9000
 UPDATE BINARY 5031: 9000
 GET DATA [Refresh tag] with the ARF: 9000

@@ -310,7 +310,7 @@ size_t ss_scp03_wrap_response(struct ss_scp03_session *s, uint8_t *rsp, size_t r
 }
 
 /*! Decrypt key data with the static DEK (AES-CBC, zero ICV; GP Card
- *  Specification v2.3 11.8.2.3, Amendment D 6.2.8), in place.
+ *  Specification v2.3.1 11.8.2.3, Amendment D 6.2.8), in place.
  *  \returns 0 on success, -1 if the length is not a multiple of the block. */
 int ss_scp03_dek_decrypt(const struct ss_scp03_keys *keys, uint8_t *data, size_t len)
 {
@@ -333,7 +333,7 @@ int ss_scp03_dek_encrypt(const struct ss_scp03_keys *keys, uint8_t *data, size_t
 }
 
 /*! Key check value of an AES key: the first 3 bytes of a block of '01'
- *  bytes encrypted with the key (GP Card Specification v2.3 B.6) */
+ *  bytes encrypted with the key (GP Card Specification v2.3.1 B.6) */
 void ss_scp03_kcv(uint8_t out[3], const uint8_t *key, size_t key_len)
 {
 	uint8_t block[SCP03_BLOCK];

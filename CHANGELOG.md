@@ -946,3 +946,15 @@ CC BY-SA 4.0.
   the USIM's Ks_int_NAF refused there). `csim`: MS KEY REQUEST with A_KEY_P_REV 6 (Service
   Key Generation in C.S0016-D table 3.5.1.7-1, not a key exchange of 4.5.1.3) answered
   protocol version mismatch, as the card did; the documentation lists 2, 3, 4, 5, 7 and 8.
+- Specifications and references: the catalog says which versions differ from Release 17
+  and why; TS 102 230-2, TS 31.116, S.S0053 (`ss_cave.c`, there was no
+  `uicc_csim_cave.c`), S.S0054 and S.S0086 name the code they are in; TS 51.011 is GSM
+  11.11; Android's UICC carrier privileges as a profile of SE Access Control (and an `ara`
+  test with a SHA-256 hash and a package name together); NIST SP 800-67r2 and FIPS 186-4
+  are marked withdrawn; BSI TR-03110 Part 3 is version 2.21; RFC 7748 for X448, RFC 8017
+  for the CASD, RFC 8018 B.2.5 for the AES padding; the optional `javacardx` packages.
+  The code cites GP Card Specification v2.3.1 (the ISD, SELECT, the tables) and TS 102 223
+  V17.2.0 for TERMINAL PROFILE; the identifiers of the UDH are TS 31.115 4.1, 4.2 and 4.4
+  (not 6.2, which is USSD); `9834` is not one of TS 51.011. The SCP02 test runs option
+  `35`, SCP03 is in S8 mode, the Java Card API is 3.2 on the VM and RE 3.1, the 256-byte
+  APDU limit is that of the card's own commands.

@@ -947,7 +947,7 @@ To change one of these values, change the code and rebuild.
 | AMF for re-synchronization | `amf_resync` in `ss_milenage_usim.c` | `0000` (TS 33.102 §6.3.3) |
 | MILENAGE constants r1–r5, c1–c5 | `ss_milenage.c` | TS 35.206 values |
 | FIDs of the proprietary files | `KEY_DATA_FID`, `SEQ_DATA_FID_BASE` (`uicc_auth.c`), `TAR_KEY_FID`, `TAR_CNTR_FID` (`uicc_remote_cmd.c`), `STATE_FID` (`uicc_suspend.c`), `DF_NAME_FID` (`df_name.c`), `SFI_FID` (`sfi.c`) | see section 1.3 |
-| APDU buffer | `apdu.h` | 256 bytes for command and response. Extended Lc/Le are not supported |
+| APDU buffer | `apdu.h` | 256 bytes of command and response data for the commands of the card (file system, PINs, CAT, OTA, GlobalPlatform): extended Lc/Le are refused there. A card application that takes extended length APDUs (a Java Card applet with `javacardx.apdu.ExtendedLength`) gets up to 32767 bytes (`SS_APDU_EXT_MAX`) through `ss_application_apdu_transact()` |
 
 ATR byte by byte (ISO/IEC 7816-3 §8 and 7816-4 §8.1.1, TS 102 221 §6.3):
 

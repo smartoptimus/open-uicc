@@ -72,9 +72,10 @@ enum sim_status_word {
 	/* 3GPP2 C.S0023 4.9.3: BCMCS */
 	SS_SW_ERR_BAK_ID = 0x9402,
 	SS_SW_ERR_FLOW_ID = 0x9404,
-	/* GSM 11.11, 3GPP2 C.S0023 4.4: authentication failed */
+	/* TS 51.011 9.4.5 (GSM 11.11), 3GPP2 C.S0023 4.4: authentication failed */
 	SS_SW_ERR_AUTH_2G = 0x9804,
-	/* GSM 11.11, 3GPP2 C.S0023 4.4 and C.S0065 4.1.1: out of sequence */
+	/* 3GPP2 C.S0023 4.4 and C.S0065 4.1.1: out of sequence (not one of TS
+	 * 51.011 9.4.5) */
 	SS_SW_ERR_OUT_OF_SEQUENCE = 0x9834,
 	SS_SW_ERR_MAX_VALUE = 0x9850,
 	SS_SW_ERR_AUTH_FAILED = 0x9862,

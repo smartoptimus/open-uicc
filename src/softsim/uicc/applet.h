@@ -27,8 +27,8 @@ struct ss_context;
 #define SS_GP_SD_KEYS_FID 0xA020 /* key sets of the Supplementary Security Domains */
 #define SS_GP_ELF_SD_FID 0xA021 /* security domains of the load files */
 
-/* Application life cycle coding (GlobalPlatform Card Specification v2.3
- * table 11-5) */
+/* Application life cycle coding (GlobalPlatform Card Specification v2.3.1
+ * table 11-4) */
 #define SS_GP_APP_INSTALLED 0x03
 #define SS_GP_APP_SELECTABLE 0x07
 #define SS_GP_APP_LOCKED 0x80

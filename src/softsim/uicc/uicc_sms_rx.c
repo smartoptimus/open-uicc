@@ -27,7 +27,7 @@
 #include "uicc_sms_rx.h"
 #include "uicc_sms_tx.h"
 
-/* Command packet identifier in the user data header (TS 31.115 6.2) */
+/* Command packet identifier in the user data header (TS 31.115 4.1, 4.2) */
 #define IEI_CPI 0x70
 
 /* TP-PID of a plain short message (TS 23.040 9.2.3.9: the response goes to

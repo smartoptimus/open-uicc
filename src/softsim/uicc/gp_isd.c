@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: CC-BY-SA-4.0
  *
- * Issuer Security Domain (GlobalPlatform Card Specification v2.3, chapters
+ * Issuer Security Domain (GlobalPlatform Card Specification v2.3.1, chapters
  * 7, 9 and 11) with Secure Channel Protocol '03' (Amendment D) and '02'
  * (annex E, option '35'):
  *
@@ -60,7 +60,8 @@
 #include "uicc_remote_cmd.h"
 #endif
 
-/* Instructions (GP Card Specification v2.3 table 11-10) */
+/* Instructions (GP Card Specification v2.3.1 chapter 11, the command
+ * message table of each command) */
 #define INS_DELETE 0xE4
 #define INS_EXTERNAL_AUTHENTICATE 0x82
 #define INS_GET_DATA 0xCA
@@ -126,7 +127,7 @@
  * application; receipt generation */
 const uint8_t ss_gp_isd_privileges[3] = { 0x9E, 0xFE, 0x80 };
 
-/* Card recognition data (GP Card Specification v2.3 H.2): GlobalPlatform
+/* Card recognition data (GP Card Specification v2.3.1 H.2): GlobalPlatform
  * 2.3.1, card identification scheme, SCP03 with i = '70' */
 static const uint8_t card_recognition_data[] = {
 	0x73,

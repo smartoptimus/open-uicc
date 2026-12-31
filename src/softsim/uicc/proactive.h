@@ -56,7 +56,7 @@ struct ss_proactive_task {
 struct ss_proactive_ctx {
 	/* set by TERMINAL PROFILE */
 	bool enabled;
-	/* TERMINAL PROFILE: the 39 bytes of TS 102 223 V18.3.0 5.2 */
+	/* TERMINAL PROFILE: the 39 bytes of TS 102 223 V17.2.0 5.2 */
 	uint8_t term_profile[39];
 	/* the command (template 'D0') waiting for FETCH */
 	uint8_t data[256];

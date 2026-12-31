@@ -85,7 +85,7 @@
 #define KEY_FILE_FID 0xA004
 #define CNTR_FILE_FID 0xA005
 
-/* Response packet identifier in the user data header (TS 31.115 6.2) */
+/* Response packet identifier in the user data header (TS 31.115 4.1, 4.4) */
 #define IEI_RPI 0x71
 
 #define TAR_LEN 3

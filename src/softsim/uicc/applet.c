@@ -7,7 +7,7 @@
  * routing of the commands of a logical channel to the selected application.
  *
  * Selection follows ISO/IEC 7816-4 7.1.1 and GlobalPlatform Card
- * Specification v2.3 11.9: SELECT by DF name with the complete AID or a
+ * Specification v2.3.1 11.9: SELECT by DF name with the complete AID or a
  * right-truncated one; an application that is not SELECTABLE or that is
  * LOCKED cannot be selected, and while the card is CARD_LOCKED or TERMINATED
  * only the Issuer Security Domain can be selected (5.1.1).
