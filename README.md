@@ -290,6 +290,9 @@ and COMP128-3 for the SIM's RUN GSM ALGORITHM (described for implementers in
 
 The specifications used are listed with download links in [specs/README.md](specs/README.md),
 the conformance test specifications (TS 31.122, TS 51.017, TS 31.048, TS 102 230-2) included.
+The next steps (Release 19, eUICC for consumer and IoT devices, the rest of
+GlobalPlatform, TS 102 484 over IP, contactless) are estimated in
+[docs/roadmap.md](docs/roadmap.md); their specifications are in the same catalog.
 
 Building
 --------

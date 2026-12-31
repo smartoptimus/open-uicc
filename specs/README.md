@@ -28,6 +28,13 @@ CC BY-SA 4.0.** Each keeps its publisher's copyright and terms of use.
   Corp., version 2.0 of 2009) and "Standards for Efficient Cryptography 2 (SEC 2)"
   (version 1.0 of 2000 and version 2.0 of 2010), unmodified, under their license to
   copy the documents when they are identified by those names.
+- [`tca/`](tca) holds the eUICC Profile Package specifications of the Trusted
+  Connectivity Alliance (the technical specification V3.4.1 with its ASN.1 module, the
+  test specification V3.4 with its profile elements and test applets), the archives as
+  published, under their notice that the information "may be used, disclosed and
+  reproduced" without prior authorization. Copyright: Trusted Connectivity Alliance ltd.
+- [`oasis/`](oasis) holds MQTT Version 5.0 (OASIS Standard), unmodified, as its notice
+  allows copying it with the notice. Copyright: OASIS Open.
 - ETSI, 3GPP, 3GPP2 (and ARIB), ITU, GlobalPlatform, Oracle, ISO, IEC, IEEE,
   ANSI and GSMA do not allow their documents to be reproduced without permission, so
   they are not in the repository; the links below lead to them. The BSI
@@ -188,6 +195,8 @@ repository), [API documentation](https://docs.oracle.com/en/java/javacard/3.2/jc
 | [NIST SP 800-38C](https://doi.org/10.6028/NIST.SP.800-38C) | CCM | [nist/](nist/nistspecialpublication800-38c.pdf) | `src/softsim/crypto` |
 | [NIST SP 800-38D](https://doi.org/10.6028/NIST.SP.800-38D) | GCM and GMAC | [nist/](nist/nistspecialpublication800-38d.pdf) | `src/softsim/crypto` |
 | [NIST SP 800-108r1](https://doi.org/10.6028/NIST.SP.800-108r1-upd1) | Key derivation using pseudorandom functions | [nist/](nist/NIST.SP.800-108r1-upd1.pdf) | SCP03 key derivation |
+| [NIST SP 800-56A Rev. 3](https://doi.org/10.6028/NIST.SP.800-56Ar3) | Pair-Wise Key Establishment Schemes Using Discrete Logarithm Cryptography | [nist/](nist/NIST.SP.800-56Ar3.pdf) | Next: the ECKA of eUICC profile download (SGP.22 2.6.5, with BSI TR-03111) |
+| [NIST SP 800-57 Part 1 Rev. 5](https://doi.org/10.6028/NIST.SP.800-57pt1r5) | Recommendation for Key Management: Part 1 – General | [nist/](nist/NIST.SP.800-57pt1r5.pdf) | Next: key lengths and crypto periods SGP.22 refers to |
 | [FIPS 186-2 with Change Notice 1](https://csrc.nist.gov/pubs/fips/186-2/upd1/final) | Digital Signature Standard, withdrawn; its random number generator (appendix 3.1, change notice 1) | [nist/](nist/fips186-2-change1.pdf) | PRF of EAP-SIM and EAP-AKA (`ss_sha1.c`, RFC 4186, RFC 4187) |
 | [SEC 1 v2.0](https://www.secg.org/sec1-v2.pdf) (Certicom Corp.) | Standards for Efficient Cryptography 1 (SEC 1): Elliptic Curve Cryptography | [secg/](secg/sec1-v2.pdf) | point encoding and decoding (2.3.3, 2.3.4; `ss_ecp.c`, `ss_ec2m.c`, `ss_p256.c`), ECDSA (4.1; `ss_ecdsa.c`), the KDF of ANSI X9.63 (3.6.1; `ss_sha256.c`, SUCI) |
 | [SEC 2 v1.0](https://www.secg.org/SEC2-Ver-1.0.pdf), [SEC 2 v2.0](https://www.secg.org/sec2-v2.pdf) (Certicom Corp.) | Standards for Efficient Cryptography 2 (SEC 2): Recommended Elliptic Curve Domain Parameters | [secg/](secg/SEC2-Ver-1.0.pdf), [secg/](secg/sec2-v2.pdf) | secp256r1 (`ss_p256.c`, `ss_fe.c`, SUCI profile B), the curves of Java Card (`jc_curves.c`; sect113r1 is only in v1.0) |
@@ -203,20 +212,23 @@ All in [`rfc/`](rfc); the links lead to the RFC Editor.
 
 | RFC | Title | In open-uicc |
 |---|---|---|
+| [RFC 768](https://www.rfc-editor.org/info/rfc768) | User Datagram Protocol | Next: IoT eUICC (SGP.32), transport of ESipa over CoAP/DTLS |
 | [RFC 793](https://www.rfc-editor.org/info/rfc793) | Transmission Control Protocol | The checksum of CAT_TP (`cattp.h`, `tests/card/t_bip.c`) |
 | [RFC 1321](https://www.rfc-editor.org/info/rfc1321) | The MD5 Message-Digest Algorithm | `src/softsim/crypto`, CSIM services |
 | [RFC 2104](https://www.rfc-editor.org/info/rfc2104) | HMAC: Keyed-Hashing for Message Authentication | `src/softsim/crypto` |
+| [RFC 2119](https://www.rfc-editor.org/info/rfc2119) | Key words for use in RFCs to Indicate Requirement Levels | The key words of SGP.22 and SGP.32 |
 | [RFC 2195](https://www.rfc-editor.org/info/rfc2195) | IMAP/POP AUTHorize Extension (CRAM-MD5) | CSIM application authentication |
 | [RFC 2202](https://www.rfc-editor.org/info/rfc2202) | Test Cases for HMAC-MD5 and HMAC-SHA-1 | Test vectors |
 | [RFC 2246](https://www.rfc-editor.org/info/rfc2246) | The TLS Protocol Version 1.0 | TLS PRF of CSIM services |
 | [RFC 2616](https://www.rfc-editor.org/info/rfc2616) | Hypertext Transfer Protocol -- HTTP/1.1 | HTTP of SCP81 (`scp81.c`), as GP Amendment B refers to it |
 | [RFC 2617](https://www.rfc-editor.org/info/rfc2617) | HTTP Authentication: Basic and Digest Access Authentication | CSIM application authentication |
+| [RFC 2818](https://www.rfc-editor.org/info/rfc2818) | HTTP Over TLS | Next: eUICC (SGP.22): ES9+/ES11 of the test servers |
 | [RFC 2831](https://www.rfc-editor.org/info/rfc2831) | Using Digest Authentication as a SASL Mechanism | CSIM application authentication |
 | [RFC 3012](https://www.rfc-editor.org/info/rfc3012) | Mobile IPv4 Challenge/Response Extensions | CSIM Mobile IP |
+| [RFC 3268](https://www.rfc-editor.org/info/rfc3268) | Advanced Encryption Standard (AES) Ciphersuites for Transport Layer Security (TLS) | Next: TS 102 484 TLS and IPsec channels |
 | [RFC 3711](https://www.rfc-editor.org/info/rfc3711) | The Secure Real-time Transport Protocol (SRTP) | BCMCS keys |
 | [RFC 3748](https://www.rfc-editor.org/info/rfc3748) | Extensible Authentication Protocol (EAP) | `uicc_eap.c` |
 | [RFC 3830](https://www.rfc-editor.org/info/rfc3830) | MIKEY: Multimedia Internet KEYing | the MBMS context: payloads, PRF, AES-CM, HMAC-SHA-1, verification message (`uicc_mbms.c`) |
-| [RFC 4563](https://www.rfc-editor.org/info/rfc4563) | The Key ID Information Type for the General Extension Payload in MIKEY | the MSK, MTK and Key Domain IDs (`uicc_mbms.c`) |
 | [RFC 3986](https://www.rfc-editor.org/info/rfc3986) | Uniform Resource Identifier (URI): Generic Syntax | CSIM application authentication |
 | [RFC 4186](https://www.rfc-editor.org/info/rfc4186) | EAP-SIM | `uicc_eap.c` |
 | [RFC 4187](https://www.rfc-editor.org/info/rfc4187) | EAP-AKA | `uicc_eap.c` |
@@ -224,19 +236,50 @@ All in [`rfc/`](rfc); the links lead to the RFC Editor.
 | [RFC 4269](https://www.rfc-editor.org/info/rfc4269) | The SEED Encryption Algorithm | `src/softsim/crypto` |
 | [RFC 4279](https://www.rfc-editor.org/info/rfc4279) | Pre-Shared Key Ciphersuites for Transport Layer Security (TLS) | PSK TLS of SCP81 (`tls.c`) |
 | [RFC 4282](https://www.rfc-editor.org/info/rfc4282) | The Network Access Identifier | EAP identities |
+| [RFC 4301](https://www.rfc-editor.org/info/rfc4301) | Security Architecture for the Internet Protocol | Next: TS 102 484 TLS and IPsec channels |
+| [RFC 4303](https://www.rfc-editor.org/info/rfc4303) | IP Encapsulating Security Payload (ESP) | Next: TS 102 484 TLS and IPsec channels |
+| [RFC 4307](https://www.rfc-editor.org/info/rfc4307) | Cryptographic Algorithms for Use in the Internet Key Exchange Version 2 (IKEv2) | Next: TS 102 484 TLS and IPsec channels |
+| [RFC 4346](https://www.rfc-editor.org/info/rfc4346) | The Transport Layer Security (TLS) Protocol Version 1.1 | Next: TS 102 484 TLS and IPsec channels |
+| [RFC 4366](https://www.rfc-editor.org/info/rfc4366) | Transport Layer Security (TLS) Extensions | Next: TS 102 484 TLS and IPsec channels |
 | [RFC 4493](https://www.rfc-editor.org/info/rfc4493) | The AES-CMAC Algorithm | Test vectors |
+| [RFC 4519](https://www.rfc-editor.org/info/rfc4519) | Lightweight Directory Access Protocol (LDAP): Schema for User Applications | Attribute types of the certificate names: Next: eUICC (SGP.22) |
+| [RFC 4563](https://www.rfc-editor.org/info/rfc4563) | The Key ID Information Type for the General Extension Payload in MIKEY | the MSK, MTK and Key Domain IDs (`uicc_mbms.c`) |
+| [RFC 4835](https://www.rfc-editor.org/info/rfc4835) | Cryptographic Algorithm Implementation Requirements for Encapsulating Security Payload (ESP) and Authentication Header (AH) | Next: TS 102 484 TLS and IPsec channels |
+| [RFC 5077](https://www.rfc-editor.org/info/rfc5077) | Transport Layer Security (TLS) Session Resumption without Server-Side State | Next: IoT eUICC (SGP.32), IPAe |
 | [RFC 5114](https://www.rfc-editor.org/info/rfc5114) | Additional Diffie-Hellman Groups | `src/softsim/crypto` |
 | [RFC 5246](https://www.rfc-editor.org/info/rfc5246) | The Transport Layer Security (TLS) Protocol Version 1.2 | TLS 1.2 client of SCP81, with session resumption (7.3, F.1.4) (`tls.c`) |
+| [RFC 5280](https://www.rfc-editor.org/info/rfc5280) | Internet X.509 Public Key Infrastructure Certificate and Certificate Revocation List (CRL) Profile | Next: eUICC (SGP.22): the certificates of the eUICC, EUM, CI and SM-DP+, their checks; also Next: TS 102 484 TLS and IPsec channels |
+| [RFC 5289](https://www.rfc-editor.org/info/rfc5289) | TLS Elliptic Curve Cipher Suites with SHA-256/384 and AES Galois Counter Mode (GCM) | Next: eUICC (SGP.22), Next: IoT eUICC (SGP.32) |
+| [RFC 5480](https://www.rfc-editor.org/info/rfc5480) | Elliptic Curve Cryptography Subject Public Key Information | Next: eUICC (SGP.22): the ECC keys in certificates |
 | [RFC 5487](https://www.rfc-editor.org/info/rfc5487) | Pre-Shared Key Cipher Suites for TLS with SHA-256/384 and AES Galois Counter Mode | `TLS_PSK_WITH_AES_128_CBC_SHA256`, `TLS_PSK_WITH_NULL_SHA256` (`tls.c`) |
 | [RFC 5639](https://www.rfc-editor.org/info/rfc5639) | ECC Brainpool Standard Curves | `src/softsim/crypto` |
 | [RFC 5652](https://www.rfc-editor.org/info/rfc5652) | Cryptographic Message Syntax (CMS) | The padding of 6.3 for the PKCS #5 padding of Java Card (`jc_cipher.c`, with RFC 8018 B.2.5) |
 | [RFC 5746](https://www.rfc-editor.org/info/rfc5746) | Transport Layer Security (TLS) Renegotiation Indication Extension | renegotiation_info of SCP81 (`tls.c`) |
+| [RFC 5758](https://www.rfc-editor.org/info/rfc5758) | Internet X.509 Public Key Infrastructure: Additional Algorithm Identifiers for DSA and ECDSA | Next: eUICC (SGP.22): ecdsa-with-SHA256 |
+| [RFC 5759](https://www.rfc-editor.org/info/rfc5759) | Suite B Certificate and Certificate Revocation List (CRL) Profile | Next: eUICC (SGP.22) |
+| [RFC 5996](https://www.rfc-editor.org/info/rfc5996) | Internet Key Exchange Protocol Version 2 (IKEv2) | Next: TS 102 484 TLS and IPsec channels (as TS 102 484 cites it; obsoleted by RFC 7296) |
 | [RFC 6066](https://www.rfc-editor.org/info/rfc6066) | TLS Extensions: Extension Definitions | max_fragment_length of SCP81 (`tls.c`) |
+| [RFC 6234](https://www.rfc-editor.org/info/rfc6234) | US Secure Hash Algorithms (SHA and SHA-based HMAC and HKDF) | Next: TS 102 484 TLS and IPsec channels |
+| [RFC 6347](https://www.rfc-editor.org/info/rfc6347) | Datagram Transport Layer Security Version 1.2 | Next: IoT eUICC (SGP.32), IPAe |
+| [RFC 6960](https://www.rfc-editor.org/info/rfc6960) | X.509 Internet Public Key Infrastructure Online Certificate Status Protocol - OCSP | Next: eUICC (SGP.22) (servers); Next: TS 102 484 TLS and IPsec channels |
+| [RFC 7027](https://www.rfc-editor.org/info/rfc7027) | Elliptic Curve Cryptography (ECC) Brainpool Curves for Transport Layer Security (TLS) | Next: eUICC (SGP.22), Next: IoT eUICC (SGP.32) |
+| [RFC 7159](https://www.rfc-editor.org/info/rfc7159) | The JavaScript Object Notation (JSON) Data Interchange Format | Next: eUICC (SGP.22): ES9+/ES11 of the test servers |
+| [RFC 7252](https://www.rfc-editor.org/info/rfc7252) | The Constrained Application Protocol (CoAP) | Next: IoT eUICC (SGP.32), IPAe |
+| [RFC 7296](https://www.rfc-editor.org/info/rfc7296) | Internet Key Exchange Protocol Version 2 (IKEv2) | Next: TS 102 484 TLS and IPsec channels (the current IKEv2) |
 | [RFC 7748](https://www.rfc-editor.org/info/rfc7748) | Elliptic Curves for Security (X25519, X448) | SUCI profile A (`uicc_suci.c`); X25519 and X448 of KeyAgreement (`jc_cipher.c`) |
+| [RFC 7959](https://www.rfc-editor.org/info/rfc7959) | Block-Wise Transfers in the Constrained Application Protocol (CoAP) | Next: IoT eUICC (SGP.32), IPAe |
 | [RFC 8017](https://www.rfc-editor.org/info/rfc8017) | PKCS #1: RSA Cryptography Specifications Version 2.2 | RSA of Java Card; RSAES-PKCS1-v1_5 and RSAES-OAEP of the CASD (`gp_casd.c`, tests `casd`) |
 | [RFC 8018](https://www.rfc-editor.org/info/rfc8018) | PKCS #5: Password-Based Cryptography Specification Version 2.1 | PKCS #5 padding of Java Card: 6.1.1 for blocks of 8 bytes, B.2.5 (the padding of RFC 5652 6.3) for the 16-byte blocks of AES (`jc_cipher.c`, `jc_sign.c`) |
 | [RFC 8032](https://www.rfc-editor.org/info/rfc8032) | Edwards-Curve Digital Signature Algorithm (EdDSA) | `src/softsim/crypto` |
+| [RFC 8174](https://www.rfc-editor.org/info/rfc8174) | Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words | The key words of SGP.32 |
+| [RFC 8410](https://www.rfc-editor.org/info/rfc8410) | Algorithm Identifiers for Ed25519, Ed448, X25519, and X448 for Use in the Internet X.509 Public Key Infrastructure | Next: eUICC (SGP.22), Next: IoT eUICC (SGP.32) |
+| [RFC 8422](https://www.rfc-editor.org/info/rfc8422) | Elliptic Curve Cryptography (ECC) Cipher Suites for Transport Layer Security (TLS) Versions 1.2 and Earlier | Next: eUICC (SGP.22), Next: IoT eUICC (SGP.32) |
+| [RFC 8446](https://www.rfc-editor.org/info/rfc8446) | The Transport Layer Security (TLS) Protocol Version 1.3 | Next: eUICC (SGP.22) (servers), Next: IoT eUICC (SGP.32) |
 | [RFC 9048](https://www.rfc-editor.org/info/rfc9048) | EAP-AKA' | `uicc_eap.c` |
+| [RFC 9110](https://www.rfc-editor.org/info/rfc9110) | HTTP Semantics | Next: eUICC (SGP.22): ES9+/ES11 of the test servers |
+| [RFC 9146](https://www.rfc-editor.org/info/rfc9146) | Connection Identifier for DTLS 1.2 | Next: IoT eUICC (SGP.32), IPAe |
+| [RFC 9147](https://www.rfc-editor.org/info/rfc9147) | The Datagram Transport Layer Security (DTLS) Protocol Version 1.3 | Next: IoT eUICC (SGP.32), IPAe |
+| [RFC 9175](https://www.rfc-editor.org/info/rfc9175) | Constrained Application Protocol (CoAP): Echo, Request-Tag, and Token Processing | Next: IoT eUICC (SGP.32), IPAe |
 
 ## ISO/IEC, IEC, IEEE, GSMA
 
@@ -252,7 +295,7 @@ Purchased from their publishers; not free.
 | IEEE 1363 ([IEEE](https://standards.ieee.org/)) | Standard Specifications for Public-Key Cryptography | ECDH primitives SVDP-DH and SVDP-DHC of KeyAgreement (`jc_cipher.c`) |
 | IEEE 1619 ([IEEE](https://standards.ieee.org/)) | Cryptographic Protection of Data on Block-Oriented Storage Devices | AES-XTS with ciphertext stealing of Java Card (`jc_cipher.c`) |
 | IEC 61162-1 ([IEC webstore](https://webstore.iec.ch/)) | Maritime navigation; Digital interfaces (NMEA 0183) | NMEA sentences of GeoLocationInfo (`jc_usim.c`) |
-| GSMA SGP.22 ([GSMA](https://www.gsma.com/solutions-and-impact/technologies/esim/)) | RSP Technical Specification (free) | Reference (eUICC is not implemented) |
+| GSMA SGP.22 and the other eSIM specifications | see [Next steps](#next-steps) | eUICC is not implemented yet |
 
 COMP128: the GSMA gives its A3/A8 example algorithms only to its members under a
 confidentiality agreement. COMP128-1 became public in 1998 (pages of the Racal Research
@@ -265,3 +308,102 @@ are not implemented yet.
 For the GSM part none of the documents may be redistributed (3GPP and ETSI): TS 51.011,
 51.014, 55.205, 43.020, 33.102 and 34.108 are linked above and `fetch.sh` downloads
 them.
+
+## Next steps
+
+The specifications of the work planned in [docs/roadmap.md](../docs/roadmap.md), by
+step. The RFCs, the NIST publications, the TCA and OASIS documents are stored (tables
+above and below); `fetch.sh` downloads the ETSI (group `etsi19` for the next editions),
+3GPP (group `3gpp19`, the newest Release 19 versions) and ITU-T ones; GSMA and
+GlobalPlatform documents may not be copied (GSMA also refuses scripted downloads,
+GlobalPlatform asks to accept its license first), so they are links.
+
+### Step 1: Release 19 of the UICC, USIM, ISIM and USAT
+
+| Specification | Version | Title | For |
+|---|---|---|---|
+| [ETSI TS 102 221](https://www.etsi.org/deliver/etsi_ts/102200_102299/102221/18.04.00_60/ts_102221v180400p.pdf) | V18.4.0 | UICC-Terminal interface; Physical and logical characteristics | The newest edition (there is no V19 yet) |
+| [ETSI TS 102 222](https://www.etsi.org/deliver/etsi_ts/102200_102299/102222/17.01.00_60/ts_102222v170100p.pdf) | V17.1.0 | Administrative commands for telecommunications applications | |
+| [ETSI TS 102 223](https://www.etsi.org/deliver/etsi_ts/102200_102299/102223/19.00.00_60/ts_102223v190000p.pdf) | V19.0.0 | Card Application Toolkit (CAT) | Battery State Change event, Extended Poll Interval Negotiation, availability indicator of proactive commands, extended duration |
+| [ETSI TS 102 225](https://www.etsi.org/deliver/etsi_ts/102200_102299/102225/19.00.00_60/ts_102225v190000p.pdf) | V19.0.0 | Secured packet structure for UICC based applications | |
+| [ETSI TS 102 226](https://www.etsi.org/deliver/etsi_ts/102200_102299/102226/19.00.00_60/ts_102226v190000p.pdf) | V19.0.0 | Remote APDU structure for UICC based applications | |
+| [ETSI TS 102 241](https://www.etsi.org/deliver/etsi_ts/102200_102299/102241/18.01.00_60/ts_102241v180100p.pdf) | V18.1.0 | UICC API for Java Card | New CAT constants and events in `uicc.toolkit` |
+| [3GPP TS 31.101](https://www.3gpp.org/ftp/Specs/archive/31_series/31.101/) | 19.0.0 | UICC-terminal interface; Physical and logical characteristics | |
+| [3GPP TS 31.102](https://www.3gpp.org/ftp/Specs/archive/31_series/31.102/) | 19.7.0 | Characteristics of the USIM application | Services 147 to 152, 20 new EFs (5G ProSe multi-hop and relay, 5MBS, DF_A2X, IMS data channel, LSP PLMNs, OCST, EF_AC_GBAUAPI) |
+| [3GPP TS 31.103](https://www.3gpp.org/ftp/Specs/archive/31_series/31.103/) | 19.1.0 | Characteristics of the ISIM application | EF_AC_GBAUAPI, EF_IMSDCI |
+| [3GPP TS 31.111](https://www.3gpp.org/ftp/Specs/archive/31_series/31.111/) | 19.5.0 | USIM Application Toolkit (USAT) | Slice information and Slices Status event, LSI COMMAND, More Data, DNN list, partial NSSAI |
+| [3GPP TS 31.115](https://www.3gpp.org/ftp/Specs/archive/31_series/31.115/), [31.116](https://www.3gpp.org/ftp/Specs/archive/31_series/31.116/) | 19.0.0 | Secured packet structure; Remote APDU structure | |
+| [3GPP TS 31.130](https://www.3gpp.org/ftp/Specs/archive/31_series/31.130/), [31.133](https://www.3gpp.org/ftp/Specs/archive/31_series/31.133/) | 19.2.0, 19.0.0 | (U)SIM API for Java Card; IMS API | EF_AC_GBAUAPI |
+| [3GPP TS 31.121](https://www.3gpp.org/ftp/Specs/archive/31_series/31.121/), [31.122](https://www.3gpp.org/ftp/Specs/archive/31_series/31.122/), [31.124](https://www.3gpp.org/ftp/Specs/archive/31_series/31.124/) | 19.1.0, 19.0.0, 19.1.0 | UICC-terminal interface; USIM conformance test; USAT conformance test | Tests of the step |
+| [3GPP TS 33.102](https://www.3gpp.org/ftp/Specs/archive/33_series/33.102/), [33.220](https://www.3gpp.org/ftp/Specs/archive/33_series/33.220/), [33.501](https://www.3gpp.org/ftp/Specs/archive/33_series/33.501/) | 19.1.0, 19.1.0, 19.7.0 | 3G security; GBA; 5G security | |
+| [3GPP TS 23.003](https://www.3gpp.org/ftp/Specs/archive/23_series/23.003/), [23.122](https://www.3gpp.org/ftp/Specs/archive/23_series/23.122/), [24.501](https://www.3gpp.org/ftp/Specs/archive/24_series/24.501/) | 19.9.0, 19.7.0, 19.9.0 | Numbering; idle mode; 5GS NAS | Codings of the new EFs (OCST: TS 23.122) |
+| [3GPP TS 24.368](https://www.3gpp.org/ftp/Specs/archive/24_series/24.368/) | 19.4.0 | Non-Access-Stratum (NAS) configuration Management Object | EF_LSPPLMN, EF_OPLMNwACT-LSP |
+| [3GPP TS 24.555](https://www.3gpp.org/ftp/Specs/archive/24_series/24.555/) | 19.5.0 | Proximity-services (ProSe) in 5GS; protocol aspects | The 5G ProSe EFs |
+| [3GPP TS 24.502](https://www.3gpp.org/ftp/Specs/archive/24_series/24.502/), [24.575](https://www.3gpp.org/ftp/Specs/archive/24_series/24.575/), [26.346](https://www.3gpp.org/ftp/Specs/archive/26_series/26.346/) | 19.4.0, 19.1.0, 19.3.0 | Access to the 5GCN via non-3GPP access networks; Multicast/Broadcast UE pre-configuration; MBMS protocols and codecs | EF_5MBSUECONFIG, EF_5MBSUSD |
+| [3GPP TS 24.578](https://www.3gpp.org/ftp/Specs/archive/24_series/24.578/) | 19.0.0 | Aircraft-to-Everything (A2X) services in 5GS; protocol aspects | DF_A2X |
+| [3GPP TS 35.234](https://www.3gpp.org/ftp/Specs/archive/35_series/35.234/), [35.235](https://www.3gpp.org/ftp/Specs/archive/35_series/35.235/), [35.236](https://www.3gpp.org/ftp/Specs/archive/35_series/35.236/) | 19.0.0 | MILENAGE-256: algorithm set; implementers' test data; design and evaluation | MILENAGE-256 with K of 256 bits |
+
+### Step 2: eUICC for consumer devices (GSMA SGP.22)
+
+| Specification | Version | Title | For |
+|---|---|---|---|
+| [GSMA SGP.22](https://www.gsma.com/solutions-and-impact/technologies/esim/wp-content/uploads/2026/11/SGP.22-v2.7.pdf) | 2.7 (24 April 2026) | RSP Technical Specification | ISD-R, ECASD, ISD-P, ES10a/b/c, profile download and management, notifications, memory reset |
+| [GSMA SGP.22](https://www.gsma.com/esim/wp-content/uploads/2023/12/SGP.22-v3.1.pdf) | 3.1 | RSP Technical Specification, version 3 | Later: several enabled profiles, the v3 functions |
+| [GSMA SGP.21](https://www.gsma.com/solutions-and-impact/technologies/esim/esim-specification/) | 2.7 | eSIM Architecture Specification | |
+| [GSMA SGP.26](https://www.gsma.com/solutions-and-impact/technologies/esim/wp-content/uploads/2025/01/SGP.26-3.0.2.pdf) | 3.0.2 | RSP Test Certificates Definition | Test keys and certificates of the tests |
+| [GSMA SGP.23, SGP.29, SGP.14, TS.48](https://www.gsma.com/solutions-and-impact/technologies/esim/esim-specification/) | | eSIM Test Specification; EID definition; eUICC PKI Certificate Policy; Generic eUICC Test Profile | Tests, the EID, certificate rules |
+| [TCA eUICC Profile Package: Interoperable Format Technical Specification](https://trustedconnectivityalliance.org/technology/euicc/) | V3.4.1 | Profile elements (ASN.1) and their installation | [tca/](tca/Profile-interoperability-technical-specification_V3.4.1.zip) |
+| [TCA eUICC Profile Package: Interoperable Format Test Specification](https://trustedconnectivityalliance.org/technology/euicc/) | V3.4 | Tests of the profile package interpreter, with profile elements and test applets | [tca/](tca/eUICC-Interop-Profile-Test-Specification-v3.4.zip) |
+| [GlobalPlatform Card Specification](https://globalplatform.org/specs-library/card-specification-v2-3-1/) | 2.3.1 | (above) | ISD-R and ISD-P as security domains, SCP03t of the bound profile package |
+| [GlobalPlatform Open Mobile API](https://globalplatform.org/specs-library/) | 3.3 | Open Mobile API Specification | LPA side; reference |
+| ITU-T [X.680](https://www.itu.int/rec/T-REC-X.680), [X.690](https://www.itu.int/rec/T-REC-X.690), [X.520](https://www.itu.int/rec/T-REC-X.520) | 02/2021, 02/2021, 10/2019 | ASN.1; BER and DER; attribute types | The ASN.1 of SGP.22 and of the profile package, certificate names |
+| ITU-T [E.118](https://www.itu.int/rec/T-REC-E.118), [E.212](https://www.itu.int/rec/T-REC-E.212) | 09/2025, 06/2024 | ICCID numbering; IMSI plan | ICCID and IMSI of profiles |
+| [BSI TR-03111](https://www.bsi.bund.de/dok/TR-03111-en) | 2.10 | Elliptic Curve Cryptography | ECKA, ECDSA, the X9.63 KDF of the session keys (cryptography above) |
+| [ANSSI FRP256V1](https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000024668816) | JORF 2011 | French curve parameters | Optional curve of SGP.22 |
+| ISO/IEC 7812-1 ([ISO](https://www.iso.org/)) | | Identification of issuers | The issuer number of the ICCID |
+
+RFCs: 2119, 2818, 4519, 5280, 5289, 5480, 5639, 5758, 5759, 6066, 6960, 7027, 7159,
+8410, 8422, 8446, 9110 (table above); NIST SP 800-56A and SP 800-57 (cryptography above).
+
+### Step 3: eUICC for IoT devices (GSMA SGP.32)
+
+| Specification | Version | Title | For |
+|---|---|---|---|
+| [GSMA SGP.32](https://www.gsma.com/solutions-and-impact/technologies/esim/gsma_resources/sgp-32-v1-3) | 1.3 (22 May 2026) | eSIM IoT Technical Specification | eIM packages (ESep), the eUICC side of the IPA, IPAe |
+| [GSMA SGP.31](https://www.gsma.com/solutions-and-impact/technologies/esim/esim-specification/) | 1.3 | eSIM IoT Architecture and Requirements | |
+| [GSMA SGP.33-1](https://www.gsma.com/solutions-and-impact/technologies/esim/esim-specification/) | | eSIM IoT eUICC Test Specification | Tests |
+| [GSMA SGP.02](https://www.gsma.com/solutions-and-impact/technologies/esim/esim-specification/) | 4.3 | Remote Provisioning of Embedded UICC (M2M) | Reference; the M2M model is optional |
+| [MQTT Version 5.0](https://docs.oasis-open.org/mqtt/mqtt/v5.0/os/mqtt-v5.0-os.html) (OASIS) | OASIS Standard, 7 March 2019 | MQTT | [oasis/](oasis/mqtt-v5.0-os.pdf); eIM side, not the card |
+| [OMA LwM2M Object and Resource Registry](https://technical.openmobilealliance.org/OMNA/LwM2M/LwM2MRegistry.html) | | LwM2M objects | Reference of SGP.32 |
+| ISO/IEC 14888-3 ([ISO](https://www.iso.org/)) | | Digital signatures with appendix, discrete logarithm mechanisms | ECDSA as SGP.32 cites it (the same as SEC 1 4.1) |
+
+RFCs: 768, 2119, 5077, 5246, 6347, 7252, 7959, 8174, 9146, 9147, 9175 and those of
+step 2 (table above).
+
+### Step 4: GlobalPlatform still open
+
+| Specification | Version | Title | For |
+|---|---|---|---|
+| [Secure Channel Protocol '11', Amendment F](https://globalplatform.org/specs-library/secure-channel-protocol-11-amendment-f/) | 1.3 or later | SCP11 (ECC) | SCP11a/b/c of security domains |
+| [Confidential Card Content Management, Amendment A](https://globalplatform.org/specs-library/confidential-card-content-management-amendment-a-v1-2/) | 1.2 | (above) | Pull Model, Scenario #2.A, key agreement Scenario #3 (taken over from Amendment E), confidential loading (`D4`) |
+| [Contactless Services, Amendment C](https://globalplatform.org/specs-library/contactless-services-amendment-c-v1-3/) | 1.3 | Contactless services | Step 6 |
+
+### Step 5: TS 102 484 secure channels over IP
+
+| Specification | Version | Title | For |
+|---|---|---|---|
+| [ETSI TS 102 483](https://www.etsi.org/deliver/etsi_ts/102400_102499/102483/12.00.00_60/ts_102483v120000p.pdf) | V12.0.0 | Internet Protocol connectivity between UICC and terminal | IP for the TLS and IPsec channels |
+| [ETSI TS 102 600](https://www.etsi.org/deliver/etsi_ts/102600_102699/102600/10.01.00_60/ts_102600v100100p.pdf) | V10.1.0 | Characteristics of the USB interface | The UICC's USB interface |
+
+RFCs: 3268, 4279, 4301, 4303, 4307, 4346, 4366, 4835, 5280, 5996, 6234, 6960, 7296 (table above).
+
+### Step 6: contactless (SWP and HCI)
+
+| Specification | Version | Title | For |
+|---|---|---|---|
+| [ETSI TS 102 613](https://www.etsi.org/deliver/etsi_ts/102600_102699/102613/16.00.00_60/ts_102613v160000p.pdf) | V16.0.0 | UICC - Contactless Front-end (CLF) Interface; Physical and data link layer (SWP) | The CLF interface |
+| [ETSI TS 102 622](https://www.etsi.org/deliver/etsi_ts/102600_102699/102622/15.00.00_60/ts_102622v150000p.pdf) | V15.0.0 | UICC - CLF Interface; Host Controller Interface (HCI) | HCI gates and pipes |
+| [ETSI TS 102 705](https://www.etsi.org/deliver/etsi_ts/102700_102799/102705/18.00.00_60/ts_102705v180000p.pdf) | V18.0.0 | UICC API for Java Card for contactless applications | `uicc.hci` |
+| GlobalPlatform Amendment C | | (step 4) | Contactless registry, `CF` b8 |
+| ISO/IEC 14443 ([ISO](https://www.iso.org/)) | | Contactless proximity cards | Card emulation types A and B |
+

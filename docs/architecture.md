@@ -389,7 +389,7 @@ Tests never build when the repo is consumed via `add_subdirectory` (project-name
 | `secret_scrub` | Linux only: wraps `free()`; no freed block holds K, OPc, the OTA keys or an SCP03 key, in bytes or as hex text |
 | `profile` | Personalization strings and writing them into the tree (with `CONFIG_USE_UTILS`) |
 | `profile_tree_check` | `utils/tree.py check`: FCPs, content sizes, SFI tables, access rule references of `files/` |
-| `specs_catalog` | `tests/specs/check_catalog.py`: every RFC cited in the repository is in `specs/rfc` with its row in `specs/README.md`, every file of `specs/rfc`, `specs/nist` and `specs/secg` has its row, every ETSI, 3GPP and 3GPP2 specification of the catalog is in `specs/fetch.sh` once |
+| `specs_catalog` | `tests/specs/check_catalog.py`: every RFC cited in the repository is in `specs/rfc` with its row in `specs/README.md`, every file of `specs/rfc`, `specs/nist`, `specs/secg`, `specs/tca` and `specs/oasis` has its row, every ETSI, 3GPP and 3GPP2 specification of the catalog (the next steps included) is in `specs/fetch.sh` once |
 | `profile_clone` | The master card and its image (the same bytes each time, a changed image refused), two cards made from it with their own values, the card tests on each; a wrong ICCID check digit refused |
 
 **Interactive rig.** The `softsim` executable speaks VPCD; through pcscd it is a card

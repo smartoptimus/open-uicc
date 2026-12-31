@@ -27,7 +27,9 @@ itu=https://www.itu.int/rec
 # group name location
 #   url:<url>              fixed address; <url>#<file> saves it as <file>
 #   3gpp:<release letter>  the newest version of that release in the 3GPP
-#                          archive (h = Release 17)
+#                          archive (h = Release 17, j = Release 19)
+# The groups etsi19 and 3gpp19 hold the editions of the next step (see
+# docs/roadmap.md); etsi and 3gpp those the code follows now.
 list() {
 	cat <<EOF
 etsi 101220 url:$etsi/101200_101299/101220/18.03.00_60/ts_101220v180300p.pdf
@@ -98,8 +100,49 @@ etsi 102484 url:$etsi/102400_102499/102484/11.02.00_60/ts_102484v110200p.pdf
 3gpp2 S.S0086-B url:$tgpp2/S.S0086-B_v2.0_080222.pdf
 3gpp2 S.S0110-0 url:$tgpp2/S.S0110-0_v1.0_060224.pdf
 3gpp2 X.S0022-A url:$tgpp2/X.S0022-A_v1.0_070424.pdf
+etsi19 102221 url:$etsi/102200_102299/102221/18.04.00_60/ts_102221v180400p.pdf
+etsi19 102222 url:$etsi/102200_102299/102222/17.01.00_60/ts_102222v170100p.pdf
+etsi19 102223 url:$etsi/102200_102299/102223/19.00.00_60/ts_102223v190000p.pdf
+etsi19 102225 url:$etsi/102200_102299/102225/19.00.00_60/ts_102225v190000p.pdf
+etsi19 102226 url:$etsi/102200_102299/102226/19.00.00_60/ts_102226v190000p.pdf
+etsi19 102241 url:$etsi/102200_102299/102241/18.01.00_60/ts_102241v180100p.pdf
+etsi 102483 url:$etsi/102400_102499/102483/12.00.00_60/ts_102483v120000p.pdf
+etsi 102600 url:$etsi/102600_102699/102600/10.01.00_60/ts_102600v100100p.pdf
+etsi 102613 url:$etsi/102600_102699/102613/16.00.00_60/ts_102613v160000p.pdf
+etsi 102622 url:$etsi/102600_102699/102622/15.00.00_60/ts_102622v150000p.pdf
+etsi 102705 url:$etsi/102700_102799/102705/18.00.00_60/ts_102705v180000p.pdf
+3gpp19 31.101 3gpp:j
+3gpp19 31.102 3gpp:j
+3gpp19 31.103 3gpp:j
+3gpp19 31.111 3gpp:j
+3gpp19 31.115 3gpp:j
+3gpp19 31.116 3gpp:j
+3gpp19 31.121 3gpp:j
+3gpp19 31.122 3gpp:j
+3gpp19 31.124 3gpp:j
+3gpp19 31.130 3gpp:j
+3gpp19 31.133 3gpp:j
+3gpp19 33.102 3gpp:j
+3gpp19 33.220 3gpp:j
+3gpp19 33.501 3gpp:j
+3gpp19 23.003 3gpp:j
+3gpp19 23.122 3gpp:j
+3gpp19 24.368 3gpp:j
+3gpp19 24.501 3gpp:j
+3gpp19 24.502 3gpp:j
+3gpp19 24.555 3gpp:j
+3gpp19 24.575 3gpp:j
+3gpp19 24.578 3gpp:j
+3gpp19 26.346 3gpp:j
+3gpp19 35.234 3gpp:j
+3gpp19 35.235 3gpp:j
+3gpp19 35.236 3gpp:j
 bsi TR-03110-3 url:$bsi/BSI_TR-03110_Part-3-V2_2.pdf?__blob=publicationFile
 bsi TR-03111 url:$bsi111/BSI-TR-03111_V-2-1_pdf.pdf?__blob=publicationFile
+itu X.680 url:$itu/dologin_pub.asp?lang=e&id=T-REC-X.680-202102-I!!PDF-E&type=items#T-REC-X.680-202102.pdf
+itu X.520 url:$itu/dologin_pub.asp?lang=e&id=T-REC-X.520-201910-I!!PDF-E&type=items#T-REC-X.520-201910.pdf
+itu E.118 url:$itu/dologin_pub.asp?lang=e&id=T-REC-E.118-202509-I!!PDF-E&type=items#T-REC-E.118-202509.pdf
+itu E.212 url:$itu/dologin_pub.asp?lang=e&id=T-REC-E.212-202406-I!!PDF-E&type=items#T-REC-E.212-202406.pdf
 itu X.690 url:$itu/dologin_pub.asp?lang=e&id=T-REC-X.690-202102-I!!PDF-E&type=items#T-REC-X.690-202102.pdf
 EOF
 }

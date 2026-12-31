@@ -12,6 +12,7 @@ A portable, dependency-free C implementation of a SIM/UICC/USIM.
 | Changing the library | [architecture.md](architecture.md) — code map, state model, storage encoding, testing |
 | Testing a card (this library or a physical card in a PC/SC reader) | [card-tests.md](card-tests.md) |
 | COMP128-2 and COMP128-3 described for implementers (not implemented) | [comp128-2-3.md](comp128-2-3.md) |
+| Planning work: the next steps, their size and their specifications | [roadmap.md](roadmap.md) |
 | Making a card: blank COS and personalization script | [../profile/README.md](../profile/README.md) |
 
 ## Sources of truth

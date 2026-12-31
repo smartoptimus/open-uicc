@@ -2,10 +2,10 @@
 """Check that specs/README.md lists every document the repository uses.
 
 - every RFC cited (outside the documents of specs/) is in specs/rfc and has a row in the RFC table;
-- every file in specs/rfc, specs/nist and specs/secg has its row, and every
-  link of the catalog into those folders leads to a file;
-- every ETSI, 3GPP and 3GPP2 specification of the catalog is in specs/fetch.sh,
-  and fetch.sh has each entry once.
+- every file in specs/rfc, specs/nist, specs/secg, specs/tca and specs/oasis has
+  its row, and every link of the catalog into those folders leads to a file;
+- every ETSI, 3GPP and 3GPP2 specification of the catalog (the next steps
+  included) is in specs/fetch.sh, and fetch.sh has each entry once.
 
 Usage: python3 -I check_catalog.py <source dir>
 """
@@ -54,29 +54,31 @@ for f in files("rfc"):
     if not re.fullmatch(r"rfc\d+\.txt", f):
         errors.append("specs/rfc/%s: not an RFC" % f)
 
-# the NIST publications and SEC 1, SEC 2
-for sub in ("nist", "secg"):
+# the NIST publications, SEC 1, SEC 2, the TCA and OASIS documents
+stored_subs = ("nist", "secg", "tca", "oasis")
+for sub in stored_subs:
     for f in files(sub):
         if "(%s/%s)" % (sub, f) not in readme:
             errors.append("specs/%s/%s has no row" % (sub, f))
-for sub, f in re.findall(r"\]\((nist|secg|rfc)/([^)]+)\)", readme):
+for sub, f in re.findall(r"\]\((nist|secg|tca|oasis|rfc)/([^)]+)\)", readme):
     if not os.path.isfile(os.path.join(specs, sub, f)):
         errors.append("the catalog links %s/%s, which is not there" % (sub, f))
 
 # the downloads
-entries = re.findall(r"^(etsi|3gpp|3gpp2|bsi|itu) (\S+) ", fetch, re.M)
+entries = re.findall(r"^([a-z0-9]+) (\S+) (?:url|3gpp):", fetch, re.M)
 for e in sorted(set(entries)):
     if entries.count(e) > 1:
         errors.append("fetch.sh has %s %s more than once" % e)
 names = {n.replace(".", "").replace(" ", "") for _, n in entries}
 section = None
 for line in readme.split("\n"):
-    if line.startswith("## "):
-        section = line[3:]
+    if line.startswith("## ") or line.startswith("### "):
+        section = line.lstrip("#").strip()
         continue
-    if not line.startswith("| [") or section not in ("ETSI (smart card platform)", "3GPP",
-                                                      "Conformance test specifications",
-                                                      "3GPP2 (cdma2000)"):
+    if not line.startswith("| [") or not (section in ("ETSI (smart card platform)", "3GPP",
+                                                          "Conformance test specifications",
+                                                          "3GPP2 (cdma2000)") or
+                                          section.startswith("Step ")):
         continue
     first = line.split("|")[1]
     for a, b in re.findall(r"(?:TS|TR) ?(\d{3} \d{3}(?:-\d)?|\d{2}\.\d{3})|([CSX]\.[SR]\d{4}(?:-[A-Z0-9])?)", first):
@@ -86,6 +88,6 @@ for line in readme.split("\n"):
 
 for e in errors:
     print(e)
-print("specs catalog: %d RFCs, %d NIST and SECG files, %d downloads; %s" %
-      (len(stored), len(files("nist")) + len(files("secg")), len(entries), "FAILED" if errors else "OK"))
+print("specs catalog: %d RFCs, %d other stored documents, %d downloads; %s" %
+      (len(stored), sum(len(files(d)) for d in stored_subs), len(entries), "FAILED" if errors else "OK"))
 sys.exit(1 if errors else 0)

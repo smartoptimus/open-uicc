@@ -1000,3 +1000,14 @@ CC BY-SA 4.0.
   all 71 downloads of `fetch.sh` work. New test `specs_catalog`: every RFC the repository
   cites is stored and listed, every stored document is listed, every ETSI, 3GPP and 3GPP2
   row of the catalog is in `fetch.sh`.
+- The next steps estimated in `docs/roadmap.md` (Release 19 of the UICC, USIM, ISIM and
+  USAT with MILENAGE-256; eUICC SGP.22 v2.7; IoT eUICC SGP.32 v1.3; GlobalPlatform still
+  open; TS 102 484 over IP; contactless), with their specifications in the catalog
+  (`specs/README.md`, "Next steps"): 34 more RFCs in `specs/rfc` (X.509, TLS 1.3 and
+  ECC suites, DTLS, CoAP, IPsec and IKEv2, ...), NIST SP 800-56A Rev. 3 and SP 800-57
+  Part 1 Rev. 5, the TCA eUICC Profile Package technical (V3.4.1) and test (V3.4)
+  specifications in `specs/tca`, MQTT 5.0 in `specs/oasis`; `fetch.sh` downloads the
+  newest ETSI editions (group `etsi19`), the Release 19 3GPP specifications (group
+  `3gpp19`), TS 102 483, 102 600, 102 613, 102 622, 102 705 and ITU-T X.680, X.520,
+  E.118, E.212; GSMA and GlobalPlatform documents are linked. `specs_catalog` also
+  checks the new folders and the downloads of the next steps.
