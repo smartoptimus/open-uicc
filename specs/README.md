@@ -28,6 +28,11 @@ CC BY-SA 4.0.** Each keeps its publisher's copyright and terms of use.
   Corp., version 2.0 of 2009) and "Standards for Efficient Cryptography 2 (SEC 2)"
   (version 1.0 of 2000 and version 2.0 of 2010), unmodified, under their license to
   copy the documents when they are identified by those names.
+- [`gp/`](gp) holds GlobalPlatform Card Specification v2.3 Amendment F, Secure Channel
+  Protocol '11' v1.4 (GPC_SPE_093, March 2024), as published (a signed PDF); its notice lets it
+  "be disseminated without restriction", its use being subject to the GlobalPlatform license.
+  Copyright: GlobalPlatform, Inc. The older GlobalPlatform documents carry no such notice and are
+  linked.
 - [`tca/`](tca) holds the eUICC Profile Package specifications of the Trusted
   Connectivity Alliance (the technical specification V3.4.1 with its ASN.1 module, the
   test specification V3.4 with its profile elements and test applets), the archives as
@@ -158,6 +163,7 @@ after accepting its license.
 | [GlobalPlatform Card Specification](https://globalplatform.org/specs-library/card-specification-v2-3-1/) | 2.3.1 | ISD and Supplementary Security Domains (7.2), INSTALL (also [for extradition]), LOAD, DELETE, STORE DATA (key loading 11.11.4), privileges, life cycles, SCP02, Delegated Management with tokens and receipts (9.3.2, 9.5, 11.1.6, annex C) (`gp_isd.c`) |
 | [Confidential Card Content Management, Amendment A](https://globalplatform.org/specs-library/confidential-card-content-management-amendment-a-v1-2) | 1.2 | The Controlling Authority Security Domain, its certificate store and CASD data, Scenario #2.B (Push Model without Application Provider Certificate), Forwarded CASD Data (`gp_casd.c`, `gp_isd.c`) |
 | [Secure Channel Protocol '03', Amendment D](https://globalplatform.org/specs-library/secure-channel-protocol-03-amendment-d-v1-2/) | 1.2 | SCP03 (`scp03.c`) |
+| [Secure Channel Protocol '11', Amendment F](https://globalplatform.org/specs-library/secure-channel-protocol-11-amendment-f/) | 1.4 ([gp/](gp/GPC_2.3_F_SCP11_v1.4_PublicRelease_signed.pdf)) | Next: SCP11a/b/c (step 4 below) |
 | [Remote Application Management over HTTP, Amendment B](https://globalplatform.org/specs-library/remote-application-management-over-http-amendment-b/) | 1.1.2 | SCP81: administration sessions, PSK TLS key sets, the ISD's administration session parameters (`scp81.c`, `tls.c`, `gp_isd.c`) |
 | [GlobalPlatform Card API (`org.globalplatform`)](https://globalplatform.org/specs-library/globalplatform-card-api-org-globalplatform/) | 1.8 | `jc_gp.c`; its export files build the test applets |
 | [Secure Element Access Control](https://globalplatform.org/specs-library/secure-element-access-control-v1-1/) | 1.1 | ARA-M and its reading of the Access Rule Files (`ara.c`) |
@@ -199,7 +205,7 @@ repository), [API documentation](https://docs.oracle.com/en/java/javacard/3.2/jc
 | [NIST SP 800-57 Part 1 Rev. 5](https://doi.org/10.6028/NIST.SP.800-57pt1r5) | Recommendation for Key Management: Part 1 – General | [nist/](nist/NIST.SP.800-57pt1r5.pdf) | Next: key lengths and crypto periods SGP.22 refers to |
 | [FIPS 186-2 with Change Notice 1](https://csrc.nist.gov/pubs/fips/186-2/upd1/final) | Digital Signature Standard, withdrawn; its random number generator (appendix 3.1, change notice 1) | [nist/](nist/fips186-2-change1.pdf) | PRF of EAP-SIM and EAP-AKA (`ss_sha1.c`, RFC 4186, RFC 4187) |
 | [SEC 1 v2.0](https://www.secg.org/sec1-v2.pdf) (Certicom Corp.) | Standards for Efficient Cryptography 1 (SEC 1): Elliptic Curve Cryptography | [secg/](secg/sec1-v2.pdf) | point encoding and decoding (2.3.3, 2.3.4; `ss_ecp.c`, `ss_ec2m.c`, `ss_p256.c`), ECDSA (4.1; `ss_ecdsa.c`), the KDF of ANSI X9.63 (3.6.1; `ss_sha256.c`, SUCI) |
-| [SEC 2 v1.0](https://www.secg.org/SEC2-Ver-1.0.pdf), [SEC 2 v2.0](https://www.secg.org/sec2-v2.pdf) (Certicom Corp.) | Standards for Efficient Cryptography 2 (SEC 2): Recommended Elliptic Curve Domain Parameters | [secg/](secg/SEC2-Ver-1.0.pdf), [secg/](secg/sec2-v2.pdf) | secp256r1 (`ss_p256.c`, `ss_fe.c`, SUCI profile B), the curves of Java Card (`jc_curves.c`; sect113r1 is only in v1.0) |
+| [SEC 2 v1.0](https://www.secg.org/SEC2-Ver-1.0.pdf), [SEC 2 v2.0](https://www.secg.org/sec2-v2.pdf) (Certicom Corp.) | Standards for Efficient Cryptography 2 (SEC 2): Recommended Elliptic Curve Domain Parameters | [secg/](secg/SEC2-Ver-1.0.pdf), [secg/](secg/sec2-v2.pdf) | secp256r1 (`ss_p256.c`, `ss_fe.c`, SUCI profile B), the curves of Java Card (`jc_curves.c`; sect113r1 is only in v1.0), secp256k1 (2.4.1) as a curve of its own in the tests of Delegated Management (`tests/ssd`) |
 | [BSI TR-03110 Part 3](https://www.bsi.bund.de/EN/Themen/Unternehmen-und-Organisationen/Standards-und-Zertifizierung/Technische-Richtlinien/TR-nach-Thema-sortiert/tr03110/tr-03110.html) | Advanced Security Mechanisms for Machine Readable Travel Documents and eIDAS Token, Part 3: Common Specifications, version 2.21 of 21 December 2016 (the file is named `BSI_TR-03110_Part-3-V2_2.pdf`) | — | Generic mapping of PACE (A.3.4.1) in KeyAgreement (`jc_cipher.c`) |
 | ANSI X9.62, X9.63 ([ANSI webstore](https://webstore.ansi.org/)) | ECDSA; key agreement and KDF with elliptic curves | — | ECDSA, ECIES of SUCI; the same algorithms are in SEC 1 (above) |
 | ISO/IEC 9796-2, 9797-1, 10118-3 ([ISO](https://www.iso.org/)) | Signatures with message recovery; MAC algorithms; hash functions | — | Java Card signatures, DES MACs |
@@ -384,7 +390,7 @@ step 2 (table above).
 
 | Specification | Version | Title | For |
 |---|---|---|---|
-| [Secure Channel Protocol '11', Amendment F](https://globalplatform.org/specs-library/secure-channel-protocol-11-amendment-f/) | 1.3 or later | SCP11 (ECC) | SCP11a/b/c of security domains |
+| [Secure Channel Protocol '11', Amendment F](https://globalplatform.org/specs-library/secure-channel-protocol-11-amendment-f/) | 1.4 (March 2024; [gp/](gp/GPC_2.3_F_SCP11_v1.4_PublicRelease_signed.pdf)) | SCP11 (ECC) | SCP11a/b/c of security domains |
 | [Confidential Card Content Management, Amendment A](https://globalplatform.org/specs-library/confidential-card-content-management-amendment-a-v1-2/) | 1.2 | (above) | Pull Model, Scenario #2.A, key agreement Scenario #3 (taken over from Amendment E), confidential loading (`D4`) |
 | [Contactless Services, Amendment C](https://globalplatform.org/specs-library/contactless-services-amendment-c-v1-3/) | 1.3 | Contactless services | Step 6 |
 

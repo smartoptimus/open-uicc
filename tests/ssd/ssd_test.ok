@@ -242,6 +242,34 @@ PUT KEY: an ECC private key on P-256 as the receipt key: 9000
 SSD3: INSTALL with the ECDSA token: the ECDSA receipt: 9000
 DELETE APP7 by the ISD: 9000
 SSD3: INSTALL with an ECDSA token of another key: 6982
+DELETE [key] of the ECC token key: 9000
+PUT KEY: an ECC public key with its own parameters and a reference, command 1 of 2: 9000
+PUT KEY: an ECC public key with its own parameters and a reference, command 2 of 2: 6a80
+PUT KEY: an ECC public key with its own parameters, G not on the curve, command 1 of 2: 9000
+PUT KEY: an ECC public key with its own parameters, G not on the curve, command 2 of 2: 6a80
+PUT KEY: an ECC public key with its own parameters, the order not a prime, command 1 of 2: 9000
+PUT KEY: an ECC public key with its own parameters, the order not a prime, command 2 of 2: 6a80
+PUT KEY: an ECC public key on secp256k1 with its own parameters as the token key, command 1 of 2: 9000
+PUT KEY: an ECC public key on secp256k1 with its own parameters as the token key, command 2 of 2: 9000
+SSD3: INSTALL with an ECDSA token on secp256k1: the ECDSA receipt: 9000
+DELETE APP7 by the ISD: 9000
+PUT KEY: curve parameters under an RFU reference ('09'), command 1 of 2: 9000
+PUT KEY: curve parameters under an RFU reference ('09'), command 2 of 2: 6a80
+PUT KEY: curve parameters under the preloaded reference '00', command 1 of 2: 9000
+PUT KEY: curve parameters under the preloaded reference '00', command 2 of 2: 6a80
+PUT KEY: secp256k1 under the global reference '40', command 1 of 2: 9000
+PUT KEY: secp256k1 under the global reference '40', command 2 of 2: 9000
+PUT KEY: reference '40' again as a new one, command 1 of 2: 9000
+PUT KEY: reference '40' again as a new one, command 2 of 2: 6a80
+PUT KEY: replace the parameters of '41', which has none, command 1 of 2: 9000
+PUT KEY: replace the parameters of '41', which has none, command 2 of 2: 6a88
+PUT KEY: replace the parameters of '40', command 1 of 2: 9000
+PUT KEY: replace the parameters of '40', command 2 of 2: 9000
+DELETE [key] of the token key on its own parameters: 9000
+PUT KEY: an ECC public key on the reference '41', which names no curve: 6a80
+PUT KEY: an ECC public key on the loaded reference '40' as the token key: 9000
+SSD3: INSTALL with an ECDSA token on the curve of reference '40': the ECDSA receipt: 9000
+DELETE APP7 by the ISD: 9000
 MANAGE CHANNEL close 2: 9000
 card reset
 SELECT SSD2: 9000

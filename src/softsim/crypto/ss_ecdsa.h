@@ -19,6 +19,12 @@
 size_t ss_ecdsa_order_len(const struct ss_curve *c);
 /* A public key (an encoded point) on the curve; a private key below the
  * order and not zero */
+/* Whether own domain parameters of a prime curve make a curve to use
+ * (SEC 1 3.1.1.2.1, the checks a card can make): p an odd prime, a and b
+ * below p, 4a^3 + 27b^2 not 0 mod p, G on the curve, n a prime of at least
+ * min_bits bits with nG the point at infinity, h (1 when 0) with hn within
+ * the Hasse bound (hn - (p + 1))^2 <= 4p; rng for the primality tests */
+bool ss_ecdsa_curve_valid(const struct ss_curve *c, size_t min_bits, ss_mpi_rng rng, void *arg);
 bool ss_ecdsa_public_valid(const struct ss_curve *c, const uint8_t *q, size_t q_len);
 bool ss_ecdsa_private_valid(const struct ss_curve *c, const uint8_t *d, size_t d_len);
 /* Verify sig (2 order lengths) of the digest h with the public key q

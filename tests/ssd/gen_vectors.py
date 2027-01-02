@@ -919,6 +919,110 @@ step("SSD3: INSTALL with the ECDSA token: the ECDSA receipt",
 step("DELETE APP7 by the ISD", s.wrap(0xE4, 0x00, 0x00, tlv(0x4F, APP7)), "009000")
 step("SSD3: INSTALL with an ECDSA token of another key",
      v.wrap(0xE6, 0x0C, 0x00, d + ber_lv(ecdsa(EC_D_RECEIPT, token_part(0x0C, 0x00, d), 0x1234567))), "6982")
+
+# ECC keys on curves of their own (11.8.2.3.5, table 11-74) and on curve
+# parameters loaded under a key parameter reference (tables 11-72, 11-73;
+# B.4.2): secp256k1 (SEC 2 2.4.1), which table B-2 does not have. Each check
+# of own or loaded parameters takes one value of the card's random source.
+K1_P = 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f
+K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141
+K1_G = (0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798,
+        0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8)
+
+
+def k1_add(p1, p2):
+    if p1 is None:
+        return p2
+    if p2 is None:
+        return p1
+    if p1[0] == p2[0] and (p1[1] + p2[1]) % K1_P == 0:
+        return None
+    if p1 == p2:
+        m = 3 * p1[0] * p1[0] * pow(2 * p1[1], -1, K1_P) % K1_P
+    else:
+        m = (p2[1] - p1[1]) * pow(p2[0] - p1[0], -1, K1_P) % K1_P
+    x = (m * m - p1[0] - p2[0]) % K1_P
+    return (x, (m * (p1[0] - x) - p1[1]) % K1_P)
+
+
+def k1_mul(k, pt=K1_G):
+    r = None
+    while k:
+        if k & 1:
+            r = k1_add(r, pt)
+        pt = k1_add(pt, pt)
+        k >>= 1
+    return r
+
+
+def k1_ecdsa(d, msg, k):
+    e = int.from_bytes(hashlib.sha256(msg).digest(), "big")
+    r = k1_mul(k)[0] % K1_N
+    s_ = pow(k, -1, K1_N) * (e + r * d) % K1_N
+    return r.to_bytes(32, "big") + s_.to_bytes(32, "big")
+
+
+def pt(q):
+    return b"\x04" + q[0].to_bytes(32, "big") + q[1].to_bytes(32, "big")
+
+
+K1_D = 0x0c0ffee0c0ffee0c0ffee0c0ffee0c0ffee0c0ffee0c0ffee0c0ffee0c0ffee
+K1_PARAMS = [(0xB2, K1_P.to_bytes(32, "big"), False), (0xB3, bytes(32), False), (0xB4, (7).to_bytes(32, "big"), False),
+             (0xB5, pt(K1_G), False), (0xB6, K1_N.to_bytes(32, "big"), False), (0xB7, b"\x01", False)]
+
+
+def check():
+    """the seed of a check of curve parameters"""
+    card_rand(32)
+
+
+step("DELETE [key] of the ECC token key", del_key(0x70), "009000")
+chained("PUT KEY: an ECC public key with its own parameters and a reference", s, 0xD8, 0x00, 0x01,
+        put_key(0x70, [(0xB0, pt(k1_mul(K1_D)), False), (0xF0, b"\x00", False)] + K1_PARAMS), "6a80")
+bad = [(t, v if t != 0xB4 else (8).to_bytes(32, "big"), f) for t, v, f in K1_PARAMS]
+check()
+chained("PUT KEY: an ECC public key with its own parameters, G not on the curve", s, 0xD8, 0x00, 0x01,
+        put_key(0x70, [(0xB0, pt(k1_mul(K1_D)), False)] + bad), "6a80")
+bad = [(t, v if t != 0xB6 else (K1_N + 2).to_bytes(32, "big"), f) for t, v, f in K1_PARAMS]
+check()
+chained("PUT KEY: an ECC public key with its own parameters, the order not a prime", s, 0xD8, 0x00, 0x01,
+        put_key(0x70, [(0xB0, pt(k1_mul(K1_D)), False)] + bad), "6a80")
+check()
+chained("PUT KEY: an ECC public key on secp256k1 with its own parameters as the token key", s, 0xD8, 0x00, 0x01,
+        put_key(0x70, [(0xB0, pt(k1_mul(K1_D)), False)] + K1_PARAMS), "709000")
+d = install_dm(0x0C, ELF4, MOD4, APP7)[:-17]
+k = rand_k()
+step("SSD3: INSTALL with an ECDSA token on secp256k1: the ECDSA receipt",
+     v.wrap(0xE6, 0x0C, 0x00, d + ber_lv(k1_ecdsa(K1_D, token_part(0x0C, 0x00, d), 0x7654321))),
+     confirmation(lv(ELF4) + lv(APP7), sign=lambda m: ecdsa(EC_D_RECEIPT, m, k)).hex() + "9000")
+step("DELETE APP7 by the ISD", s.wrap(0xE4, 0x00, 0x00, tlv(0x4F, APP7)), "009000")
+# a set of parameters under the global reference '40'
+chained("PUT KEY: curve parameters under an RFU reference ('09')", s, 0xD8, 0x00, 0x01,
+        put_key(0x73, [(0xF0, b"\x09", False)] + K1_PARAMS), "6a80")
+chained("PUT KEY: curve parameters under the preloaded reference '00'", s, 0xD8, 0x00, 0x01,
+        put_key(0x73, [(0xF0, b"\x00", False)] + K1_PARAMS), "6a80")
+check()
+chained("PUT KEY: secp256k1 under the global reference '40'", s, 0xD8, 0x00, 0x01,
+        put_key(0x73, [(0xF0, b"\x40", False)] + K1_PARAMS), "739000")
+check()
+chained("PUT KEY: reference '40' again as a new one", s, 0xD8, 0x00, 0x01,
+        put_key(0x73, [(0xF0, b"\x40", False)] + K1_PARAMS), "6a80")
+check()
+chained("PUT KEY: replace the parameters of '41', which has none", s, 0xD8, 0x73, 0x01,
+        put_key(0x73, [(0xF0, b"\x41", False)] + K1_PARAMS), "6a88")
+check()
+chained("PUT KEY: replace the parameters of '40'", s, 0xD8, 0x73, 0x01,
+        put_key(0x73, [(0xF0, b"\x40", False)] + K1_PARAMS), "739000")
+step("DELETE [key] of the token key on its own parameters", del_key(0x70), "009000")
+chained("PUT KEY: an ECC public key on the reference '41', which names no curve", s, 0xD8, 0x00, 0x01,
+        put_key(0x70, [(0xB0, pt(k1_mul(K1_D)), False), (0xF0, b"\x41", False)]), "6a80")
+chained("PUT KEY: an ECC public key on the loaded reference '40' as the token key", s, 0xD8, 0x00, 0x01,
+        put_key(0x70, [(0xB0, pt(k1_mul(K1_D)), False), (0xF0, b"\x40", False)]), "709000")
+k = rand_k()
+step("SSD3: INSTALL with an ECDSA token on the curve of reference '40': the ECDSA receipt",
+     v.wrap(0xE6, 0x0C, 0x00, d + ber_lv(k1_ecdsa(K1_D, token_part(0x0C, 0x00, d), 0x7654321))),
+     confirmation(lv(ELF4) + lv(APP7), sign=lambda m: ecdsa(EC_D_RECEIPT, m, k)).hex() + "9000")
+step("DELETE APP7 by the ISD", s.wrap(0xE4, 0x00, 0x00, tlv(0x4F, APP7)), "009000")
 step("MANAGE CHANNEL close 2", "00708002")
 
 # ------------------------------------------------------------- after a reset

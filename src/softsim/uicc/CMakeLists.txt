@@ -63,6 +63,7 @@ set(uicc_collection
 	fileview.c
 	gp_isd.c
 	gp_casd.c
+	gp_ecc.c
 )
 
 # Drop the SMS subsystem entirely so its code and data leave the library. OTA
@@ -75,7 +76,7 @@ endif()
 # Drop card applications, the GlobalPlatform ISD and SCP03; SELECT by DF name
 # then only finds ADFs, and applet.h of the public API has no implementation.
 if(CONFIG_DISABLE_GP)
-	list(REMOVE_ITEM uicc_collection applet.c ara.c gp_isd.c gp_casd.c scp03.c scp02.c fileview.c scp81.c tls.c)
+	list(REMOVE_ITEM uicc_collection applet.c ara.c gp_isd.c gp_casd.c gp_ecc.c scp03.c scp02.c fileview.c scp81.c tls.c)
 endif()
 
 # Add log.c to get fcp_test working with CTest. It has otherwise been removed from the

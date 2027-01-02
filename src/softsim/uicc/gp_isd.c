@@ -59,6 +59,7 @@
 #include "utils.h"
 #include "ota_keyset.h"
 #include "gp_casd.h"
+#include "gp_ecc.h"
 #ifndef CONFIG_DISABLE_SMS
 #include "uicc_remote_cmd.h"
 #endif
@@ -1611,33 +1612,10 @@ static void dm_des_mac(const uint8_t key[16], const uint8_t *d, size_t len, uint
 #define KT_EC_PRIV 0xB1
 #define KT_EC_REF 0xF0
 
-/* the curves of table B-2 by key parameter reference '00' to '08', their
- * NamedParameterSpec identifiers */
-static const uint16_t gp_curves[] = { 4099, 4100, 4101, 8199, 8200, 8203, 8204, 8205, 8206 };
-
-static const struct ss_curve *dm_curve(uint8_t ref)
-{
-	return ref < sizeof(gp_curves) / sizeof(gp_curves[0]) ? ss_curve_named(gp_curves[ref]) : NULL;
-}
-
 /* The component of key type t in a slot; NULL if none */
 static const uint8_t *asym_comp(const uint8_t *slot, uint8_t t, size_t *len)
 {
-	size_t pos = 1;
-
-	*len = 0;
-	while (pos + 3 <= DM_ASYM_SLOT && slot[pos] != 0xFF) {
-		size_t l = (size_t)slot[pos + 1] << 8 | slot[pos + 2];
-
-		if (pos + 3 + l > DM_ASYM_SLOT)
-			return NULL;
-		if (slot[pos] == t) {
-			*len = l;
-			return slot + pos + 3;
-		}
-		pos += 3 + l;
-	}
-	return NULL;
+	return ss_gp_comp(slot + 1, DM_ASYM_SLOT - 1, t, len);
 }
 
 /* The slot of KVN '70' or '71' into slot; its kind, 0 without a key */
@@ -1678,10 +1656,13 @@ static int dm_rng(void *arg, uint8_t *buf, size_t len)
 	return ss_utils_random(buf, len) == 0 ? 0 : -1;
 }
 
-/* The digest of ECDSA for the length of the order (table B-3) */
-static enum ss_hash_alg ec_hash(size_t order_len)
+/* The curve of the ECC key of a slot (gp_ecc.c): c may point into slot or
+ * into set */
+static bool slot_curve(const uint8_t *slot, struct ss_curve *c, uint8_t set[SS_GP_EC_SET])
 {
-	return order_len >= 64 ? SS_HASH_SHA512 : order_len >= 48 ? SS_HASH_SHA384 : SS_HASH_SHA256;
+	bool own;
+
+	return ss_gp_ec_curve(slot + 1, DM_ASYM_SLOT - 1, c, set, &own);
 }
 
 /* An RSA token: RSASSA-PKCS1-v1_5 with SHA-1 for a modulus of 1024 bits
@@ -1691,20 +1672,19 @@ static bool asym_verify(const uint8_t *slot, const uint8_t *msg, size_t n, const
 {
 	static struct ss_mpi e, nn, s;
 	uint8_t em[DM_RSA_MAX], want[DM_RSA_MAX], h[SS_HASH_MAX_LEN];
-	const uint8_t *nv, *ev, *q, *ref;
-	size_t nl, el, ql, rl, modbits, k;
+	const uint8_t *nv, *ev, *q;
+	size_t nl, el, ql, modbits, k;
 	bool ok = false;
 
 	if (slot[0] == KT_EC_PUB) {
-		const struct ss_curve *c;
+		static uint8_t set[SS_GP_EC_SET];
+		struct ss_curve c;
 
 		q = asym_comp(slot, KT_EC_PUB, &ql);
-		ref = asym_comp(slot, KT_EC_REF, &rl);
-		c = q && ref && rl == 1 ? dm_curve(ref[0]) : NULL;
-		if (!c)
+		if (!q || !slot_curve(slot, &c, set))
 			return false;
-		ss_hash(ec_hash(ss_ecdsa_order_len(c)), h, msg, n);
-		return ss_ecdsa_verify(c, q, ql, h, ss_hash_len(ec_hash(ss_ecdsa_order_len(c))), sig, sig_len);
+		ss_hash(ss_gp_ec_hash(&c), h, msg, n);
+		return ss_ecdsa_verify(&c, q, ql, h, ss_hash_len(ss_gp_ec_hash(&c)), sig, sig_len);
 	}
 	if (slot[0] != KT_RSA_N)
 		return false;
@@ -1760,22 +1740,21 @@ static size_t asym_sign(const uint8_t *slot, const uint8_t *msg, size_t n, uint8
 	static struct ss_rsa_crt crt;
 	static struct ss_mpi d, nn;
 	uint8_t em[DM_RSA_MAX], h[SS_HASH_MAX_LEN];
-	const uint8_t *v[5], *nv, *dv, *ref;
-	size_t l[5], nl = 0, dl, rl, k = 0, r = 0;
+	const uint8_t *v[5], *nv, *dv;
+	size_t l[5], nl = 0, dl, k = 0, r = 0;
 	static const uint8_t crt_types[5] = { KT_RSA_P, KT_RSA_Q, KT_RSA_DP, KT_RSA_DQ, KT_RSA_QINV };
 	unsigned int i;
 
 	if (slot[0] == KT_EC_PRIV) {
-		const struct ss_curve *c;
+		static uint8_t set[SS_GP_EC_SET];
+		struct ss_curve c;
 		int sl;
 
 		dv = asym_comp(slot, KT_EC_PRIV, &dl);
-		ref = asym_comp(slot, KT_EC_REF, &rl);
-		c = dv && ref && rl == 1 ? dm_curve(ref[0]) : NULL;
-		if (!c)
+		if (!dv || !slot_curve(slot, &c, set))
 			return 0;
-		ss_hash(ec_hash(ss_ecdsa_order_len(c)), h, msg, n);
-		sl = ss_ecdsa_sign(c, dv, dl, h, ss_hash_len(ec_hash(ss_ecdsa_order_len(c))), out, dm_rng, NULL);
+		ss_hash(ss_gp_ec_hash(&c), h, msg, n);
+		sl = ss_ecdsa_sign(&c, dv, dl, h, ss_hash_len(ss_gp_ec_hash(&c)), out, dm_rng, NULL);
 		return sl > 0 ? (size_t)sl : 0;
 	}
 	if (slot[0] == KT_RSA_PRIV_N) {
@@ -3221,7 +3200,8 @@ static uint16_t put_key_session_dek(struct isd_session *isd, struct ss_scp03_key
 static bool asym_type(uint8_t t, bool *private)
 {
 	*private = t == KT_RSA_D || (t >= KT_RSA_P && t <= KT_RSA_DQ) || t == KT_EC_PRIV;
-	return *private || t == KT_RSA_E || t == KT_RSA_N || t == KT_RSA_PRIV_N || t == KT_EC_PUB || t == KT_EC_REF;
+	return *private || t == KT_RSA_E || t == KT_RSA_N || t == KT_RSA_PRIV_N || t == KT_EC_PUB || t == KT_EC_REF ||
+	       (t >= SS_GP_KT_EC_P && t <= SS_GP_KT_EC_K);
 }
 
 /* The kind of key the components of slot make for kvn, 0 for none: the token
@@ -3230,13 +3210,23 @@ static bool asym_type(uint8_t t, bool *private)
 static uint8_t asym_kind(uint8_t kvn, const uint8_t *slot)
 {
 	static const uint8_t crt[5] = { KT_RSA_P, KT_RSA_Q, KT_RSA_QINV, KT_RSA_DP, KT_RSA_DQ };
+	static uint8_t set[SS_GP_EC_SET];
+	struct ss_curve curve;
 	const uint8_t *v, *ref;
 	size_t l, rl, i;
 	const struct ss_curve *c = NULL;
+	bool own;
+	uint8_t t;
 
+	/* the curve of an ECC key: preloaded, loaded (table 11-73) or its own
+	 * parameters (table 11-74), which must make a curve to use */
 	ref = asym_comp(slot, KT_EC_REF, &rl);
-	if (ref && rl == 1)
-		c = dm_curve(ref[0]);
+	for (t = SS_GP_KT_EC_P; t <= SS_GP_KT_EC_K && !ref; t++)
+		if (asym_comp(slot, t, &l))
+			ref = slot;
+	if (ref && ss_gp_ec_curve(slot + 1, DM_ASYM_SLOT - 1, &curve, set, &own) &&
+	    (!own || ss_gp_ec_params_valid(&curve)))
+		c = &curve;
 	if (kvn == KVN_TOKEN) {
 		if ((v = asym_comp(slot, KT_RSA_N, &l)) && asym_comp(slot, KT_RSA_E, &rl) && l >= DM_RSA_MIN &&
 		    l <= DM_RSA_MAX && (v[0] & 0x80) && !ref && !asym_comp(slot, KT_EC_PUB, &rl))
@@ -3378,6 +3368,56 @@ out:
 	return sw;
 }
 
+/* Whether the key data field of a PUT KEY loads ECC curve parameters: it
+ * starts with 'F0' or 'B2' to 'B7', its KVN not that of a key of
+ * Delegated Management (whose own parameters come with the key) */
+static bool curve_data(const uint8_t *data, size_t lc)
+{
+	return lc >= 2 && data[0] != KVN_TOKEN && data[0] != KVN_RECEIPT &&
+	       (data[1] == SS_GP_KT_EC_REF || (data[1] >= SS_GP_KT_EC_P && data[1] <= SS_GP_KT_EC_K));
+}
+
+/* PUT KEY of ECC curve parameters under a key parameter reference of the
+ * ISD (11.8.2.3.5, table 11-72; B.4.2): 'F0' with a global or local
+ * reference, 'B2' to 'B6' and maybe 'B7', none ciphered, no key check value;
+ * P1 '00' for a new reference, the KVN to replace one. The KVN of the key
+ * data field names no key; it is the response. */
+static uint16_t put_key_curve(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+{
+	static uint8_t list[SS_GP_EC_SET];
+	uint8_t kvn = data[0], t, p1 = cmd->p1 & 0x7F;
+	size_t pos = 1, out = 0, vl;
+	const uint8_t *v;
+	uint16_t sw;
+
+	if (isd->sd.rec >= 0)
+		return SS_SW_ERR_DATA;
+	if (p1 != 0x00 && p1 != kvn)
+		return SS_SW_ERR_P1P2_INCORRECT;
+	memset(list, 0xFF, sizeof(list));
+	while (pos < lc && data[pos] >= 0x80) {
+		t = data[pos++];
+		if ((t != SS_GP_KT_EC_REF && (t < SS_GP_KT_EC_P || t > SS_GP_KT_EC_K)) ||
+		    ss_gp_comp(list, sizeof(list), t, &vl) || !lv_take_ber(data, lc, &pos, &v, &vl) || !vl ||
+		    out + 3 + vl >= sizeof(list))
+			return SS_SW_ERR_DATA;
+		list[out++] = t;
+		list[out++] = (uint8_t)(vl >> 8);
+		list[out++] = (uint8_t)vl;
+		memcpy(list + out, v, vl);
+		out += vl;
+	}
+	/* no key check value */
+	if (pos + 1 != lc || data[pos] != 0x00)
+		return SS_SW_ERR_DATA;
+	sw = ss_gp_ec_store(list, sizeof(list), p1 != 0x00);
+	if (sw == SS_SW_OK) {
+		cmd->rsp[0] = kvn;
+		cmd->rsp_len = 1;
+	}
+	return sw;
+}
+
 static bool chain_take(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t **data, size_t *lc,
 		       uint16_t *sw);
 
@@ -3396,16 +3436,20 @@ static uint16_t put_key(struct isd_session *isd, struct ss_applet_cmd *cmd, cons
 	/* a chain of PUT KEY commands: the components of a long asymmetric
 	 * key of Delegated Management (11.8.2.3.3) */
 	if (isd->chain_buf || (cmd->p1 & 0x80)) {
-		if (!isd->chain_buf && (lc < 2 || (data[0] != KVN_TOKEN && data[0] != KVN_RECEIPT)))
+		if (!isd->chain_buf && (lc < 2 || (data[0] != KVN_TOKEN && data[0] != KVN_RECEIPT)) &&
+		    !curve_data(data, lc))
 			return SS_SW_ERR_P1P2_INCORRECT;
 		if (chain_take(isd, cmd, &data, &lc, &sw))
 			return sw;
-		sw = put_key_asym(isd, cmd, data, lc);
+		sw = curve_data(data, lc) ? put_key_curve(isd, cmd, data, lc) : put_key_asym(isd, cmd, data, lc);
 		chain_reset(isd);
 		return sw;
 	}
 	if (lc < 1)
 		return SS_SW_ERR_LENGTH;
+	/* ECC curve parameters under a key parameter reference */
+	if (curve_data(data, lc))
+		return put_key_curve(isd, cmd, data, lc);
 	/* OTA key sets: by remote application management under the static
 	 * DEK, in a secure channel session under its DEK */
 	if (data[0] >= 0x01 && data[0] <= OTA_KVN_MAX) {

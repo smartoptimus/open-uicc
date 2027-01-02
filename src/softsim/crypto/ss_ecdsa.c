@@ -33,6 +33,51 @@ static void digest_int(struct ss_mpi *e, const uint8_t *h, size_t h_len, const s
 		ss_mpi_shr(e, e, 8 * h_len - bits);
 }
 
+bool ss_ecdsa_curve_valid(const struct ss_curve *c, size_t min_bits, ss_mpi_rng rng, void *arg)
+{
+	static struct ss_ecp_curve ec;
+	static struct ss_ecp_point pt;
+	static struct ss_mpi p, a, b, t, u, h;
+	bool ok = false;
+
+	if (!c || c->f2m || curve_init(&ec, c) < 0 || ss_mpi_from_bytes(&p, c->p, c->p_len) < 0 ||
+	    ss_mpi_from_bytes(&a, c->a, c->p_len) < 0 || ss_mpi_from_bytes(&b, c->b, c->p_len) < 0)
+		return false;
+	if (ss_mpi_bits(&ec.n) < min_bits || !ss_mpi_is_odd(&p) || !ss_mpi_is_prime(&p, 40, rng, arg) ||
+	    !ss_mpi_is_prime(&ec.n, 40, rng, arg))
+		goto out;
+	/* 4a^3 + 27b^2 mod p */
+	ss_mpi_mod_mul(&t, &a, &a, &p);
+	ss_mpi_mod_mul(&t, &t, &a, &p);
+	ss_mpi_set_u32(&u, 4);
+	ss_mpi_mod_mul(&t, &t, &u, &p);
+	ss_mpi_mod_mul(&u, &b, &b, &p);
+	ss_mpi_set_u32(&h, 27);
+	ss_mpi_mod_mul(&u, &u, &h, &p);
+	ss_mpi_mod_add(&t, &t, &u, &p);
+	if (ss_mpi_is_zero(&t))
+		goto out;
+	/* nG = O */
+	ss_ecp_mul(&ec, &pt, &ec.n, NULL);
+	if (!pt.inf)
+		goto out;
+	/* (hn - (p + 1))^2 <= 4p */
+	ss_mpi_set_u32(&h, c->h ? c->h : 1);
+	if (ss_mpi_mul(&t, &h, &ec.n) < 0)
+		goto out;
+	ss_mpi_add_u32(&u, &p, 1);
+	if (ss_mpi_cmp(&t, &u) >= 0)
+		ss_mpi_sub(&t, &t, &u);
+	else
+		ss_mpi_sub(&t, &u, &t);
+	if (ss_mpi_mul(&t, &t, &t) < 0)
+		goto out;
+	ss_mpi_shl(&u, &p, 2);
+	ok = ss_mpi_cmp(&t, &u) <= 0;
+out:
+	return ok;
+}
+
 bool ss_ecdsa_public_valid(const struct ss_curve *c, const uint8_t *q, size_t q_len)
 {
 	static struct ss_ecp_curve ec;

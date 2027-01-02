@@ -103,6 +103,7 @@ record 6, or record 7 for the secret files `a001`/`a003`/`a004`/`a008`; only `5f
 | `a029` | Delegated Management of the ISD, one 19-byte record: `counter(2) IIN-len IIN(16)` | `dm_confirmation()`, `dm_iin()` in `gp_isd.c` |
 | `a02b` | optional, implicit selection: record n of 8 bytes for registry entry n, `CF(up to 8) FF..` | `implicit_read()`, `implicit_add()` in `gp_isd.c` |
 | `a02c` | optional, asymmetric token (records 1-8) and receipt keys (9-16) of 1024 bytes each: `kind (type len(2) value)* FF` | `asym_load()`, `asym_store()` in `gp_isd.c` |
+| `a02d` | optional, ECC curve parameters under key parameter references, 4 sets of 512 bytes: `ref-len ref(2) (type len(2) value)* FF` | `ss_gp_ec_store()`, `ss_gp_ec_curve()` in `gp_ecc.c` |
 | `a02a` | The Controlling Authority Security Domain, 6 records of 250 bytes read as one area: `parts len(p) p q dp dq qinv (5 x 128)` at 0, `len DGI-0070(127)` at 642, `len(2) certificate-store(728)` at 770 | header comment in [`gp_casd.c`](../src/softsim/uicc/gp_casd.c) |
 | `a023` | GBA_U keys, 40-byte records: Ks of the USIM and of the ISIM (`state Ks(32) options`), then Ks_int_NAF (`app GBANL-record counter(4) key(32)`) | header comment in [`uicc_gba.c`](../src/softsim/uicc/uicc_gba.c) |
 | `a024` | Ks_local of the Local Key Establishment, 120-byte records: `app counter(4) SHA-256(key identifier)(32) Ks_local(32) Counter-Limit(16) SHA-256(Ks_Local_Ref)(32) MasterSAs(2) FF` | header comment in [`uicc_lke.c`](../src/softsim/uicc/uicc_lke.c) |
@@ -389,7 +390,7 @@ Tests never build when the repo is consumed via `add_subdirectory` (project-name
 | `secret_scrub` | Linux only: wraps `free()`; no freed block holds K, OPc, the OTA keys or an SCP03 key, in bytes or as hex text |
 | `profile` | Personalization strings and writing them into the tree (with `CONFIG_USE_UTILS`) |
 | `profile_tree_check` | `utils/tree.py check`: FCPs, content sizes, SFI tables, access rule references of `files/` |
-| `specs_catalog` | `tests/specs/check_catalog.py`: every RFC cited in the repository is in `specs/rfc` with its row in `specs/README.md`, every file of `specs/rfc`, `specs/nist`, `specs/secg`, `specs/tca` and `specs/oasis` has its row, every ETSI, 3GPP and 3GPP2 specification of the catalog (the next steps included) is in `specs/fetch.sh` once |
+| `specs_catalog` | `tests/specs/check_catalog.py`: every RFC cited in the repository is in `specs/rfc` with its row in `specs/README.md`, every file of `specs/rfc`, `specs/nist`, `specs/secg`, `specs/tca`, `specs/oasis` and `specs/gp` has its row, every ETSI, 3GPP and 3GPP2 specification of the catalog (the next steps included) is in `specs/fetch.sh` once |
 | `profile_clone` | The master card and its image (the same bytes each time, a changed image refused), two cards made from it with their own values, the card tests on each; a wrong ICCID check digit refused |
 
 **Interactive rig.** The `softsim` executable speaks VPCD; through pcscd it is a card

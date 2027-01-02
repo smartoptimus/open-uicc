@@ -685,6 +685,22 @@ Without the file, or for an application past its last record, a `CF` is refused 
 
 Default: all `FF`.
 
+#### `3f00/a02d`: ECC curve parameters (optional)
+
+Linear fixed, 16 records of 128 bytes (`gp_ecc.c`; GP Card Specification v2.3.1 11.8.2.3.5,
+B.4.2): four sets of 512 bytes (four records each), each the length of a key parameter
+reference (`FF` for a free set), the reference (2 bytes), then the parameters `B2` P, `B3` A,
+`B4` B, `B5` G (uncompressed), `B6` N and `B7` the cofactor as key type, length (2 bytes) and
+value, `FF` at the end. Written by PUT KEY to the ISD with a key data field of `F0` and `B2` to
+`B7` and no key (table 11-72; any KVN but `70` and `71`, which it does not use): a global
+(`40`-`5F`, `C000`-`DFFF`) or local (`60`-`7F`, `E000`-`FFFF`) reference, P1 `00` for a new
+one, the KVN to replace one. The parameters are checked before they are kept, as a key's own
+parameters are: p an odd prime, 4a³ + 27b² ≠ 0, G on the curve, n a prime of at least 256
+bits with nG = O, the cofactor within the Hasse bound (Miller-Rabin with 40 bases derived from
+one value of the random source). A key names a set with `F0`.
+
+Default: all `FF`.
+
 #### `3f00/a02c`: asymmetric token and receipt keys (optional)
 
 Linear fixed, 16 records of 128 bytes (`gp_isd.c`): records 1 to 8 the token key (KVN `70`),
@@ -696,7 +712,9 @@ decrypted with the DEK of the session, tables 11-70 and 11-71), cleared by DELET
 (`D0`, `D2`). A KVN has either a symmetric key in the key sets or an asymmetric one here.
 Tokens (annex C.4): RSA up to 1024 bits with PKCS #1 v1.5 and SHA-1, from 1025 to 2048 bits
 with PSS, SHA-256 and a salt of 32 bytes (table C-1, B.3), ECDSA in the `r || s` format with
-the digest of table B-3 on the curves `00` to `08` of table B-2 (B.4). Receipts (C.5): the
+the digest of table B-3 on the curves `00` to `08` of table B-2, on parameters loaded under
+a key parameter reference (`a02d`) or on the key's own parameters `B2` to `B7` (table
+11-74; B.4). Receipts (C.5): the
 same with the receipt key, the salt of PSS random; RSA receipt keys up to 2048 bits, the
 length of such a receipt in BER (`82 01 00`; table 11-13 lists lengths up to `81 FF`) and a
 response of more than 256 bytes fetched by GET RESPONSE (11.1.5.2). In an SCP02 session with

@@ -2,7 +2,7 @@
 """Check that specs/README.md lists every document the repository uses.
 
 - every RFC cited (outside the documents of specs/) is in specs/rfc and has a row in the RFC table;
-- every file in specs/rfc, specs/nist, specs/secg, specs/tca and specs/oasis has
+- every file in specs/rfc, specs/nist, specs/secg, specs/tca, specs/oasis and specs/gp has
   its row, and every link of the catalog into those folders leads to a file;
 - every ETSI, 3GPP and 3GPP2 specification of the catalog (the next steps
   included) is in specs/fetch.sh, and fetch.sh has each entry once.
@@ -55,12 +55,12 @@ for f in files("rfc"):
         errors.append("specs/rfc/%s: not an RFC" % f)
 
 # the NIST publications, SEC 1, SEC 2, the TCA and OASIS documents
-stored_subs = ("nist", "secg", "tca", "oasis")
+stored_subs = ("nist", "secg", "tca", "oasis", "gp")
 for sub in stored_subs:
     for f in files(sub):
         if "(%s/%s)" % (sub, f) not in readme:
             errors.append("specs/%s/%s has no row" % (sub, f))
-for sub, f in re.findall(r"\]\((nist|secg|tca|oasis|rfc)/([^)]+)\)", readme):
+for sub, f in re.findall(r"\]\((nist|secg|tca|oasis|gp|rfc)/([^)]+)\)", readme):
     if not os.path.isfile(os.path.join(specs, sub, f)):
         errors.append("the catalog links %s/%s, which is not there" % (sub, f))
 

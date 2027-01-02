@@ -1019,3 +1019,11 @@ CC BY-SA 4.0.
   without a receipt key (`6A88`, C.1.1.2) or without room for its confirmation (`6A84`), and is
   undone; before, it went through with the response `00`. Test `ssd`: the 2048-bit receipt
   checked against another implementation, GET RESPONSE in the test.
+- ECC keys on curves of their own (GP Card Specification v2.3.1 11.8.2.3.5, tables 11-72 to
+  11-74, B.4.2): the token and receipt keys of Delegated Management with their own parameters
+  `B2` to `B7`, or on parameters loaded with PUT KEY under a global or local key parameter
+  reference (new optional EF `a02d`, 4 sets; RFU and preloaded references refused). Own and
+  loaded parameters are checked (`ss_ecdsa_curve_valid()`: p and n prime, a nonsingular
+  curve, G on it, nG = O, n of at least 256 bits, the cofactor within the Hasse bound); the
+  curve code for keys is in the new `gp_ecc.c`. Test `ssd`: secp256k1 as own and as loaded
+  parameters, tokens and receipts checked against another implementation.
