@@ -500,10 +500,12 @@ static int sc_command(struct jc_vm *vm, const uint8_t *cmd, size_t len, uint8_t 
 	if (sc_ctx(vm, &c) < 0)
 		return -1;
 	sw = ss_gp_sc_process(c.channel, c.aid, c.aid_len, cmd, len, out, max, &n);
-	if (sw != SW_OK)
+	/* '61xx': 256 bytes of a longer response, the rest by GET RESPONSE
+	 * (GP Amendment F 4.7); the caller puts them out, then throws */
+	if (sw != SW_OK && (sw & 0xFF00) != 0x6100)
 		return iso(vm, sw);
 	r[0] = (jc_word)n;
-	return 0;
+	return sw == SW_OK ? 0 : (int)sw;
 }
 
 /* processSecurity(APDU): the data received here if not yet, the response
@@ -528,9 +530,9 @@ static int sc_process_apdu(ARGS)
 	if (len == 5 && !s->lc)
 		len = 4;
 	rc = sc_command(vm, cmd, len, out, JC_APDU_BUF - 5, r);
-	if (rc == 0 && r[0])
+	if (rc >= 0 && r[0])
 		memcpy(b->data + 5, out, (size_t)r[0]);
-	return rc;
+	return rc > 0 ? iso(vm, rc) : rc;
 }
 
 /* processSecurity(byte[] buf, short inOff, short inLen, short outOff) */
@@ -553,7 +555,7 @@ static int sc_process_buf(ARGS)
 	if (jc_check_range(vm, a[4], r[0], l) < 0 ||
 	    (r[0] && jc_heap_write(vm, o, d + a[4], out, (size_t)r[0], false) < 0))
 		return -1;
-	return 0;
+	return rc > 0 ? iso(vm, rc) : 0;
 }
 
 /* the bytes of (arr, off, len) through fn in place, room up to the end

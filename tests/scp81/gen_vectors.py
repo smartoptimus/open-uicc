@@ -342,8 +342,8 @@ def sent(name, ch, payload, follow=None):
 # ------------------------------------------------------------- the session
 CONN = bytes.fromhex("350103" "39020578" "3c030201bb" "3e05217f000001")
 HOST, AGENT, URI = b"127.0.0.1", b"89001122334455667788", b"/server/adminagent"
-CRD = bytes.fromhex("733c06072a864886fc6b01600c060a2a864886fc6b02020301630906072a864886fc6b03"
-                    "640b06092a864886fc6b040370640b06092a864886fc6b040235")
+CRD = bytes.fromhex("734906072a864886fc6b01600c060a2a864886fc6b02020301630906072a864886fc6b03"
+                    "640b06092a864886fc6b040370640b06092a864886fc6b040235640b06092a864886fc6b04110b")
 PROTO = b"X-Admin-Protocol: globalplatform-remote-admin/1.0\r\n"
 
 

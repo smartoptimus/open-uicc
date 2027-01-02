@@ -701,6 +701,23 @@ one value of the random source). A key names a set with `F0`.
 
 Default: all `FF`.
 
+#### `3f00/a02e`: the objects of SCP11 (optional)
+
+Linear fixed, 24 records of 250 bytes (`gp_scp11.c`; GP Amendment F v1.4): one object per
+record, `FF` for a free one: its kind (1 a key, 2 a part of a certificate store, 3 a CA
+identifier, 4 an allowlist, 5 an Application Provider Identifier), its owner (the registry
+record of a security domain or application, `FE` the ISD), KVN, KID, the number of the part,
+the length (2 bytes) and the data. Keys (5.1) come by PUT KEY with the KID in P2: `B0`
+PK.CA-KLOC.ECDSA for KID `10` and `20` to `2F`, `B1` SK.SD.ECKA (ciphered with the DEK of the
+session) for KID `11` (SCP11a) and `13` (SCP11b), each with `F0`, no key check value. STORE
+DATA in the BER-TLV format (P1 b5-b4 `10`, over several blocks) stores a certificate store
+(`A6` `83`, `BF21`, up to 1020 bytes, 7.8), an allowlist (`A6` `83`, `70`; only
+AUTHENTICATED, 7.9) or a CA identifier (`A6` `80` `42` `83`, 7.10); replacing or deleting a
+key drops what is linked to it. INSTALL [for install] keeps the `5F20` of a `B6` in the
+install parameters. Without the file, or with no free record, these commands fail (`6A84`).
+
+Default: all `FF`.
+
 #### `3f00/a02c`: asymmetric token and receipt keys (optional)
 
 Linear fixed, 16 records of 128 bytes (`gp_isd.c`): records 1 to 8 the token key (KVN `70`),

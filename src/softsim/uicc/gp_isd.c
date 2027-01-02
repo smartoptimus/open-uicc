@@ -60,6 +60,7 @@
 #include "ota_keyset.h"
 #include "gp_casd.h"
 #include "gp_ecc.h"
+#include "gp_scp11.h"
 #ifndef CONFIG_DISABLE_SMS
 #include "uicc_remote_cmd.h"
 #endif
@@ -78,6 +79,8 @@
 #define INS_STORE_DATA 0xE2
 #define INS_BEGIN_RMAC 0x7A
 #define INS_END_RMAC 0x78
+#define INS_PSO 0x2A
+#define INS_INTERNAL_AUTHENTICATE 0x88
 
 #define SW_AUTH_FAILED 0x6300
 #define SW_MORE_DATA 0x6310
@@ -135,7 +138,7 @@ const uint8_t ss_gp_isd_privileges[3] = { 0x9E, 0xFE, 0x80 };
  * 2.3.1, card identification scheme, SCP03 with i = '70' */
 static const uint8_t card_recognition_data[] = {
 	0x73,
-	0x3C,
+	0x49,
 	/* OID of the card recognition data */
 	0x06,
 	0x07,
@@ -200,6 +203,20 @@ static const uint8_t card_recognition_data[] = {
 	0x04,
 	0x02,
 	SCP02_I,
+	/* SCP11 (GP Amendment F 4.2): SCP11a, SCP11b, certificate chains */
+	0x64,
+	0x0B,
+	0x06,
+	0x09,
+	0x2A,
+	0x86,
+	0x48,
+	0x86,
+	0xFC,
+	0x6B,
+	0x04,
+	0x11,
+	SS_GP_SCP11_I,
 };
 
 /*! Record of the key set EF (SS_GP_KEYS_FID). A record with key_len 0 or
@@ -321,6 +338,17 @@ struct isd_session {
 	size_t lf_hdr_len, lf_left;
 	bool lf_in_c4, lf_seen_c4;
 	uint8_t load_token_id[16], load_token_id_len;
+	/* SCP11 (Amendment F): the OCE certificates of PERFORM SECURITY
+	 * OPERATION; the session ('a' SCP11a, 'b' SCP11b, 0 none), its Current
+	 * Security Level (with ANY_AUTHENTICATED or AUTHENTICATED) and S-DEK;
+	 * STORE DATA of an SCP11 object over several blocks */
+	struct ss_gp_scp11_pso pso;
+	char scp11;
+	uint8_t scp11_level;
+	uint8_t scp11_dek[SCP03_KEY_MAX];
+	uint8_t *s11_buf;
+	size_t s11_len;
+	uint8_t s11_block;
 	/* STORE DATA in the DGI format with a DGI split over commands
 	 * (11.11.2.3): its tag, its value so far, its whole length */
 	uint8_t *dgi_buf;
@@ -1166,6 +1194,30 @@ static void keyset_to_keys(struct ss_scp03_keys *keys, const struct keyset_rec *
 	memcpy(keys->dek, ks->dek, SCP03_KEY_MAX);
 }
 
+static const struct sd_ref *key_sd(const struct isd_session *isd);
+static uint8_t scp11_owner(const struct sd_ref *sd);
+static uint16_t get_data_scp11(const struct sd_ref *sd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc);
+
+/* The keys whose DEK the secure channel session uses: SCP03 those of its
+ * key set; SCP11 its S-DEK (Amendment F 5.2), as long as the session
+ * keys */
+static int session_keyset(const struct isd_session *isd, struct ss_scp03_keys *keys)
+{
+	struct keyset_rec cur;
+
+	if (isd->scp11) {
+		memset(keys, 0, sizeof(*keys));
+		keys->key_len = isd->scp.key_len;
+		memcpy(keys->dek, isd->scp11_dek, sizeof(keys->dek));
+		return 0;
+	}
+	if (isd->key_rec < 0 || ks_read(key_sd(isd), (unsigned int)isd->key_rec, &cur) < 0)
+		return -1;
+	keyset_to_keys(keys, &cur);
+	ss_memzero(&cur, sizeof(cur));
+	return 0;
+}
+
 /* ------------------------------------------------------------------------
  * Selection
  * ---------------------------------------------------------------------- */
@@ -1193,6 +1245,18 @@ static void chain_reset(struct isd_session *isd)
 	}
 	isd->chain_buf = NULL;
 	isd->chain_len = 0;
+}
+
+/* STORE DATA of an SCP11 object is dropped */
+static void s11_reset(struct isd_session *isd)
+{
+	if (isd->s11_buf) {
+		ss_memzero(isd->s11_buf, isd->s11_len);
+		SS_FREE(isd->s11_buf);
+	}
+	isd->s11_buf = NULL;
+	isd->s11_len = 0;
+	isd->s11_block = 0;
 }
 
 static void combined_free(struct isd_session *isd)
@@ -1292,6 +1356,7 @@ void ss_gp_isd_deselect(struct ss_applet_session *s)
 		return;
 	dgi_reset(s->priv);
 	chain_reset(s->priv);
+	s11_reset(s->priv);
 	combined_abort(s->priv);
 	ss_memzero(s->priv, sizeof(struct isd_session));
 	SS_FREE(s->priv);
@@ -1319,10 +1384,16 @@ static bool scp81_session(void)
 #endif
 }
 
+static void s11_reset(struct isd_session *isd);
+
 static void session_abort(struct isd_session *isd)
 {
 	ss_scp03_session_clear(&isd->scp);
 	ss_scp02_session_clear(&isd->scp02);
+	isd->scp11 = 0;
+	isd->scp11_level = 0;
+	ss_memzero(isd->scp11_dek, sizeof(isd->scp11_dek));
+	s11_reset(isd);
 	isd->key_rec = -1;
 	isd->ota_kvn = 0;
 	isd->status_pending = false;
@@ -2081,6 +2152,12 @@ static uint16_t get_data(const struct sd_ref *sd, struct ss_applet_cmd *cmd, con
 		return admin_params_get(sd, cmd, data, lc);
 	if (cmd->p1 == 0xBF && cmd->p2 == 0x30)
 		return forwarded_casd_data(cmd, data, lc);
+	if (!sd_casd(sd)) {
+		uint16_t sw = get_data_scp11(sd, cmd, data, lc);
+
+		if (sw)
+			return sw;
+	}
 	if (lc != 0)
 		return SS_SW_ERR_LENGTH;
 	/* the data of the CASD: '66', the certificate store '7F21', the
@@ -2147,7 +2224,16 @@ static uint16_t get_data(const struct sd_ref *sd, struct ss_applet_cmd *cmd, con
 			}
 		}
 		ss_memzero(&ks, sizeof(ks));
-		rsp[1] = len - 2;
+		/* the keys of SCP11 (Amendment F 7.2.2) */
+		len += ss_gp_scp11_key_info(scp11_owner(sd), rsp + len, RSP_PLAIN_MAX - len - 1);
+		if (len - 2 < 0x80) {
+			rsp[1] = (uint8_t)(len - 2);
+		} else {
+			memmove(rsp + 3, rsp + 2, len - 2);
+			rsp[1] = 0x81;
+			rsp[2] = (uint8_t)(len - 2);
+			len++;
+		}
 		break;
 	case 0x0042: /* Issuer Identification Number of the ISD (11.3.3) */
 	case 0x0045: /* Card Image Number */
@@ -2787,12 +2873,10 @@ static uint16_t ota_put_key_session(struct isd_session *isd, struct ss_applet_cm
 	 * static DEK of its key set */
 	memset(&session_keys, 0, sizeof(session_keys));
 	if (isd->scp02.state != SS_SCP02_AUTHENTICATED) {
-		if (ks_read(key_sd(isd), isd->key_rec, &cur) < 0) {
+		if (session_keyset(isd, &session_keys) < 0) {
 			sw = SS_SW_ERR_MEMORY;
 			goto out;
 		}
-		keyset_to_keys(&session_keys, &cur);
-		ss_memzero(&cur, sizeof(cur));
 	}
 	for (id = first; pos < lc; id++) {
 		if (id > 3) {
@@ -2978,10 +3062,8 @@ static uint16_t put_key_psk(struct isd_session *isd, struct ss_applet_cmd *cmd, 
 			return sw;
 		sw = SS_SW_ERR_DATA;
 	} else if (isd->scp02.state != SS_SCP02_AUTHENTICATED) {
-		if (ks_read(key_sd(isd), isd->key_rec, &cur) < 0)
+		if (session_keyset(isd, &session_keys) < 0)
 			return SS_SW_ERR_MEMORY;
-		keyset_to_keys(&session_keys, &cur);
-		ss_memzero(&cur, sizeof(cur));
 	}
 	/* the key data: its length, the length of the PSK, the enciphered
 	 * PSK, then the key check value */
@@ -3129,10 +3211,8 @@ static uint16_t put_key_one(struct isd_session *isd, struct ss_applet_cmd *cmd, 
 	} else if (isd->remote) {
 		return SS_SW_ERR_CONDITIONS;
 	} else if (isd->scp02.state != SS_SCP02_AUTHENTICATED) {
-		if (ks_read(key_sd(isd), (unsigned int)isd->key_rec, &cur) < 0)
+		if (session_keyset(isd, &session_keys) < 0)
 			return SS_SW_ERR_MEMORY;
-		keyset_to_keys(&session_keys, &cur);
-		ss_memzero(&cur, sizeof(cur));
 	}
 	memset(&ks, 0, sizeof(ks));
 	ks.kvn = data[0];
@@ -3187,10 +3267,8 @@ static uint16_t put_key_session_dek(struct isd_session *isd, struct ss_scp03_key
 	if (isd->remote)
 		return SS_SW_ERR_CONDITIONS;
 	if (isd->scp02.state != SS_SCP02_AUTHENTICATED) {
-		if (ks_read(key_sd(isd), (unsigned int)isd->key_rec, &cur) < 0)
+		if (session_keyset(isd, session_keys) < 0)
 			return SS_SW_ERR_MEMORY;
-		keyset_to_keys(session_keys, &cur);
-		ss_memzero(&cur, sizeof(cur));
 	}
 	return SS_SW_OK;
 }
@@ -3248,43 +3326,27 @@ static uint8_t asym_kind(uint8_t kvn, const uint8_t *slot)
 	return 0;
 }
 
-/* PUT KEY of an asymmetric token or receipt key of the ISD (KVN '70',
- * '71'; 11.8.2.3, C.1.1): the components of one key data field of KID 1 in
- * the basic format, the private ones ciphered with the DEK of the session
- * (with their length when padded, tables 11-70 and 11-71), no key check
- * value ('00'); a key replaced only by one of the same kind and length
- * (11.8.2.3.3). It takes the place of a symmetric key of that KVN. The
- * response is the KVN. */
-static uint16_t put_key_asym(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+/* The components of the key data field of an asymmetric key after its KVN
+ * (11.8.2.3.3, tables 11-70 and 11-71): into slot from byte 1 (type, length
+ * of 2 bytes, value; 'FF' after them), the private ones deciphered with the
+ * DEK of the session (with their length before them when padded); no key
+ * check value ('00') */
+static uint16_t asym_components(struct isd_session *isd, const uint8_t *data, size_t lc, uint8_t *slot, size_t max)
 {
-	static uint8_t slot[DM_ASYM_SLOT], old[DM_ASYM_SLOT];
 	uint8_t blk[DM_RSA_MAX + 2 * SCP03_BLOCK];
 	struct ss_scp03_keys session_keys;
-	struct keyset_rec cur;
-	uint8_t kvn = data[0], kind, old_kind, t, p1 = cmd->p1 & 0x7F;
-	size_t pos = 1, out = 1, vl, cl, ol, nl, bs;
+	size_t pos = 1, out = 1, vl, cl, ol, bs;
 	const uint8_t *v;
 	bool private;
-	uint16_t sw = SS_SW_ERR_DATA;
-	int rec;
+	uint16_t sw;
+	uint8_t t;
 
-	if (isd->sd.rec >= 0)
-		return SS_SW_ERR_DATA;
-	if ((p1 != 0x00 && p1 != kvn) || (cmd->p2 & 0x7F) != KID_ENC)
-		return SS_SW_ERR_P1P2_INCORRECT;
-	old_kind = asym_load(kvn, old);
-	rec = keyset_find(&isd->sd, kvn, &cur);
-	ss_memzero(&cur, sizeof(cur));
-	if ((p1 == 0x00 && (old_kind || rec >= 0)) || (p1 != 0x00 && !old_kind && rec < 0)) {
-		sw = p1 == 0x00 ? SS_SW_ERR_DATA : SS_SW_ERR_REF_NOT_FOUND;
-		goto out;
-	}
 	sw = put_key_session_dek(isd, &session_keys);
 	if (sw != SS_SW_OK)
-		goto out;
+		return sw;
 	sw = SS_SW_ERR_DATA;
 	bs = isd->scp02.state == SS_SCP02_AUTHENTICATED || (isd->remote && isd->dek_des) ? SCP02_BLOCK : SCP03_BLOCK;
-	memset(slot, 0xFF, sizeof(slot));
+	memset(slot, 0xFF, max);
 	while (pos < lc && data[pos] >= 0x80) {
 		t = data[pos++];
 		if (!asym_type(t, &private) || asym_comp(slot, t, &vl) || !lv_take_ber(data, lc, &pos, &v, &vl) || !vl)
@@ -3320,7 +3382,7 @@ static uint16_t put_key_asym(struct isd_session *isd, struct ss_applet_cmd *cmd,
 			v = blk;
 			vl = cl;
 		}
-		if (out + 3 + vl > sizeof(slot) - 1)
+		if (out + 3 + vl > max - 1)
 			goto out;
 		slot[out++] = t;
 		slot[out++] = (uint8_t)(vl >> 8);
@@ -3333,6 +3395,46 @@ static uint16_t put_key_asym(struct isd_session *isd, struct ss_applet_cmd *cmd,
 	if (pos + 1 != lc || data[pos] != 0x00)
 		goto out;
 	slot[out] = 0xFF;
+	sw = SS_SW_OK;
+out:
+	ss_memzero(blk, sizeof(blk));
+	ss_memzero(&session_keys, sizeof(session_keys));
+	if (sw != SS_SW_OK)
+		ss_memzero(slot, max);
+	return sw;
+}
+
+/* PUT KEY of an asymmetric token or receipt key of the ISD (KVN '70',
+ * '71'; 11.8.2.3, C.1.1): the components of one key data field of KID 1 in
+ * the basic format, the private ones ciphered with the DEK of the session
+ * (with their length when padded, tables 11-70 and 11-71), no key check
+ * value ('00'); a key replaced only by one of the same kind and length
+ * (11.8.2.3.3). It takes the place of a symmetric key of that KVN. The
+ * response is the KVN. */
+static uint16_t put_key_asym(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+{
+	static uint8_t slot[DM_ASYM_SLOT], old[DM_ASYM_SLOT];
+	struct keyset_rec cur;
+	uint8_t kvn = data[0], kind, old_kind, p1 = cmd->p1 & 0x7F;
+	size_t ol, nl;
+	uint16_t sw = SS_SW_ERR_DATA;
+	int rec;
+
+	if (isd->sd.rec >= 0)
+		return SS_SW_ERR_DATA;
+	if ((p1 != 0x00 && p1 != kvn) || (cmd->p2 & 0x7F) != KID_ENC)
+		return SS_SW_ERR_P1P2_INCORRECT;
+	old_kind = asym_load(kvn, old);
+	rec = keyset_find(&isd->sd, kvn, &cur);
+	ss_memzero(&cur, sizeof(cur));
+	if ((p1 == 0x00 && (old_kind || rec >= 0)) || (p1 != 0x00 && !old_kind && rec < 0)) {
+		sw = p1 == 0x00 ? SS_SW_ERR_DATA : SS_SW_ERR_REF_NOT_FOUND;
+		goto out;
+	}
+	sw = asym_components(isd, data, lc, slot, sizeof(slot));
+	if (sw != SS_SW_OK)
+		goto out;
+	sw = SS_SW_ERR_DATA;
 	kind = asym_kind(kvn, slot);
 	if (!kind)
 		goto out;
@@ -3363,8 +3465,6 @@ static uint16_t put_key_asym(struct isd_session *isd, struct ss_applet_cmd *cmd,
 out:
 	ss_memzero(slot, sizeof(slot));
 	ss_memzero(old, sizeof(old));
-	ss_memzero(blk, sizeof(blk));
-	ss_memzero(&session_keys, sizeof(session_keys));
 	return sw;
 }
 
@@ -3420,6 +3520,180 @@ static uint16_t put_key_curve(struct isd_session *isd, struct ss_applet_cmd *cmd
 
 static bool chain_take(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t **data, size_t *lc,
 		       uint16_t *sw);
+/* ------------------------------------------------------------------------
+ * SCP11 (GP Amendment F)
+ * ---------------------------------------------------------------------- */
+
+/* the Security Level AUTHENTICATED (GP table 10-1) */
+#define SC_LEVEL_AUTHENTICATED 0x80
+
+/* the owner of the SCP11 objects of a security domain */
+static uint8_t scp11_owner(const struct sd_ref *sd)
+{
+	return sd->rec >= 0 ? (uint8_t)sd->rec : SS_GP_SCP11_ISD;
+}
+
+/* Whether a PUT KEY is of an SCP11 key: its KID (5.1) and an asymmetric
+ * component first */
+static bool scp11_key_data(const struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+{
+	return ss_gp_scp11_kid(cmd->p2 & 0x7F) && lc >= 2 && data[0] != KVN_TOKEN && data[0] != KVN_RECEIPT &&
+	       (data[1] == SS_GP_KT_EC_PUB || data[1] == SS_GP_KT_EC_PRIV || data[1] == SS_GP_KT_EC_REF);
+}
+
+/* PUT KEY of PK.CA-KLOC.ECDSA (KID '10', '20' to '2F') or SK.SD.ECKA
+ * (KID '11', '13') of the security domain (Amendment F 5.1): the key and
+ * its key parameter reference, SK.SD.ECKA ciphered with the DEK of the
+ * session, no key check value. P1 '00' for a new key, else the KVN of the
+ * key to replace. The response is the KVN. */
+static uint16_t put_key_scp11(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+{
+	static uint8_t slot[DM_ASYM_SLOT];
+	uint8_t kvn = data[0];
+	uint16_t sw;
+
+	sw = asym_components(isd, data, lc, slot, sizeof(slot));
+	if (sw == SS_SW_OK)
+		sw = ss_gp_scp11_put_key(scp11_owner(&isd->sd), cmd->p1 & 0x7F, kvn, cmd->p2 & 0x7F, slot + 1,
+					 sizeof(slot) - 1);
+	ss_memzero(slot, sizeof(slot));
+	if (sw == SS_SW_OK) {
+		cmd->rsp[0] = kvn;
+		cmd->rsp_len = 1;
+	}
+	return sw;
+}
+
+/* STORE DATA of an SCP11 object (7.8 to 7.10): BER-TLV blocks starting
+ * with 'A6', one after the other by their block number, the last one (P1
+ * b8) stores it */
+#define S11_DATA_MAX 1100
+
+static uint16_t store_scp11(struct isd_session *isd, const struct sd_ref *sd, struct ss_applet_cmd *cmd,
+			    const uint8_t *data, size_t lc)
+{
+	bool authenticated = !isd->scp11 || (isd->scp11_level & SC_LEVEL_AUTHENTICATED);
+	uint16_t sw;
+
+	if (!isd->s11_buf) {
+		isd->s11_buf = SS_ALLOC_N(S11_DATA_MAX);
+		if (!isd->s11_buf)
+			return SS_SW_ERR_MEMORY;
+		isd->s11_len = 0;
+		isd->s11_block = cmd->p2;
+	}
+	if (cmd->p2 != isd->s11_block || lc > S11_DATA_MAX - isd->s11_len) {
+		s11_reset(isd);
+		return cmd->p2 != isd->s11_block ? SS_SW_ERR_P1P2_INCORRECT : SS_SW_ERR_NO_SPACE;
+	}
+	memcpy(isd->s11_buf + isd->s11_len, data, lc);
+	isd->s11_len += lc;
+	isd->s11_block++;
+	if (!(cmd->p1 & 0x80))
+		return SS_SW_OK;
+	sw = ss_gp_scp11_store_data(scp11_owner(sd), authenticated, isd->s11_buf, isd->s11_len);
+	s11_reset(isd);
+	return sw ? sw : SS_SW_ERR_DATA;
+}
+
+/* GET DATA of SCP11 (7.2 to 7.4): 'BF21', '0083' (deprecated), 'FF33',
+ * 'FF34'; 0 for another tag */
+static uint16_t get_data_scp11(const struct sd_ref *sd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+{
+	uint16_t tag = (uint16_t)(cmd->p1 << 8 | cmd->p2);
+	int n;
+
+	if (tag != 0xBF21 && tag != 0xFF33 && tag != 0xFF34 && tag != 0x0083)
+		return 0;
+	n = ss_gp_scp11_get_data(scp11_owner(sd), tag, data, lc, cmd->rsp, rsp_room(cmd));
+	if (n == -1)
+		return SS_SW_ERR_REF_NOT_FOUND;
+	if (n == -2)
+		return SS_SW_ERR_MEMORY;
+	if (n < 0)
+		return SS_SW_ERR_DATA;
+	cmd->rsp_len = (size_t)n;
+	return SS_SW_OK;
+}
+
+/* PERFORM SECURITY OPERATION (7.5): the blocks of one certificate (P1 b8),
+ * then the certificate; it does not end a session */
+static uint16_t pso_scp11(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
+{
+	uint16_t sw;
+
+	if (chain_take(isd, cmd, &data, &lc, &sw)) {
+		if (sw != SS_SW_OK)
+			isd->pso.oce = isd->pso.chain = false;
+		return sw;
+	}
+	sw = ss_gp_scp11_pso(scp11_owner(&isd->sd), &isd->pso, cmd->p1 & 0x7F, cmd->p2, data, lc);
+	chain_reset(isd);
+	return sw;
+}
+
+/* MUTUAL AUTHENTICATE (SCP11a, 7.6) or INTERNAL AUTHENTICATE (SCP11b,
+ * 7.7): a new session with SCP03 secure messaging (Amendment D) on the
+ * session keys, the receipt its first MAC chaining value (5.3.2); any
+ * session before it ends */
+static uint16_t authenticate_scp11(struct isd_session *isd, struct ss_applet_cmd *cmd, int app)
+{
+	static struct ss_gp_scp11_session s;
+	struct ss_gp_scp11_ids ids;
+	uint8_t sin[16], sdin[16], owner[SS_GP_SCP11_ID_MAX];
+	int n;
+	uint16_t sw;
+
+	session_abort(isd);
+	memset(&ids, 0, sizeof(ids));
+	/* the SIN and SDIN: the ISD's IIN and CIN (GP 7.4.1.1) */
+	if (isd->sd.rec < 0) {
+		n = dm_iin(sin, sizeof(sin));
+		if (n > 0) {
+			ids.sin = sin;
+			ids.sin_len = (size_t)n;
+		}
+		n = dm_cin(sdin, sizeof(sdin));
+		if (n > 0) {
+			ids.sdin = sdin;
+			ids.sdin_len = (size_t)n;
+		}
+	}
+	/* the owner: the Application Provider Identifier of INSTALL [for
+	 * install] of the application (app, -1 for none) or else of the
+	 * security domain; the ISD's is its IIN */
+	n = app >= 0 ? ss_gp_scp11_owner_id((uint8_t)app, owner, sizeof(owner)) : -1;
+	if (n <= 0)
+		n = ss_gp_scp11_owner_id(scp11_owner(&isd->sd), owner, sizeof(owner));
+	if (n > 0) {
+		ids.owner = owner;
+		ids.owner_len = (size_t)n;
+	} else if (isd->sd.rec < 0) {
+		ids.owner = ids.sin;
+		ids.owner_len = ids.sin_len;
+	}
+	sw = ss_gp_scp11_authenticate(scp11_owner(&isd->sd), &isd->pso, cmd->ins, cmd->p1, cmd->p2, cmd->data, cmd->lc,
+				      &ids, &s, cmd->rsp, rsp_room(cmd), &cmd->rsp_len);
+	/* the OCE key of PERFORM SECURITY OPERATION is for one session */
+	isd->pso.oce = isd->pso.chain = false;
+	if (sw == SS_SW_OK) {
+		isd->scp.state = SS_SCP03_AUTHENTICATED;
+		isd->scp.security_level = s.level & 0x33;
+		isd->scp.key_len = s.key_len;
+		memcpy(isd->scp.s_enc, s.s_enc, sizeof(isd->scp.s_enc));
+		memcpy(isd->scp.s_mac, s.s_mac, sizeof(isd->scp.s_mac));
+		memcpy(isd->scp.s_rmac, s.s_rmac, sizeof(isd->scp.s_rmac));
+		memcpy(isd->scp.mcv, s.receipt, sizeof(isd->scp.mcv));
+		isd->scp.enc_counter = 0;
+		isd->scp11 = s.variant;
+		isd->scp11_level = s.level;
+		memcpy(isd->scp11_dek, s.s_dek, sizeof(isd->scp11_dek));
+		SS_LOGP(SADMIN, LINFO, "SCP11%c session open, security level %02x\n", s.variant, s.level);
+	}
+	ss_memzero(&s, sizeof(s));
+	ss_memzero(sin, sizeof(sin));
+	return sw;
+}
 
 static uint16_t put_key(struct isd_session *isd, struct ss_applet_cmd *cmd, const uint8_t *data, size_t lc)
 {
@@ -3437,16 +3711,21 @@ static uint16_t put_key(struct isd_session *isd, struct ss_applet_cmd *cmd, cons
 	 * key of Delegated Management (11.8.2.3.3) */
 	if (isd->chain_buf || (cmd->p1 & 0x80)) {
 		if (!isd->chain_buf && (lc < 2 || (data[0] != KVN_TOKEN && data[0] != KVN_RECEIPT)) &&
-		    !curve_data(data, lc))
+		    !curve_data(data, lc) && !scp11_key_data(cmd, data, lc))
 			return SS_SW_ERR_P1P2_INCORRECT;
 		if (chain_take(isd, cmd, &data, &lc, &sw))
 			return sw;
-		sw = curve_data(data, lc) ? put_key_curve(isd, cmd, data, lc) : put_key_asym(isd, cmd, data, lc);
+		sw = scp11_key_data(cmd, data, lc) ? put_key_scp11(isd, cmd, data, lc) :
+		     curve_data(data, lc)	   ? put_key_curve(isd, cmd, data, lc) :
+						     put_key_asym(isd, cmd, data, lc);
 		chain_reset(isd);
 		return sw;
 	}
 	if (lc < 1)
 		return SS_SW_ERR_LENGTH;
+	/* the keys of SCP11 */
+	if (scp11_key_data(cmd, data, lc))
+		return put_key_scp11(isd, cmd, data, lc);
 	/* ECC curve parameters under a key parameter reference */
 	if (curve_data(data, lc))
 		return put_key_curve(isd, cmd, data, lc);
@@ -3538,10 +3817,8 @@ static uint16_t put_key(struct isd_session *isd, struct ss_applet_cmd *cmd, cons
 		isd->dek_des = keyset_des(&cur);
 		ss_memzero(&cur, sizeof(cur));
 	} else if (isd->scp02.state != SS_SCP02_AUTHENTICATED) {
-		if (ks_read(key_sd(isd), isd->key_rec, &cur) < 0)
+		if (session_keyset(isd, &session_keys) < 0)
 			return SS_SW_ERR_MEMORY;
-		keyset_to_keys(&session_keys, &cur);
-		ss_memzero(&cur, sizeof(cur));
 	}
 
 	memset(&ks, 0, sizeof(ks));
@@ -3676,6 +3953,49 @@ static void install_params(const uint8_t *params, size_t len, const uint8_t **c9
 	}
 }
 
+/* The Application Provider Identifier ('5F20' in the CRT 'B6') of install
+ * parameters (11.5.2.3.7), which tells the owner of the instance
+ * (Amendment F 4.7); its length, 0 for none */
+static size_t install_apid(const uint8_t *params, size_t len, const uint8_t **apid)
+{
+	size_t pos = 0, l, h, p, bl;
+	const uint8_t *b;
+
+	*apid = NULL;
+	while (pos + 2 <= len) {
+		l = params[pos + 1];
+		h = 2;
+		if (l == 0x81 && pos + 3 <= len) {
+			l = params[pos + 2];
+			h = 3;
+		}
+		if (pos + h + l > len)
+			return 0;
+		if (params[pos] != 0xB6) {
+			pos += h + l;
+			continue;
+		}
+		b = params + pos + h;
+		bl = l;
+		for (p = 0; p + 2 <= bl;) {
+			size_t th = b[p] == 0x5F ? 2 : 1, vl;
+
+			if (p + th + 1 > bl || b[p + th] > 0x7F)
+				return 0;
+			vl = b[p + th];
+			if (p + th + 1 + vl > bl)
+				return 0;
+			if (th == 2 && b[p + 1] == 0x20) {
+				*apid = b + p + 3;
+				return vl;
+			}
+			p += th + 1 + vl;
+		}
+		return 0;
+	}
+	return 0;
+}
+
 static bool aid_len_valid(size_t len)
 {
 	return len >= 5 && len <= SS_APPLET_AID_MAX;
@@ -3739,8 +4059,8 @@ static uint16_t install_for_install(struct ss_context *ctx, const struct sd_ref 
 	size_t len[6], pos[6];
 	const struct ss_applet_module *m;
 	struct ss_applet_instance inst;
-	const uint8_t *c9;
-	size_t c9_len;
+	const uint8_t *c9, *apid;
+	size_t c9_len, apid_len;
 	uint8_t cf[IMPLICIT_MAX], priv[3] = { 0 };
 	uint16_t sw;
 	int n, i, cf_n;
@@ -3828,6 +4148,7 @@ static uint16_t install_for_install(struct ss_context *ctx, const struct sd_ref 
 	if (sw != SS_SW_OK)
 		return sw;
 	install_params(val[4], len[4], &c9, &c9_len);
+	apid_len = install_apid(val[4], len[4], &apid);
 
 	/* the instance and its toolkit and file access parameters are
 	 * registered first: the application may use them while it installs
@@ -3844,6 +4165,8 @@ static uint16_t install_for_install(struct ss_context *ctx, const struct sd_ref 
 	sw = ss_applet_registry_write(i, &inst) < 0 ? SS_SW_ERR_MEMORY : ss_cat_re_install(i, val[4], len[4]);
 	if (sw == SS_SW_OK)
 		sw = ss_fv_install(i, val[4], len[4]);
+	if (sw == SS_SW_OK && apid_len)
+		sw = ss_gp_scp11_set_owner_id((uint8_t)i, apid, apid_len);
 	if (sw == SS_SW_OK && m->ops->install_full)
 		sw = m->ops->install_full(val[1], len[1], val[2], len[2], val[3], len[3], val[4], len[4]);
 	else if (sw == SS_SW_OK && m->ops->install)
@@ -3854,6 +4177,8 @@ static uint16_t install_for_install(struct ss_context *ctx, const struct sd_ref 
 		ss_cat_re_uninstall(ctx, i);
 		ss_fv_uninstall(i);
 		implicit_clear((unsigned int)i);
+		if (apid_len)
+			ss_gp_scp11_forget((uint8_t)i);
 		ss_applet_registry_write(i, NULL);
 		return sw ? sw : SS_SW_ERR_UNKNOWN;
 	}
@@ -4208,10 +4533,8 @@ static uint16_t store_keys(struct isd_session *isd, const struct sd_ref *target,
 	if (isd->remote) {
 		/* the DEK by key, below */
 	} else if (isd->scp02.state != SS_SCP02_AUTHENTICATED) {
-		if (isd->key_rec < 0 || ks_read(key_sd(isd), (unsigned int)isd->key_rec, &cur) < 0)
+		if (session_keyset(isd, &session_keys) < 0)
 			return SS_SW_ERR_CONDITIONS;
-		keyset_to_keys(&session_keys, &cur);
-		ss_memzero(&cur, sizeof(cur));
 	}
 	keys[0] = isd->store_ks.enc;
 	keys[1] = isd->store_ks.mac;
@@ -4456,12 +4779,9 @@ static int session_dek_keys(const struct isd_session *isd, struct ss_scp03_keys 
 		return -1;
 	if (isd->scp02.state == SS_SCP02_AUTHENTICATED)
 		return 0;
-	if (isd->scp.state != SS_SCP03_AUTHENTICATED || isd->key_rec < 0 ||
-	    ks_read(key_sd(isd), (unsigned int)isd->key_rec, &cur) < 0)
+	if (isd->scp.state != SS_SCP03_AUTHENTICATED)
 		return -1;
-	keyset_to_keys(keys, &cur);
-	ss_memzero(&cur, sizeof(cur));
-	return 0;
+	return session_keyset(isd, keys);
 }
 
 /* DGI '00B9' of SK.CASD.CT in the CRT format (GP 11.11.4.2.1.3, Amendment
@@ -4814,6 +5134,10 @@ static uint16_t store_data(struct isd_session *isd, struct ss_applet_cmd *cmd, u
 		if ((cmd->p1 & 0x18) != 0x08 && (isd->admin_total || (lc && data[0] == TAG_ADMIN_PARAMS)))
 			return admin_params_block(isd, &isd->sd, cmd, data, lc);
 		isd->admin_total = 0;
+		/* the objects of SCP11 in the BER-TLV format (Amendment F
+		 * 7.8 to 7.10) */
+		if ((cmd->p1 & 0x18) == 0x10 && (isd->s11_buf || (lc && data[0] == 0xA6)))
+			return store_scp11(isd, &isd->sd, cmd, data, lc);
 		if (confidential_store(isd, &isd->sd, cmd, data, lc, &sw) == 0)
 			return sw;
 		/* keys of the security domain itself (11.11.4.1) */
@@ -4834,6 +5158,8 @@ static uint16_t store_data(struct isd_session *isd, struct ss_applet_cmd *cmd, u
 		 * CASD, or keys */
 		if ((cmd->p1 & 0x18) != 0x08 && (isd->admin_total || (lc && data[0] == TAG_ADMIN_PARAMS)))
 			sw = admin_params_block(isd, &target, cmd, data, lc);
+		else if ((cmd->p1 & 0x18) == 0x10 && (isd->s11_buf || (lc && data[0] == 0xA6)))
+			sw = store_scp11(isd, &target, cmd, data, lc);
 		else if (confidential_store(isd, &target, cmd, data, lc, &sw) != 0)
 			sw = store_keys(isd, &target, cmd, data, lc);
 		if ((cmd->p1 & 0x80) || sw != SS_SW_OK)
@@ -5414,6 +5740,7 @@ static uint16_t delete_instance(struct ss_applet_session *s, int idx, const stru
 	ss_cat_re_uninstall(s->ctx, idx);
 	ss_fv_uninstall(idx);
 	implicit_clear((unsigned int)idx);
+	ss_gp_scp11_forget((uint8_t)idx);
 	if (ss_applet_registry_write(idx, NULL) < 0)
 		return SS_SW_ERR_MEMORY;
 	SS_LOGP(SADMIN, LINFO, "application %s deleted\n", ss_hexdump(inst->aid, inst->aid_len));
@@ -5444,6 +5771,22 @@ static uint16_t delete_key(struct isd_session *isd, const uint8_t *data, size_t 
 		else
 			kvn = data[pos + 2];
 		pos += 3;
+	}
+	/* the keys of SCP11 with what is linked to them (Amendment F 7.8 to
+	 * 7.10) */
+	if (kid >= 0 && ss_gp_scp11_kid((uint8_t)kid) && pos == lc) {
+		int n = ss_gp_scp11_delete_key(scp11_owner(&isd->sd), kvn, kid);
+
+		return n < 0 ? SS_SW_ERR_MEMORY : n ? SS_SW_OK : SS_SW_ERR_REF_NOT_FOUND;
+	}
+	if (kid < 0 && kvn >= 0 && pos == lc) {
+		int n = ss_gp_scp11_delete_key(scp11_owner(&isd->sd), kvn, -1);
+
+		if (n < 0)
+			return SS_SW_ERR_MEMORY;
+		if (n && keyset_find(&isd->sd, (uint8_t)kvn, &ks) < 0)
+			return SS_SW_OK;
+		ss_memzero(&ks, sizeof(ks));
 	}
 	if (pos != lc || kvn < 0 || (kid >= 0 && kid != KID_ENC))
 		return SS_SW_ERR_DATA;
@@ -5741,7 +6084,29 @@ struct app_sc {
 	/* compulsory session security level, 0 for none */
 	uint8_t compulsory;
 	struct isd_session isd;
+	/* a GET DATA response of SCP11 longer than 256 bytes: the rest for
+	 * GET RESPONSE (Amendment F 4.7) */
+	uint8_t *gr_buf;
+	size_t gr_len, gr_off;
 };
+
+static void sc_gr_reset(struct app_sc *sc)
+{
+	if (sc->gr_buf)
+		SS_FREE(sc->gr_buf);
+	sc->gr_buf = NULL;
+	sc->gr_len = sc->gr_off = 0;
+}
+
+static void sc_free(struct app_sc *sc)
+{
+	sc_gr_reset(sc);
+	dgi_reset(&sc->isd);
+	chain_reset(&sc->isd);
+	s11_reset(&sc->isd);
+	ss_memzero(sc, sizeof(*sc));
+	SS_FREE(sc);
+}
 
 static struct app_sc *app_sc[SC_CHANNELS];
 
@@ -5772,6 +6137,9 @@ static struct app_sc *sc_get(uint8_t channel, const uint8_t *aid, size_t aid_len
 		memcpy(sc->aid, aid, aid_len);
 		sc->aid_len = (uint8_t)aid_len;
 		sd_of_app(&sc->isd.sd, aid, aid_len);
+		sc->isd.pso.oce = sc->isd.pso.chain = false;
+		chain_reset(&sc->isd);
+		sc_gr_reset(sc);
 	}
 	if (!sc && make) {
 		sc = SS_ALLOC(struct app_sc);
@@ -5799,6 +6167,10 @@ static uint8_t sc_level(const struct app_sc *sc)
 {
 	if (!sc_open(sc))
 		return 0;
+	/* SCP11: ANY_AUTHENTICATED or AUTHENTICATED, none for SCP11b
+	 * (Amendment F 4.7) */
+	if (sc->isd.scp11)
+		return sc->isd.scp11_level;
 	return SC_AUTHENTICATED | (sc->isd.scp.state == SS_SCP03_AUTHENTICATED ? sc->isd.scp.security_level :
 										 sc->isd.scp02.security_level);
 }
@@ -5860,6 +6232,80 @@ static uint16_t sc_rmac_command(struct app_sc *sc, uint8_t channel, const uint8_
 	return sw;
 }
 
+/* SCP11 through processSecurity() (Amendment F 4.7): PERFORM SECURITY
+ * OPERATION, MUTUAL and INTERNAL AUTHENTICATE, GET DATA of SCP11 ('6A88' for
+ * other data) and GET RESPONSE for the rest of a response longer than 256
+ * bytes ('61xx' with the next 256 bytes) */
+static uint16_t sc_scp11_command(struct app_sc *sc, struct ss_applet_cmd *cmd, const uint8_t *aid, size_t aid_len)
+{
+	static uint8_t out[S11_DATA_MAX];
+	uint8_t data[256];
+	size_t lc = cmd->lc, n;
+	uint16_t sw;
+	struct ss_applet_instance inst;
+	int idx;
+
+	memcpy(data, cmd->data, lc);
+	if (cmd->ins == 0xC0) {
+		if (!sc->gr_buf || sc->gr_off >= sc->gr_len)
+			return SS_SW_ERR_CONDITIONS;
+		if (cmd->p1 || cmd->p2 || lc)
+			return SS_SW_ERR_P1P2_INCORRECT;
+		n = sc->gr_len - sc->gr_off;
+		goto chunk;
+	}
+	sc_gr_reset(sc);
+	if (cmd->ins == INS_GET_DATA)
+		sc->isd.pso.oce = sc->isd.pso.chain = false;
+	cmd->rsp = out;
+	cmd->rsp_max = sizeof(out);
+	cmd->rsp_len = 0;
+	if (cmd->ins == INS_GET_DATA) {
+		sw = get_data_scp11(&sc->isd.sd, cmd, data, lc);
+		if (!sw)
+			return SS_SW_ERR_REF_NOT_FOUND;
+	} else if (cmd->ins == INS_PSO) {
+		/* in a session with C-MAC, with its secure messaging */
+		if (sc_open(sc) && sc->isd.scp.state == SS_SCP03_AUTHENTICATED &&
+		    (sc->isd.scp.security_level & SCP03_SL_CMAC) &&
+		    (!ss_apdu_cla_sm(cmd->cla) ||
+		     ss_scp03_unwrap(&sc->isd.scp, cmd->cla, cmd->ins, cmd->p1, cmd->p2, data, &lc) < 0)) {
+			sc_abort(sc);
+			return SS_SW_ERR_SECURITY_STATUS;
+		}
+		sw = pso_scp11(&sc->isd, cmd, data, lc);
+	} else {
+		sw = authenticate_scp11(&sc->isd, cmd,
+					(idx = ss_applet_registry_find(aid, aid_len, &inst)) >= 0 ? idx : -1);
+		if (sw == SS_SW_OK)
+			sc->compulsory = sc_level(sc);
+	}
+	ss_memzero(data, sizeof(data));
+	if (sw != SS_SW_OK || cmd->rsp_len <= 256)
+		return sw;
+	/* the rest of a long response */
+	sc->gr_buf = SS_ALLOC_N(cmd->rsp_len);
+	if (!sc->gr_buf) {
+		cmd->rsp_len = 0;
+		return SS_SW_ERR_MEMORY;
+	}
+	memcpy(sc->gr_buf, out, cmd->rsp_len);
+	sc->gr_len = cmd->rsp_len;
+	sc->gr_off = 0;
+	n = sc->gr_len;
+chunk:
+	cmd->rsp = sc->gr_buf + sc->gr_off;
+	if (n <= 256) {
+		cmd->rsp_len = n;
+		sc->gr_off = sc->gr_len;
+		return SS_SW_OK;
+	}
+	cmd->rsp_len = 256;
+	sc->gr_off += 256;
+	n -= 256;
+	return (uint16_t)(0x6100 | (n >= 256 ? 0 : n));
+}
+
 uint16_t ss_gp_sc_process(uint8_t channel, const uint8_t *aid, size_t aid_len, const uint8_t *apdu, size_t len,
 			  uint8_t *rsp, size_t rsp_max, size_t *rsp_len)
 {
@@ -5868,14 +6314,17 @@ uint16_t ss_gp_sc_process(uint8_t channel, const uint8_t *aid, size_t aid_len, c
 	uint8_t out[64];
 	uint16_t sw;
 	size_t lc;
+	bool scp11;
 
 	*rsp_len = 0;
 	if (len < 4)
 		return SS_SW_ERR_LENGTH;
 	if (!(apdu[0] & 0x80))
 		return SS_SW_ERR_CLA;
+	scp11 = apdu[1] == INS_PSO || apdu[1] == INS_INTERNAL_AUTHENTICATE || apdu[1] == INS_GET_DATA ||
+		apdu[1] == 0xC0 || (apdu[1] == INS_EXTERNAL_AUTHENTICATE && apdu[3] != 0x00);
 	if (apdu[1] != INS_INITIALIZE_UPDATE && apdu[1] != INS_EXTERNAL_AUTHENTICATE && apdu[1] != INS_BEGIN_RMAC &&
-	    apdu[1] != INS_END_RMAC)
+	    apdu[1] != INS_END_RMAC && !scp11)
 		return SS_SW_ERR_INS;
 	lc = len > 4 ? apdu[4] : 0;
 	if (len != (lc ? 5 + lc : len) || (len > 5 && len != 5 + lc))
@@ -5895,6 +6344,16 @@ uint16_t ss_gp_sc_process(uint8_t channel, const uint8_t *aid, size_t aid_len, c
 	cmd.lc = lc;
 	cmd.rsp = out;
 	cmd.rsp_max = sizeof(out);
+	if (scp11) {
+		sw = sc_scp11_command(sc, &cmd, aid, aid_len);
+		if (cmd.rsp_len > rsp_max)
+			return SS_SW_ERR_MEMORY;
+		memcpy(rsp, cmd.rsp, cmd.rsp_len);
+		*rsp_len = cmd.rsp_len;
+		return sw;
+	}
+	sc_gr_reset(sc);
+	sc->isd.pso.oce = sc->isd.pso.chain = false;
 	if (cmd.ins == INS_INITIALIZE_UPDATE)
 		sw = initialize_update(&sc->isd, &cmd, cmd.data, lc);
 	else
@@ -6006,7 +6465,6 @@ int ss_gp_sc_wrap(uint8_t channel, const uint8_t *aid, size_t aid_len, uint8_t *
 /* the sensitive data of the session with its DEK */
 int ss_gp_sc_crypt(uint8_t channel, const uint8_t *aid, size_t aid_len, bool encrypt, uint8_t *data, size_t len)
 {
-	struct keyset_rec ks;
 	struct ss_scp03_keys keys;
 	struct app_sc *sc;
 	uint16_t sw;
@@ -6026,11 +6484,9 @@ int ss_gp_sc_crypt(uint8_t channel, const uint8_t *aid, size_t aid_len, bool enc
 	}
 	if (len % SCP03_BLOCK)
 		return -SS_SW_ERR_LENGTH;
-	if (sc->isd.key_rec < 0 || ks_read(&sc->isd.sd, (unsigned int)sc->isd.key_rec, &ks) < 0)
+	if (session_keyset(&sc->isd, &keys) < 0)
 		return -SS_SW_ERR_CONDITIONS;
-	keyset_to_keys(&keys, &ks);
 	rc = encrypt ? ss_scp03_dek_encrypt(&keys, data, len) : ss_scp03_dek_decrypt(&keys, data, len);
-	ss_memzero(&ks, sizeof(ks));
 	ss_memzero(&keys, sizeof(keys));
 	return rc < 0 ? -SS_SW_ERR_SECURITY_STATUS : (int)len;
 }
@@ -6052,7 +6508,8 @@ int ss_gp_sc_set_level(uint8_t channel, const uint8_t *aid, size_t aid_len, uint
 	if (!sc && sw != SS_SW_OK)
 		return -sw;
 	cur = sc_level(sc);
-	if (!cur)
+	/* not in an SCP11 session: no SecureChannelx (Amendment F 4.7) */
+	if (!cur || sc->isd.scp11)
 		return -SS_SW_ERR_CONDITIONS;
 	/* not below the compulsory level; R-MAC and R-ENCRYPTION with SCP03 */
 	if ((want & sc->compulsory & 0x33) != (sc->compulsory & 0x33) ||
@@ -6076,8 +6533,7 @@ void ss_gp_sc_end(uint8_t channel)
 {
 	if (channel >= SC_CHANNELS || !app_sc[channel])
 		return;
-	ss_memzero(app_sc[channel], sizeof(struct app_sc));
-	SS_FREE(app_sc[channel]);
+	sc_free(app_sc[channel]);
 	app_sc[channel] = NULL;
 }
 
@@ -6089,8 +6545,7 @@ void ss_gp_sc_reset(uint8_t channel, const uint8_t *aid, size_t aid_len)
 	sc = sc_get(channel, aid, aid_len, false, &sw);
 	if (!sc)
 		return;
-	ss_memzero(sc, sizeof(*sc));
-	SS_FREE(sc);
+	sc_free(sc);
 	app_sc[channel] = NULL;
 }
 
@@ -6165,8 +6620,23 @@ uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cm
 	if (!(cla & 0x80) && !(cla == 0x00 && cmd->ins == INS_GET_DATA))
 		return SS_SW_ERR_CLA;
 
+	/* SCP11: MUTUAL AUTHENTICATE has a P2 other than '00' (Amendment F
+	 * 7.6.2); it and INTERNAL AUTHENTICATE end any session on the logical
+	 * channel and may open a new one */
+	if ((cmd->ins == INS_EXTERNAL_AUTHENTICATE && cmd->p2 != 0x00) || cmd->ins == INS_INTERNAL_AUTHENTICATE) {
+		if (sm || (s->ctx && s->ctx->remote_admin) || ss_gp_card_lifecycle() == SS_GP_CARD_TERMINATED) {
+			session_abort(isd);
+			isd->pso.oce = isd->pso.chain = false;
+			return sm ? SS_SW_ERR_SECURITY_STATUS : SS_SW_ERR_CONDITIONS;
+		}
+		return authenticate_scp11(isd, cmd, -1);
+	}
 	if (cmd->ins == INS_EXTERNAL_AUTHENTICATE)
 		return external_authenticate(isd, cmd);
+	/* PK.OCE.ECKA is for the MUTUAL AUTHENTICATE right after PERFORM
+	 * SECURITY OPERATION (Amendment F 4.1) */
+	if (cmd->ins != INS_PSO)
+		isd->pso.oce = isd->pso.chain = false;
 
 	/* Only EXTERNAL AUTHENTICATE may follow INITIALIZE UPDATE */
 	if (isd->scp.state == SS_SCP03_INITIATED || isd->scp02.state == SS_SCP02_INITIATED)
@@ -6246,6 +6716,10 @@ uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cm
 	case INS_END_RMAC:
 		sw = end_rmac(isd, cmd, lc);
 		break;
+	case INS_PSO:
+		/* no SCP11 by remote application management */
+		sw = isd->remote ? SS_SW_ERR_INS : pso_scp11(isd, cmd, data, lc);
+		break;
 	case INS_GET_STATUS:
 	case INS_PUT_KEY:
 	case INS_INSTALL:
@@ -6255,6 +6729,12 @@ uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cm
 	case INS_STORE_DATA:
 		/* card content management: only in a session with C-MAC */
 		if (!protected_cmd) {
+			sw = SS_SW_ERR_SECURITY_STATUS;
+			break;
+		}
+		/* with the Security Level AUTHENTICATED (GP table 11-2): not
+		 * ANY_AUTHENTICATED of SCP11a, nor SCP11b (Amendment F 4.7) */
+		if (isd->scp11 && !(isd->scp11_level & SC_LEVEL_AUTHENTICATED)) {
 			sw = SS_SW_ERR_SECURITY_STATUS;
 			break;
 		}

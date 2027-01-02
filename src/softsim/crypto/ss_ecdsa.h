@@ -35,3 +35,15 @@ bool ss_ecdsa_verify(const struct ss_curve *c, const uint8_t *q, size_t q_len, c
  * (2 order lengths) in sig, its length, -1 on an error */
 int ss_ecdsa_sign(const struct ss_curve *c, const uint8_t *d, size_t d_len, const uint8_t *h, size_t h_len,
 		  uint8_t *sig, ss_mpi_rng rng, void *arg);
+
+/* The public key (uncompressed, 1 + 2 p_len bytes) of a private key d; its
+ * length, -1 on an error */
+int ss_ec_public(const struct ss_curve *c, const uint8_t *d, size_t d_len, uint8_t *q);
+/* A key pair: d (order length bytes) a random value below the order and not
+ * zero, q its public key (uncompressed); the length of q, -1 on an error */
+int ss_ec_keygen(const struct ss_curve *c, uint8_t *d, uint8_t *q, ss_mpi_rng rng, void *arg);
+/* ECKA (BSI TR-03111 4.3.1): the shared secret value Z (p_len bytes, the x
+ * coordinate of [d h^-1 mod n][h]Q) of the private key d and the public key
+ * q (checked on the curve); its length, -1 on an error or the point at
+ * infinity */
+int ss_ecka(const struct ss_curve *c, const uint8_t *d, size_t d_len, const uint8_t *q, size_t q_len, uint8_t *z);

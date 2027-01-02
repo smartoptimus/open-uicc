@@ -61,8 +61,8 @@ ENC31, MAC31, DEK31 = bytes(range(0x70, 0x80)), bytes(range(0x80, 0x90)), bytes(
 ENC32, MAC32, DEK32 = bytes(range(0xA0, 0xC0)), bytes(range(0xC0, 0xE0)), bytes(range(0xE0, 0x100))
 ENC21, MAC21, DEK21 = bytes.fromhex("0123456789abcdeffedcba9876543210"), bytes(range(0x11, 0x21)), bytes(16)
 # card recognition data of the card (GP H.2)
-CRD = bytes.fromhex("733c06072a864886fc6b01600c060a2a864886fc6b02020301630906072a864886fc6b03"
-                    "640b06092a864886fc6b040370640b06092a864886fc6b040235")
+CRD = bytes.fromhex("734906072a864886fc6b01600c060a2a864886fc6b02020301630906072a864886fc6b03"
+                    "640b06092a864886fc6b040370640b06092a864886fc6b040235640b06092a864886fc6b04110b")
 
 
 # ------------------------------------------------------------- DES, SCP02

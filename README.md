@@ -187,6 +187,17 @@ What the card does
   LOAD, DELETE, SET STATUS, PUT KEY (AES and DES key sets, OTA key sets); SCP02 (option
   `35`: C-MAC, C-DECRYPTION, R-MAC from EXTERNAL AUTHENTICATE or BEGIN/END R-MAC SESSION) with DES key sets, also on the OTA key sets; SCP03 (Amendment D) in S8 mode (8-byte
   cryptograms and MACs; not S16) with AES-128/192/256 and all security levels.
+- SCP11a and SCP11b (Amendment F v1.4, "i" `0B` in the card recognition data) for the ISD
+  and, through the SecureChannel (processSecurity()), for applications: PK.CA-KLOC.ECDSA (KID
+  `10`, `20`-`2F`) and SK.SD.ECKA (KID `11`, `13`) by PUT KEY on any curve of the ISD, the
+  certificate store, CA-KLOC and CA-KLCC identifiers and allowlists by STORE DATA (GET DATA
+  `BF21`, `0083`, `FF33`, `FF34`), PERFORM SECURITY OPERATION with GP certificates and
+  certificate chains, MUTUAL and INTERNAL AUTHENTICATE (ECKA of BSI TR-03111, the X9.63
+  KDF with SHA-256, the receipt), then SCP03 secure messaging on the session keys and the
+  S-DEK; AUTHENTICATED for the owner (the ISD's IIN, an application's Application Provider
+  Identifier of INSTALL `B6`/`5F20`), ANY_AUTHENTICATED otherwise, card content management
+  only AUTHENTICATED (table 11-2). Not: SCP11c, the `BF20` authorizations, a persistent
+  PK.OCE.ECKA, X.509 certificates, static Key-DEKs (KID `12`, `14`).
 - Supplementary Security Domains (Card Specification v2.3.1 7.2): instances of the built-in
   security domain module (`A000000151535041`) with their own SCP02/SCP03 key sets, first
   loaded by their parent with INSTALL [for personalization] and STORE DATA (DGI `00B9`,

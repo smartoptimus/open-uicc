@@ -22,7 +22,7 @@ AES (GET DATA): a script: TERMINAL RESPONSE: 91d7
 AES (GET DATA): POST with the response string: SEND DATA: 9000
 AES (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
 AES (GET DATA): POST with the response string: SEND DATA: 9000
-AES (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+AES (GET DATA): POST with the response string: TERMINAL RESPONSE: 9122
 AES (GET DATA): POST with the response string: SEND DATA: 9000
 AES (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
 AES: 204, the end: Data available: 910e
@@ -105,7 +105,7 @@ ISD's parameters (GET DATA): a script: TERMINAL RESPONSE: 91d7
 ISD's parameters (GET DATA): POST with the response string: SEND DATA: 9000
 ISD's parameters (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
 ISD's parameters (GET DATA): POST with the response string: SEND DATA: 9000
-ISD's parameters (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+ISD's parameters (GET DATA): POST with the response string: TERMINAL RESPONSE: 9122
 ISD's parameters (GET DATA): POST with the response string: SEND DATA: 9000
 ISD's parameters (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
 ISD's parameters: 204, the end: Data available: 910e
@@ -167,7 +167,7 @@ new PSK (GET DATA): a script: TERMINAL RESPONSE: 910e
 new PSK (GET DATA): a script: RECEIVE DATA: 9000
 new PSK (GET DATA): a script: TERMINAL RESPONSE: 91d7
 new PSK (GET DATA): POST with the response string: SEND DATA: 9000
-new PSK (GET DATA): POST with the response string: TERMINAL RESPONSE: 91ca
+new PSK (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
 new PSK (GET DATA): POST with the response string: SEND DATA: 9000
 new PSK (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
 new PSK: 204, the end: Data available: 910e
@@ -202,7 +202,7 @@ retry after OPEN CHANNEL failed (GET DATA): a script: TERMINAL RESPONSE: 91d7
 retry after OPEN CHANNEL failed (GET DATA): POST with the response string: SEND DATA: 9000
 retry after OPEN CHANNEL failed (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
 retry after OPEN CHANNEL failed (GET DATA): POST with the response string: SEND DATA: 9000
-retry after OPEN CHANNEL failed (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+retry after OPEN CHANNEL failed (GET DATA): POST with the response string: TERMINAL RESPONSE: 9122
 retry after OPEN CHANNEL failed (GET DATA): POST with the response string: SEND DATA: 9000
 retry after OPEN CHANNEL failed (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
 retry after OPEN CHANNEL failed: 204, the end: Data available: 910e
@@ -235,7 +235,7 @@ resume after the link dropped (GET DATA): a script: TERMINAL RESPONSE: 91d7
 resume after the link dropped (GET DATA): POST with the response string: SEND DATA: 9000
 resume after the link dropped (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
 resume after the link dropped (GET DATA): POST with the response string: SEND DATA: 9000
-resume after the link dropped (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+resume after the link dropped (GET DATA): POST with the response string: TERMINAL RESPONSE: 9122
 resume after the link dropped (GET DATA): POST with the response string: SEND DATA: 9000
 resume after the link dropped (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
 resume after the link dropped: Channel status, link dropped: 910b
@@ -259,7 +259,7 @@ resume after the link dropped: server ChangeCipherSpec, Finished: TERMINAL RESPO
 resume after the link dropped: request: SEND DATA: 9000
 resume after the link dropped: request: TERMINAL RESPONSE: 91d7
 resume after the link dropped: request: SEND DATA: 9000
-resume after the link dropped: request: TERMINAL RESPONSE: 9132
+resume after the link dropped: request: TERMINAL RESPONSE: 9142
 resume after the link dropped: request: SEND DATA: 9000
 resume after the link dropped: request: TERMINAL RESPONSE: 9000
 resume after the link dropped: 204, the end: Data available: 910e
@@ -357,7 +357,7 @@ PSK of STORE DATA (GET DATA): a script: TERMINAL RESPONSE: 910e
 PSK of STORE DATA (GET DATA): a script: RECEIVE DATA: 9000
 PSK of STORE DATA (GET DATA): a script: TERMINAL RESPONSE: 91d7
 PSK of STORE DATA (GET DATA): POST with the response string: SEND DATA: 9000
-PSK of STORE DATA (GET DATA): POST with the response string: TERMINAL RESPONSE: 91ca
+PSK of STORE DATA (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
 PSK of STORE DATA (GET DATA): POST with the response string: SEND DATA: 9000
 PSK of STORE DATA (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
 PSK of STORE DATA: 204, the end: Data available: 910e
@@ -440,7 +440,7 @@ record_overflow: a script, long padding: TERMINAL RESPONSE: 91d7
 record_overflow: POST with the response string: SEND DATA: 9000
 record_overflow: POST with the response string: TERMINAL RESPONSE: 91d7
 record_overflow: POST with the response string: SEND DATA: 9000
-record_overflow: POST with the response string: TERMINAL RESPONSE: 9112
+record_overflow: POST with the response string: TERMINAL RESPONSE: 9122
 record_overflow: POST with the response string: SEND DATA: 9000
 record_overflow: POST with the response string: TERMINAL RESPONSE: 9000
 record_overflow: 1025 bytes of plaintext: Data available: 910e
@@ -765,7 +765,7 @@ application's request (GET DATA): a script: TERMINAL RESPONSE: 91d7
 application's request (GET DATA): POST with the response string: SEND DATA: 9000
 application's request (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
 application's request (GET DATA): POST with the response string: SEND DATA: 9000
-application's request (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+application's request (GET DATA): POST with the response string: TERMINAL RESPONSE: 9122
 application's request (GET DATA): POST with the response string: SEND DATA: 9000
 application's request (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
 application's request: 204, the end: Data available: 910e
@@ -799,7 +799,7 @@ TLS session with an ID (GET DATA): a script: TERMINAL RESPONSE: 91d7
 TLS session with an ID (GET DATA): POST with the response string: SEND DATA: 9000
 TLS session with an ID (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
 TLS session with an ID (GET DATA): POST with the response string: SEND DATA: 9000
-TLS session with an ID (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+TLS session with an ID (GET DATA): POST with the response string: TERMINAL RESPONSE: 9122
 TLS session with an ID (GET DATA): POST with the response string: SEND DATA: 9000
 TLS session with an ID (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
 TLS session with an ID: 204, the end: Data available: 910e
@@ -829,7 +829,7 @@ TLS session resumed (GET DATA): a script: TERMINAL RESPONSE: 91d7
 TLS session resumed (GET DATA): POST with the response string: SEND DATA: 9000
 TLS session resumed (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
 TLS session resumed (GET DATA): POST with the response string: SEND DATA: 9000
-TLS session resumed (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+TLS session resumed (GET DATA): POST with the response string: TERMINAL RESPONSE: 9122
 TLS session resumed (GET DATA): POST with the response string: SEND DATA: 9000
 TLS session resumed (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
 TLS session resumed: 204, the end: Data available: 910e
@@ -862,7 +862,7 @@ TLS session not resumed (GET DATA): a script: TERMINAL RESPONSE: 91d7
 TLS session not resumed (GET DATA): POST with the response string: SEND DATA: 9000
 TLS session not resumed (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
 TLS session not resumed (GET DATA): POST with the response string: SEND DATA: 9000
-TLS session not resumed (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+TLS session not resumed (GET DATA): POST with the response string: TERMINAL RESPONSE: 9122
 TLS session not resumed (GET DATA): POST with the response string: SEND DATA: 9000
 TLS session not resumed (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
 TLS session not resumed: 204, the end: Data available: 910e
@@ -907,7 +907,7 @@ TLS session after the fatal alert (GET DATA): a script: TERMINAL RESPONSE: 91d7
 TLS session after the fatal alert (GET DATA): POST with the response string: SEND DATA: 9000
 TLS session after the fatal alert (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
 TLS session after the fatal alert (GET DATA): POST with the response string: SEND DATA: 9000
-TLS session after the fatal alert (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+TLS session after the fatal alert (GET DATA): POST with the response string: TERMINAL RESPONSE: 9122
 TLS session after the fatal alert (GET DATA): POST with the response string: SEND DATA: 9000
 TLS session after the fatal alert (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
 TLS session after the fatal alert: 204, the end: Data available: 910e
@@ -945,7 +945,7 @@ SCP81 beside the PUSH channel (GET DATA): a script: TERMINAL RESPONSE: 91d7
 SCP81 beside the PUSH channel (GET DATA): POST with the response string: SEND DATA: 9000
 SCP81 beside the PUSH channel (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
 SCP81 beside the PUSH channel (GET DATA): POST with the response string: SEND DATA: 9000
-SCP81 beside the PUSH channel (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+SCP81 beside the PUSH channel (GET DATA): POST with the response string: TERMINAL RESPONSE: 9122
 SCP81 beside the PUSH channel (GET DATA): POST with the response string: SEND DATA: 9000
 SCP81 beside the PUSH channel (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
 SCP81 beside the PUSH channel: 204, the end: Data available: 910e
@@ -981,7 +981,7 @@ TLS session with an ID for resumption (GET DATA): a script: TERMINAL RESPONSE: 9
 TLS session with an ID for resumption (GET DATA): POST with the response string: SEND DATA: 9000
 TLS session with an ID for resumption (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
 TLS session with an ID for resumption (GET DATA): POST with the response string: SEND DATA: 9000
-TLS session with an ID for resumption (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+TLS session with an ID for resumption (GET DATA): POST with the response string: TERMINAL RESPONSE: 9122
 TLS session with an ID for resumption (GET DATA): POST with the response string: SEND DATA: 9000
 TLS session with an ID for resumption (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
 TLS session with an ID for resumption: 204, the end: Data available: 910e
@@ -1011,7 +1011,7 @@ TLS session resumed with max_fragment_length 2^10 (GET DATA): a script: TERMINAL
 TLS session resumed with max_fragment_length 2^10 (GET DATA): POST with the response string: SEND DATA: 9000
 TLS session resumed with max_fragment_length 2^10 (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
 TLS session resumed with max_fragment_length 2^10 (GET DATA): POST with the response string: SEND DATA: 9000
-TLS session resumed with max_fragment_length 2^10 (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+TLS session resumed with max_fragment_length 2^10 (GET DATA): POST with the response string: TERMINAL RESPONSE: 9122
 TLS session resumed with max_fragment_length 2^10 (GET DATA): POST with the response string: SEND DATA: 9000
 TLS session resumed with max_fragment_length 2^10 (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
 TLS session resumed with max_fragment_length 2^10: 204, the end: Data available: 910e
@@ -1041,7 +1041,7 @@ TLS session resumed without extensions (GET DATA): a script: TERMINAL RESPONSE: 
 TLS session resumed without extensions (GET DATA): POST with the response string: SEND DATA: 9000
 TLS session resumed without extensions (GET DATA): POST with the response string: TERMINAL RESPONSE: 91d7
 TLS session resumed without extensions (GET DATA): POST with the response string: SEND DATA: 9000
-TLS session resumed without extensions (GET DATA): POST with the response string: TERMINAL RESPONSE: 9112
+TLS session resumed without extensions (GET DATA): POST with the response string: TERMINAL RESPONSE: 9122
 TLS session resumed without extensions (GET DATA): POST with the response string: SEND DATA: 9000
 TLS session resumed without extensions (GET DATA): POST with the response string: TERMINAL RESPONSE: 9000
 TLS session resumed without extensions: 204, the end: Data available: 910e

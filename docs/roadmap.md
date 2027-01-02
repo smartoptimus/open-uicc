@@ -113,6 +113,11 @@ the Pull Model, Scenario #2.A, key agreement Scenario #3, confidential loading (
 RSA receipts over 1024 bits (a response buffer of more than 200 bytes, or the receipt
 by GET RESPONSE); ECC keys on curves of their own (key types `B2` to `B7`).
 
+Done: the RSA receipts up to 2048 bits, the ECC keys on curves of their own and loaded
+curve parameters (EF `a02d`), SCP11a and SCP11b (EF `a02e`, test `scp11`). Open: SCP11c
+with the self-deletion of a security domain and PERFORM TRANSACTION OPERATION (Amendment F
+7.11, 8), Amendment A.
+
 ## Step 5: TS 102 484 over IP
 
 The TLS (RFC 4346, RFC 4279) and IPsec (RFC 4301, RFC 4303, IKEv2 of RFC 5996)

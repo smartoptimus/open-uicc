@@ -75,7 +75,7 @@ public class Gp extends Applet implements Personalization {
 	private static final byte[] SSD1 = { (byte) 0xA0, 0x00, 0x00, 0x01, 0x51, 0x53, 0x44, 0x31, 0x01 };
 	private final byte[] perso = new byte[64];
 	private short persoLen;
-	private final byte[] tmp = JCSystem.makeTransientByteArray((short) 64, JCSystem.CLEAR_ON_DESELECT);
+	private final byte[] tmp = JCSystem.makeTransientByteArray((short) 128, JCSystem.CLEAR_ON_DESELECT);
 	private byte[] high;
 
 	public static void install(byte[] b, short o, byte l) {

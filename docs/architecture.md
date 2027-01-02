@@ -103,6 +103,7 @@ record 6, or record 7 for the secret files `a001`/`a003`/`a004`/`a008`; only `5f
 | `a029` | Delegated Management of the ISD, one 19-byte record: `counter(2) IIN-len IIN(16)` | `dm_confirmation()`, `dm_iin()` in `gp_isd.c` |
 | `a02b` | optional, implicit selection: record n of 8 bytes for registry entry n, `CF(up to 8) FF..` | `implicit_read()`, `implicit_add()` in `gp_isd.c` |
 | `a02c` | optional, asymmetric token (records 1-8) and receipt keys (9-16) of 1024 bytes each: `kind (type len(2) value)* FF` | `asym_load()`, `asym_store()` in `gp_isd.c` |
+| `a02e` | optional, the objects of SCP11, 24 records of 250 bytes: `kind owner kvn kid part len(2) data` | header comment in [`gp_scp11.c`](../src/softsim/uicc/gp_scp11.c) |
 | `a02d` | optional, ECC curve parameters under key parameter references, 4 sets of 512 bytes: `ref-len ref(2) (type len(2) value)* FF` | `ss_gp_ec_store()`, `ss_gp_ec_curve()` in `gp_ecc.c` |
 | `a02a` | The Controlling Authority Security Domain, 6 records of 250 bytes read as one area: `parts len(p) p q dp dq qinv (5 x 128)` at 0, `len DGI-0070(127)` at 642, `len(2) certificate-store(728)` at 770 | header comment in [`gp_casd.c`](../src/softsim/uicc/gp_casd.c) |
 | `a023` | GBA_U keys, 40-byte records: Ks of the USIM and of the ISIM (`state Ks(32) options`), then Ks_int_NAF (`app GBANL-record counter(4) key(32)`) | header comment in [`uicc_gba.c`](../src/softsim/uicc/uicc_gba.c) |

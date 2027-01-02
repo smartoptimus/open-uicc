@@ -1,0 +1,126 @@
+SELECT ISD: 9000
+GET DATA card data: SCP11 with i '0B': 9000
+GET DATA supported CA-KLOC identifiers: none: 9000
+GET DATA certificate store: no SK.SD.ECKA: 6a88
+INTERNAL AUTHENTICATE without SK.SD.ECKA: 6a88
+MUTUAL AUTHENTICATE without PERFORM SECURITY OPERATION: 6a88
+SELECT ISD: 9000
+INITIALIZE UPDATE: 9000
+EXTERNAL AUTHENTICATE (SL 01): 9000
+PUT KEY PK.CA-KLOC.ECDSA (KID 10, KVN 01): 9000
+PUT KEY PK.CA-KLOC.ECDSA again as a new key: 6a80
+PUT KEY a private key under KID 10: 6a80
+PUT KEY a point not on the curve: 6a80
+PUT KEY without the key parameter reference: 6a80
+PUT KEY on a curve the card does not have ('09'): 6a80
+PUT KEY replacing a key that is not there: 6a88
+PUT KEY PK.CA-KLOC.ECDSA (KID 20, KVN 02): 9000
+PUT KEY SK.SD.ECKA for SCP11a (KID 11, KVN 01): 9000
+PUT KEY SK.SD.ECKA for SCP11b (KID 13, KVN 01): 9000
+GET DATA key information: with the keys of SCP11: 9000
+STORE DATA certificate store of a key that is not there: 6a88
+STORE DATA certificate store, block 0: 9000
+STORE DATA certificate store, block 1 (last): 9000
+GET DATA certificate store of KID 11 KVN 01: 9000
+STORE DATA certificate store of KID 13 with a chain, block 0: 9000
+STORE DATA certificate store of KID 13, block 1 (last): 9000
+GET DATA certificate store of KID 13 (with GET RESPONSE): 9000
+STORE DATA CA-KLOC identifier of KID 10 KVN 01: 9000
+STORE DATA CA-KLCC identifier of KID 11 KVN 01: 9000
+STORE DATA CA-KLCC identifier of a PK.CA-KLOC.ECDSA: 6a80
+STORE DATA CA-KLOC identifier of a key that is not there: 6a88
+GET DATA supported CA-KLOC identifiers: 9000
+GET DATA supported CA-KLCC identifiers: 9000
+GET DATA certificate store by the CA-KLCC identifier: 9000
+GET DATA CA-KLOC KID and KVN (deprecated '0083'): 9000
+STORE DATA allowlist with a counter outside SCP11c: 6a80
+STORE DATA allowlist of KID 10 KVN 01: 9000
+SELECT ISD: the SCP02 session ends: 9000
+INTERNAL AUTHENTICATE with SCP11a in '90': 6a80
+INTERNAL AUTHENTICATE with the key of SCP11a: 6a88
+INTERNAL AUTHENTICATE with Key Usage Qualifier '1C' (SCP11c only): 6a80
+INTERNAL AUTHENTICATE with HostID but no b3: 6a80
+INTERNAL AUTHENTICATE with an ePK.OCE.ECKA not on the curve: 6a80
+INTERNAL AUTHENTICATE (SCP11b, C-MAC and R-MAC): 9000
+SCP11b: GET DATA card data: 9000
+SCP11b: GET STATUS needs AUTHENTICATED: 6982
+SCP11b: a command without C-MAC ends the session: 6982
+GET DATA card data without a session: 9000
+INTERNAL AUTHENTICATE (SCP11b, HostID, encryption): 9000
+SCP11b with encryption: GET DATA card data: 9000
+SELECT ISD: the SCP11b session ends: 9000
+PERFORM SECURITY OPERATION: a certificate signed by another key: 6600
+PERFORM SECURITY OPERATION: a certificate not in the allowlist: 6640
+PERFORM SECURITY OPERATION: with 'BF20': 6a81
+PERFORM SECURITY OPERATION: a signing certificate as the last one: 6600
+PERFORM SECURITY OPERATION: no such PK.CA-KLOC.ECDSA: 6a88
+PERFORM SECURITY OPERATION: not a certificate: 6a80
+PERFORM SECURITY OPERATION: the owner's certificate: 9000
+GET DATA between it and MUTUAL AUTHENTICATE: 9000
+MUTUAL AUTHENTICATE: PK.OCE.ECKA no longer there: 6985
+PERFORM SECURITY OPERATION: the owner's certificate, by its CA-KLOC identifier (P1 '00'): 9000
+MUTUAL AUTHENTICATE with SCP11b in '90': 6a80
+PERFORM SECURITY OPERATION: the owner's certificate in two commands (P1 b8): 9000
+PERFORM SECURITY OPERATION: the rest of it: 9000
+MUTUAL AUTHENTICATE (SCP11a, encryption): AUTHENTICATED: 9000
+SCP11a: GET STATUS of the ISD: 9000
+SCP11a: PUT KEY SK.SD.ECKA KID 13 under the S-DEK (replacing KVN 01 with KVN 03): 9000
+SCP11a: GET DATA certificate store of KID 13 KVN 01: gone with the key: 6a88
+SCP11a: STORE DATA certificate store of KID 13 KVN 03, block 0: 9000
+SCP11a: STORE DATA certificate store of KID 13 KVN 03, block 1 (last): 9000
+SCP11a: INSTALL [for install and make selectable] an SSD with its Application Provider Identifier: 9000
+SCP11a: STORE DATA allowlist of KID 20 KVN 02 (AUTHENTICATED): 9000
+SCP11a: BEGIN R-MAC SESSION is not for SCP11: 6a88
+SELECT ISD: the SCP11a session ends: 9000
+PERFORM SECURITY OPERATION: another OCE: 6640
+SELECT ISD: 9000
+INITIALIZE UPDATE: 9000
+EXTERNAL AUTHENTICATE (SL 01): 9000
+STORE DATA allowlist of KID 10 KVN 01 with the other OCE: 9000
+SELECT ISD: the SCP02 session ends: 9000
+PERFORM SECURITY OPERATION: the other OCE: 9000
+MUTUAL AUTHENTICATE (SCP11a, by the CA-KLCC identifier): ANY_AUTHENTICATED: 9000
+SCP11a ANY_AUTHENTICATED: GET DATA card data: 9000
+SCP11a ANY_AUTHENTICATED: GET STATUS: 6982
+SCP11a ANY_AUTHENTICATED: STORE DATA allowlist: 6982
+SELECT ISD: the session ends: 9000
+PERFORM SECURITY OPERATION: the Key Authority (P2 b8: more certificates): 9000
+PERFORM SECURITY OPERATION: the OCE under the Key Authority: 9000
+MUTUAL AUTHENTICATE (SCP11a, certificate chain, HostID): 9000
+SCP11a after a chain: GET STATUS: 9000
+SCP11a after a chain: STORE DATA an empty allowlist of KID 10 removes it: 9000
+SELECT ISD: the session ends: 9000
+PERFORM SECURITY OPERATION: a certificate once not in the allowlist, now without one: 9000
+PERFORM SECURITY OPERATION: the OCE of the chain without its Key Authority: 6600
+sc: PERFORM SECURITY OPERATION of the provider's OCE: 9000
+sc: MUTUAL AUTHENTICATE of the application's provider: 9000
+sc: the Security Level AUTHENTICATED, C-MAC, R-MAC: 9000
+sc: GET DATA certificate store: 256 bytes, '61xx': 6175
+sc: GET RESPONSE: the rest: 9000
+sc: GET RESPONSE with nothing left: 6985
+sc: GET DATA of another object: 6a88
+sc: PERFORM SECURITY OPERATION without the C-MAC of the session ends it: 6982
+sc: no session: 9000
+sc: MUTUAL AUTHENTICATE without PERFORM SECURITY OPERATION: 6985
+sc: PERFORM SECURITY OPERATION of the provider's OCE again: 9000
+sc: MUTUAL AUTHENTICATE of the provider again: 9000
+sc: PERFORM SECURITY OPERATION of the owner of the ISD in the session (C-MAC): 9000
+sc: MUTUAL AUTHENTICATE of another OCE: 9000
+sc: the Security Level ANY_AUTHENTICATED, C-MAC, C-DECRYPTION, R-MAC, R-ENCRYPTION: 9000
+sc: its end
+SELECT ISD: 9000
+INITIALIZE UPDATE: 9000
+EXTERNAL AUTHENTICATE (SL 01): 9000
+DELETE [key] SK.SD.ECKA KID 11 KVN 01: 9000
+GET DATA certificate store of the deleted key: 6a88
+GET DATA CA-KLCC identifiers: that of the deleted key gone: 9000
+DELETE [key] of a key that is not there: 6a88
+DELETE [key] PK.CA-KLOC.ECDSA KID 10 KVN 01: 9000
+GET DATA supported CA-KLOC identifiers: none left: 9000
+DELETE the application: its provider identifier goes: 9000
+card reset
+SELECT ISD: 9000
+GET DATA certificate store of KID 13 KVN 03, which stays: 9000
+PERFORM SECURITY OPERATION: no PK.CA-KLOC.ECDSA left: 6a88
+INTERNAL AUTHENTICATE with the SK.SD.ECKA of KVN 03: 9000
+done

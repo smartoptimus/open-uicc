@@ -2,7 +2,8 @@
  * SPDX-License-Identifier: CC-BY-SA-4.0
  *
  * ECDSA over a prime curve (see ss_ecdsa.h): ANSI X9.62 7.3 and 7.4, SEC 1
- * 4.1.3 and 4.1.4. The digest becomes an integer of its leftmost bits, as
+ * 4.1.3 and 4.1.4; key pairs and the key agreement ECKA of BSI TR-03111
+ * 4.3.1 on the same curves. The digest becomes an integer of its leftmost bits, as
  * many as the order has (SEC 1 4.1.3 step 5).
  */
 
@@ -171,5 +172,63 @@ out:
 	ss_ct_memzero(&dd, sizeof(dd));
 	ss_ct_memzero(&k, sizeof(k));
 	ss_ct_memzero(&pk, sizeof(pk));
+	return rc;
+}
+
+int ss_ec_public(const struct ss_curve *c, const uint8_t *d, size_t d_len, uint8_t *q)
+{
+	static struct ss_ecp_curve ec;
+	static struct ss_ecp_point pt;
+	static struct ss_mpi k;
+	int rc = -1;
+
+	if (!ss_ecdsa_private_valid(c, d, d_len) || curve_init(&ec, c) < 0 || ss_mpi_from_bytes(&k, d, d_len) < 0)
+		goto out;
+	ss_ecp_mul(&ec, &pt, &k, NULL);
+	if (!pt.inf)
+		rc = ss_ecp_encode(&ec, &pt, false, q);
+out:
+	ss_ct_memzero(&k, sizeof(k));
+	return rc;
+}
+
+int ss_ec_keygen(const struct ss_curve *c, uint8_t *d, uint8_t *q, ss_mpi_rng rng, void *arg)
+{
+	static struct ss_ecp_curve ec;
+	static struct ss_mpi k;
+	int rc = -1;
+
+	if (!ss_ecdsa_order_len(c) || curve_init(&ec, c) < 0 || ss_mpi_random_below(&k, &ec.n, rng, arg) < 0 ||
+	    ss_mpi_to_bytes(&k, d, c->n_len) < 0)
+		goto out;
+	rc = ss_ec_public(c, d, c->n_len, q);
+out:
+	ss_ct_memzero(&k, sizeof(k));
+	return rc;
+}
+
+int ss_ecka(const struct ss_curve *c, const uint8_t *d, size_t d_len, const uint8_t *q, size_t q_len, uint8_t *z)
+{
+	static struct ss_ecp_curve ec;
+	static struct ss_ecp_point pq, hq, s;
+	static struct ss_mpi k, h, l;
+	int rc = -1;
+
+	if (!ss_ecdsa_private_valid(c, d, d_len) || curve_init(&ec, c) < 0 || ss_ecp_decode(&ec, &pq, q, q_len) < 0 ||
+	    pq.inf || ss_mpi_from_bytes(&k, d, d_len) < 0)
+		goto out;
+	/* l = h^-1 mod n, Q = [h]P, S = [d l mod n]Q */
+	ss_mpi_set_u32(&h, c->h ? c->h : 1);
+	if (ss_mpi_inv(&l, &h, &ec.n) < 0 || ss_mpi_mod_mul(&k, &k, &l, &ec.n) < 0)
+		goto out;
+	ss_ecp_mul(&ec, &hq, &h, &pq);
+	ss_ecp_mul(&ec, &s, &k, &hq);
+	if (s.inf || hq.inf)
+		goto out;
+	if (ss_mpi_to_bytes(&s.x, z, ec.len) == 0)
+		rc = (int)ec.len;
+out:
+	ss_ct_memzero(&k, sizeof(k));
+	ss_ct_memzero(&s, sizeof(s));
 	return rc;
 }

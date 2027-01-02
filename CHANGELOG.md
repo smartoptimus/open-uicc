@@ -1027,3 +1027,14 @@ CC BY-SA 4.0.
   curve, G on it, nG = O, n of at least 256 bits, the cofactor within the Hasse bound); the
   curve code for keys is in the new `gp_ecc.c`. Test `ssd`: secp256k1 as own and as loaded
   parameters, tokens and receipts checked against another implementation.
+- GP: SCP11a and SCP11b (GP Amendment F v1.4) in the new `gp_scp11.c`: the keys of SCP11 by
+  PUT KEY, certificate stores, CA identifiers and allowlists by STORE DATA (BER-TLV) and GET
+  DATA (`BF21`, `0083`, `FF33`, `FF34`, the key information template), PERFORM SECURITY
+  OPERATION with GP certificates and chains, MUTUAL and INTERNAL AUTHENTICATE with ECKA,
+  the X9.63 KDF and the receipt, SCP03 secure messaging on the new session keys with the
+  S-DEK, the Security Levels AUTHENTICATED and ANY_AUTHENTICATED (the owner by the IIN or the
+  Application Provider Identifier of INSTALL), card content management only AUTHENTICATED;
+  the same through processSecurity() with GET RESPONSE for long GET DATA responses (`61xx`).
+  The card recognition data announce SCP11 (i `0B`); new optional EF `a02e`.
+  `ss_ec_public()` returned an error for every key; `ss_ec_keygen()`, `ss_ecka()` added.
+  Test `scp11`: an off-card entity in Python (P-256, ECDSA, ECKA, X9.63, CMAC).
