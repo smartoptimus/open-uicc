@@ -1011,3 +1011,11 @@ CC BY-SA 4.0.
   `3gpp19`), TS 102 483, 102 600, 102 613, 102 622, 102 705 and ITU-T X.680, X.520,
   E.118, E.212; GSMA and GlobalPlatform documents are linked. `specs_catalog` also
   checks the new folders and the downloads of the next steps.
+- Delegated Management: RSA receipt keys up to 2048 bits (Scheme 2 of table C-1: RSASSA-PSS with
+  SHA-256, MGF1 and a random salt of 32 bytes; receipts of 1024 bits stay PKCS #1 v1.5 with
+  SHA-1); the lengths of the receipt and of the confirmation in BER up to 3 bytes. INSTALL,
+  LOAD and DELETE of a security domain answer more than 256 bytes by `61xx` and GET RESPONSE
+  (11.1.5.2); the R-MAC of SCP03 covers such a response whole. A delegated operation fails
+  without a receipt key (`6A88`, C.1.1.2) or without room for its confirmation (`6A84`), and is
+  undone; before, it went through with the response `00`. Test `ssd`: the 2048-bit receipt
+  checked against another implementation, GET RESPONSE in the test.

@@ -697,8 +697,11 @@ decrypted with the DEK of the session, tables 11-70 and 11-71), cleared by DELET
 Tokens (annex C.4): RSA up to 1024 bits with PKCS #1 v1.5 and SHA-1, from 1025 to 2048 bits
 with PSS, SHA-256 and a salt of 32 bytes (table C-1, B.3), ECDSA in the `r || s` format with
 the digest of table B-3 on the curves `00` to `08` of table B-2 (B.4). Receipts (C.5): the
-same with the receipt key; an RSA receipt key has at most 1024 bits (the response of a
-command has room for one signature of 128 bytes).
+same with the receipt key, the salt of PSS random; RSA receipt keys up to 2048 bits, the
+length of such a receipt in BER (`82 01 00`; table 11-13 lists lengths up to `81 FF`) and a
+response of more than 256 bytes fetched by GET RESPONSE (11.1.5.2). In an SCP02 session with
+R-MAC the response stays within 256 bytes (E.4.5), so a confirmation with a 2048-bit receipt
+fails there (`6A84`) and the operation is undone.
 
 Default: all `FF`.
 

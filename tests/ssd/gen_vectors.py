@@ -415,11 +415,15 @@ step("SSD3: INSTALL without a token",
      v.wrap(0xE6, 0x0C, 0x00, install_data(ARA_ELF, ARA_M, APP2, b"\0\0\0")), "6982")
 step("SSD3: INSTALL with a wrong token",
      v.wrap(0xE6, 0x0C, 0x00, install_dm(0x0C, ARA_ELF, ARA_M, APP2, good=False)), "6982")
+# without a receipt key the delegated operation fails (C.1.1.2)
 step("SSD3: INSTALL [for install and make selectable] APP2 with its token, no receipt key",
-     v.wrap(0xE6, 0x0C, 0x00, install_dm(0x0C, ARA_ELF, ARA_M, APP2)), "009000")
+     v.wrap(0xE6, 0x0C, 0x00, install_dm(0x0C, ARA_ELF, ARA_M, APP2)), "6a88")
 step("PUT KEY: the receipt key, KVN 71",
      s.wrap(0xD8, 0x00, 0x01, b"\x71" + b"\x88\x10" + s.encrypt(RECEIPT_KEY) + b"\x03" + kcv_aes(RECEIPT_KEY)),
      (b"\x71" + kcv_aes(RECEIPT_KEY)).hex() + "9000")
+step("SSD3: INSTALL [for install and make selectable] APP2 with its token: the receipt",
+     v.wrap(0xE6, 0x0C, 0x00, install_dm(0x0C, ARA_ELF, ARA_M, APP2)),
+     confirmation(lv(ARA_ELF) + lv(APP2)).hex() + "9000")
 step("SSD3: INSTALL [for install] APP3: the Install Receipt",
      v.wrap(0xE6, 0x04, 0x00, install_dm(0x04, ARA_ELF, ARA_M, APP3)),
      confirmation(lv(ARA_ELF) + lv(APP3)).hex() + "9000")
@@ -867,6 +871,33 @@ dd = tlv(0x4F, APP7)
 dt = dd + b"\x9e\x82\x01\x00" + RSA2.pss(token_part(0x00, 0x00, dd))
 chained("SSD3: DELETE APP7 with the RSA-PSS token: the RSA receipt", v, 0xE4, 0x00, 0x00, dt,
         confirmation(lv(APP7), sign=RSA1.v15).hex() + "9000")
+# an RSA receipt key of 2048 bits: PSS with SHA-256 and a random salt
+# (table C-1, B.3.2.1), the receipt longer than 255 bytes ('82 01 00') in a
+# response of more than 256 bytes (11.1.5.2)
+def card_rand(n):
+    """the card's next ss_utils_random() of n bytes: (call << 4) | (i & 15)"""
+    global calls
+    calls += 1
+    return bytes(((calls << 4) | (i & 15)) & 0xFF for i in range(n))
+
+
+step("DELETE [key] of the RSA receipt key of 1024 bits", del_key(0x71), "009000")
+d = put_key(0x71, [(0xA4, RSA2.b(RSA2.p), True), (0xA5, RSA2.b(RSA2.q), True),
+                   (0xA6, RSA2.b(pow(RSA2.q, -1, RSA2.p), 128), True), (0xA7, RSA2.b(RSA2.d % (RSA2.p - 1), 128), True),
+                   (0xA8, RSA2.b(RSA2.d % (RSA2.q - 1), 128), True)])
+chained("PUT KEY: an RSA private key of 2048 bits as the receipt key", s, 0xD8, 0x00, 0x01, d, "719000")
+d = install_dm(0x0C, ELF4, MOD4, APP7)[:-17]
+dt = d + ber_lv(RSA2.pss(token_part(0x0C, 0x00, d)))
+salt = card_rand(32)
+chained("SSD3: INSTALL with the RSA-PSS token: a receipt of 2048 bits (PSS)", v, 0xE6, 0x0C, 0x00, dt,
+        confirmation(lv(ELF4) + lv(APP7), sign=lambda m: RSA2.pss(m, salt)).hex() + "9000")
+step("DELETE APP7 by the ISD", s.wrap(0xE4, 0x00, 0x00, tlv(0x4F, APP7)), "009000")
+step("DELETE [key] of the RSA receipt key of 2048 bits", del_key(0x71), "009000")
+d = put_key(0x71, [(0xA4, RSA1.b(RSA1.p), True), (0xA5, RSA1.b(RSA1.q), True),
+                   (0xA6, RSA1.b(pow(RSA1.q, -1, RSA1.p), 64), True), (0xA7, RSA1.b(RSA1.d % (RSA1.p - 1), 64), True),
+                   (0xA8, RSA1.b(RSA1.d % (RSA1.q - 1), 64), True)])
+chained("PUT KEY: the RSA receipt key of 1024 bits again", s, 0xD8, 0x00, 0x01, d, "719000")
+
 # ECC on P-256 (key parameter reference '00'): ECDSA tokens and receipts
 step("DELETE [key] of the RSA token key", del_key(0x70), "009000")
 step("PUT KEY: an ECC public key on a curve the card does not have ('09')",

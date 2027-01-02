@@ -292,15 +292,14 @@ size_t ss_scp03_wrap_response(struct ss_scp03_session *s, uint8_t *rsp, size_t r
 	}
 
 	if (s->security_level & SCP03_SL_RMAC) {
-		uint8_t buf[256 + 2];
-
-		if (rsp_len + SCP03_S8 > rsp_max || rsp_len > 256)
+		/* over the whole response data, also of more than 256 bytes
+		 * (GP 11.1.5.2): the status word in the room of the R-MAC */
+		if (rsp_len + SCP03_S8 > rsp_max)
 			return 0;
-		memcpy(buf, rsp, rsp_len);
 		tail[0] = sw >> 8;
 		tail[1] = sw & 0xff;
-		memcpy(buf + rsp_len, tail, 2);
-		ss_scp03_cmac(mac, s->s_rmac, s->key_len, s->mcv, SCP03_BLOCK, buf, rsp_len + 2);
+		memcpy(rsp + rsp_len, tail, 2);
+		ss_scp03_cmac(mac, s->s_rmac, s->key_len, s->mcv, SCP03_BLOCK, rsp, rsp_len + 2);
 		memcpy(rsp + rsp_len, mac, SCP03_S8);
 		rsp_len += SCP03_S8;
 		ss_memzero(mac, sizeof(mac));

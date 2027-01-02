@@ -195,8 +195,9 @@ What the card does
   install], [for make selectable], [for extradition] and DELETE verified with the ISD's token
   key (KVN `70`: AES, DES, an RSA public key of 1024 to 2048 bits or an ECC public key on a
   curve of table B-2, annex B.3, B.4), the Load File Data Block Hash checked, receipts with
-  the receipt key (KVN `71`: AES, DES, RSA up to 1024 bits or ECC) and the confirmation
-  counter; GET STATUS, SET STATUS and DELETE of what is associated
+  the receipt key (KVN `71`: AES, DES, RSA up to 2048 bits, with PSS above 1024, or ECC) and
+  the confirmation counter, a response of more than 256 bytes by GET RESPONSE (11.1.5.2); a
+  delegated operation fails without a receipt key (C.1.1.2); GET STATUS, SET STATUS and DELETE of what is associated
   with them, INSTALL [for extradition], load files and applications associated with the
   security domain that made them; INSTALL [for registry update] (11.5.2.3.5) of privileges,
   Global Service Parameters (`CB`, Java Card applets) and the security domain, and the
@@ -278,8 +279,7 @@ What the card does
 **Not there (yet)**: of the Java Card platform the optional packages `javacardx.framework.nio`,
 `javacardx.framework.event`,
 `javacardx.biometry`, `javacardx.external` and `javacardx.security.cert`, `.derivation`; more than one
-card-owned BIP channel of the same kind at a time, eUICC (SGP.22/32); of Delegated Management RSA
-receipt keys over 1024 bits and ECC keys on curves of their own (key types `B2` to `B7`); implicit
+card-owned BIP channel of the same kind at a time, eUICC (SGP.22/32); of Delegated Management ECC keys on curves of their own (key types `B2` to `B7`); implicit
 selection (`CF`) on a contactless interface and at the reset of a UICC (TS 102 221 has the MF
 selected after the reset and on a new channel);
 of Amendment A the Pull Model, Scenario #2.A,

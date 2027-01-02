@@ -460,7 +460,8 @@ bool ss_applet_accepts_sm(const struct ss_lchan *lchan)
  *  \returns the number of bytes of the request the command consumed, or -1
  *  if it was rejected before. */
 /* The selected instance takes extended length APDUs */
-/* the response buffer of GET DATA of a security domain */
+/* the response buffer of GET DATA, INSTALL, LOAD and DELETE of a security
+ * domain */
 #define SD_RSP_MAX 1024
 
 static bool session_extended(const struct ss_applet_session *s)
@@ -530,10 +531,12 @@ static int applet_dispatch(struct ss_apdu *apdu)
 			cmd.rsp = big;
 			cmd.rsp_max = SS_APDU_EXT_MAX;
 		}
-	} else if (s->is_isd && cmd.ins == 0xCA) {
-		/* GET DATA of a security domain: the certificate store of
-		 * the CASD (GP Amendment A 3.3.2) can take more than 256
-		 * bytes */
+	} else if (s->is_isd && (cmd.ins == 0xCA || cmd.ins == 0xE6 || cmd.ins == 0xE8 || cmd.ins == 0xE4)) {
+		/* GET DATA of a security domain (the certificate store of the
+		 * CASD, GP Amendment A 3.3.2), INSTALL, LOAD and DELETE (a
+		 * confirmation with an RSA receipt of 2048 bits, GP 11.1.6)
+		 * can take more than 256 bytes, fetched by GET RESPONSE
+		 * (GP 11.1.5.2) */
 		big = SS_ALLOC_N(SD_RSP_MAX);
 		if (big) {
 			cmd.rsp = big;

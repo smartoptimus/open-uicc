@@ -1595,9 +1595,9 @@ static void dm_des_mac(const uint8_t key[16], const uint8_t *d, size_t len, uint
 #define DM_SIG_MAX 256
 #define DM_RSA_MIN 128
 #define DM_RSA_MAX 256
-/* the receipt is in the response with the confirmation data
- * (RSP_PLAIN_MAX): RSA receipts of 1024 bits */
-#define DM_RSA_RECEIPT_MAX 128
+/* RSA receipt keys up to 2048 bits: a response of more than 256 bytes
+ * goes out by GET RESPONSE (11.1.5.2) */
+#define DM_RSA_RECEIPT_MAX 256
 #define KT_RSA_E 0xA0
 #define KT_RSA_N 0xA1
 #define KT_RSA_PRIV_N 0xA2
@@ -1730,8 +1730,31 @@ static bool asym_verify(const uint8_t *slot, const uint8_t *msg, size_t n, const
 	return ok;
 }
 
-/* A receipt with an RSA private key (RSASSA-PKCS1-v1_5 with SHA-1, B.3.1.1)
- * or an ECC private key (ECDSA, B.4.3); its length, 0 on an error */
+/* The encoded message of an RSA receipt of k bytes with a modulus of
+ * modbits: RSASSA-PKCS1-v1_5 with SHA-1 up to 1024 bits (Scheme 1,
+ * B.3.1.1), RSASSA-PSS with SHA-256, MGF1 of SHA-256 and a random salt of
+ * 32 bytes above (Scheme 2, B.3.2.1; table C-1) */
+static int rsa_receipt_encode(uint8_t *em, size_t k, size_t modbits, const uint8_t *msg, size_t n)
+{
+	uint8_t h[SS_HASH_MAX_LEN];
+	size_t em_len = (modbits - 1 + 7) / 8;
+	int rc;
+
+	if (modbits <= 1024) {
+		ss_hash(SS_HASH_SHA1, h, msg, n);
+		return ss_rsa_pkcs1_sig_encode(em, k, SS_HASH_SHA1, h);
+	}
+	ss_hash(SS_HASH_SHA256, h, msg, n);
+	if (em_len > k)
+		return -1;
+	memset(em, 0, k - em_len);
+	rc = ss_rsa_pss_encode(em + (k - em_len), modbits, SS_HASH_SHA256, h, SS_SHA256_LEN, dm_rng, NULL);
+	ss_memzero(h, sizeof(h));
+	return rc;
+}
+
+/* A receipt with an RSA private key (rsa_receipt_encode()) or an ECC
+ * private key (ECDSA, B.4.3); its length, 0 on an error */
 static size_t asym_sign(const uint8_t *slot, const uint8_t *msg, size_t n, uint8_t *out)
 {
 	static struct ss_rsa_crt crt;
@@ -1755,12 +1778,11 @@ static size_t asym_sign(const uint8_t *slot, const uint8_t *msg, size_t n, uint8
 		sl = ss_ecdsa_sign(c, dv, dl, h, ss_hash_len(ec_hash(ss_ecdsa_order_len(c))), out, dm_rng, NULL);
 		return sl > 0 ? (size_t)sl : 0;
 	}
-	ss_hash(SS_HASH_SHA1, h, msg, n);
 	if (slot[0] == KT_RSA_PRIV_N) {
 		nv = asym_comp(slot, KT_RSA_PRIV_N, &nl);
 		dv = asym_comp(slot, KT_RSA_D, &dl);
 		if (nv && dv && nl <= DM_RSA_MAX && ss_mpi_from_bytes(&nn, nv, nl) == 0 &&
-		    ss_mpi_from_bytes(&d, dv, dl) == 0 && ss_rsa_pkcs1_sig_encode(em, nl, SS_HASH_SHA1, h) == 0 &&
+		    ss_mpi_from_bytes(&d, dv, dl) == 0 && rsa_receipt_encode(em, nl, ss_mpi_bits(&nn), msg, n) == 0 &&
 		    ss_rsa_exp(out, em, nl, &d, &nn) == 0)
 			r = nl;
 	} else if (slot[0] == KT_RSA_P) {
@@ -1774,7 +1796,7 @@ static size_t asym_sign(const uint8_t *slot, const uint8_t *msg, size_t n, uint8
 		if (ss_mpi_mul(&nn, &crt.p, &crt.q) < 0)
 			goto out;
 		k = ss_mpi_bytes(&nn);
-		if (k <= DM_RSA_MAX && ss_rsa_pkcs1_sig_encode(em, k, SS_HASH_SHA1, h) == 0 &&
+		if (k <= DM_RSA_MAX && rsa_receipt_encode(em, k, ss_mpi_bits(&nn), msg, n) == 0 &&
 		    ss_rsa_crt(out, em, k, &crt) == 0)
 			r = k;
 	}
@@ -1828,6 +1850,8 @@ static size_t dm_token_part(uint8_t *out, uint8_t p1, uint8_t p2, const uint8_t 
 }
 
 /* A token over in (n bytes) with the token key */
+static bool dm_receipt_key(void);
+
 static uint16_t dm_token_check(const uint8_t *in, size_t n, const uint8_t *token, size_t token_len)
 {
 	static uint8_t slot[DM_ASYM_SLOT];
@@ -1846,6 +1870,12 @@ static uint16_t dm_token_check(const uint8_t *in, size_t n, const uint8_t *token
 	if (!ok) {
 		SS_LOGP(SADMIN, LERROR, "Delegated Management: token wrong or no token key\n");
 		return SS_SW_ERR_SECURITY_STATUS;
+	}
+	/* the operation fails without a receipt key (C.1.1.2), before it
+	 * changes anything */
+	if (!dm_receipt_key()) {
+		SS_LOGP(SADMIN, LERROR, "Delegated Management: no receipt key\n");
+		return SS_SW_ERR_REF_NOT_FOUND;
 	}
 	return SS_SW_OK;
 }
@@ -1883,6 +1913,26 @@ static size_t dm_token_id(const uint8_t *params, size_t len, uint8_t *out, size_
 		return 0;
 	memcpy(out, id, il);
 	return il;
+}
+
+/* the room for a response: that of the command less that of an R-MAC and
+ * the padding of R-ENCRYPTION */
+static size_t rsp_room(const struct ss_applet_cmd *cmd)
+{
+	return cmd->rsp_max > 32 ? cmd->rsp_max - 32 : 0;
+}
+
+/* Whether the ISD has a receipt key (KVN '71'): an asymmetric one or one
+ * symmetric key */
+static bool dm_receipt_key(void)
+{
+	static uint8_t slot[DM_ASYM_SLOT];
+	uint8_t test[16];
+	bool ok = asym_load(KVN_RECEIPT, slot) != 0 || dm_sign(KVN_RECEIPT, (const uint8_t *)"", 0, test) != 0;
+
+	ss_memzero(slot, sizeof(slot));
+	ss_memzero(test, sizeof(test));
+	return ok;
 }
 
 /* The confirmation (11.1.6) in out: length of the receipt, the receipt over
@@ -1934,35 +1984,55 @@ static size_t dm_confirmation(const uint8_t *token_id, size_t token_id_len, cons
 	memcpy(in + n, tail, tail_len);
 	r = asym ? asym_sign(slot, in, n + tail_len, rcpt) : dm_sign(KVN_RECEIPT, in, n + tail_len, rcpt);
 	ss_memzero(slot, sizeof(slot));
-	/* the length of the receipt: '00' to '7F' or '81 80' to '81 FF' */
-	h = r < 0x80 ? 1 : 2;
-	if (!r || r > 0xFF || h + r + n > max)
+	/* the length of the receipt in BER (table 11-13: '00' to '7F', '81 80'
+	 * to '81 FF'; '82 01 00' for one of 2048 bits) */
+	h = r < 0x80 ? 1 : r <= 0xFF ? 2 : 3;
+	if (!r || r > DM_SIG_MAX || h + r + n > max)
 		return 0;
-	if (h == 2)
+	if (h == 3) {
+		out[0] = 0x82;
+		out[1] = (uint8_t)(r >> 8);
+	} else if (h == 2) {
 		out[0] = 0x81;
+	}
 	out[h - 1] = (uint8_t)r;
 	memcpy(out + h, rcpt, r);
 	memcpy(out + h + r, cd, n);
 	return h + r + n;
 }
 
-/* The response of a delegated command: the length of the confirmation and
- * the confirmation, or '00' */
-static void dm_response(struct ss_applet_cmd *cmd, bool dm, const uint8_t *token_id, size_t token_id_len,
-			const uint8_t *tail, size_t tail_len)
+/* The response of a delegated command: the length of the confirmation (in
+ * BER) and the confirmation, or '00'. Under Delegated Management the
+ * command fails without a confirmation: no receipt key (C.1.1.2, '6A88'),
+ * or no room for it ('6A84'); the caller's transaction undoes it. */
+static uint16_t dm_response(struct ss_applet_cmd *cmd, bool dm, const uint8_t *token_id, size_t token_id_len,
+			    const uint8_t *tail, size_t tail_len)
 {
-	size_t n = dm ? dm_confirmation(token_id, token_id_len, tail, tail_len, cmd->rsp + 2, RSP_PLAIN_MAX - 2) : 0;
+	size_t room = rsp_room(cmd), n = 0, h;
 
-	if (n >= 0x80) {
-		cmd->rsp[0] = 0x81;
-		cmd->rsp[1] = (uint8_t)n;
-		cmd->rsp_len = 2 + n;
-	} else {
-		if (n)
-			memmove(cmd->rsp + 1, cmd->rsp + 2, n);
-		cmd->rsp[0] = (uint8_t)n;
-		cmd->rsp_len = 1 + n;
+	cmd->rsp_len = 0;
+	if (!dm) {
+		cmd->rsp[0] = 0;
+		cmd->rsp_len = 1;
+		return SS_SW_OK;
 	}
+	if (!dm_receipt_key())
+		return SS_SW_ERR_REF_NOT_FOUND;
+	if (room > 3)
+		n = dm_confirmation(token_id, token_id_len, tail, tail_len, cmd->rsp + 3, room - 3);
+	if (!n)
+		return SS_SW_ERR_NO_SPACE;
+	h = n < 0x80 ? 1 : n <= 0xFF ? 2 : 3;
+	memmove(cmd->rsp + h, cmd->rsp + 3, n);
+	if (h == 3) {
+		cmd->rsp[0] = 0x82;
+		cmd->rsp[1] = (uint8_t)(n >> 8);
+	} else if (h == 2) {
+		cmd->rsp[0] = 0x81;
+	}
+	cmd->rsp[h - 1] = (uint8_t)n;
+	cmd->rsp_len = h + n;
+	return SS_SW_OK;
 }
 
 /* "len AID" pieces of a receipt */
@@ -1971,13 +2041,6 @@ static size_t dm_lv(uint8_t *out, const uint8_t *v, size_t len)
 	out[0] = (uint8_t)len;
 	memcpy(out + 1, v, len);
 	return 1 + len;
-}
-
-/* the room for a response: that of the command less that of an R-MAC and
- * the padding of R-ENCRYPTION */
-static size_t rsp_room(const struct ss_applet_cmd *cmd)
-{
-	return cmd->rsp_max > 32 ? cmd->rsp_max - 32 : 0;
 }
 
 /* GET DATA 'BF30', Forwarded CASD Data (GP Amendment A 3.3.4; TS 102 226
@@ -3764,7 +3827,7 @@ static uint16_t install_for_install(struct ss_context *ctx, const struct sd_ref 
 		t += dm_lv(tail + t, val[2], len[2]);
 		if (comb)
 			t += dm_lv(tail + t, comb->load_sd.aid, comb->load_sd.aid_len);
-		dm_response(cmd, dm, tid, dm_token_id(val[4], len[4], tid, sizeof(tid)), tail, t);
+		return dm_response(cmd, dm, tid, dm_token_id(val[4], len[4], tid, sizeof(tid)), tail, t);
 	}
 	return SS_SW_OK;
 }
@@ -3840,8 +3903,7 @@ static uint16_t install_for_make_selectable(struct ss_context *ctx, const struct
 	m = ss_applet_module_find(NULL, 0, inst.module_aid, inst.module_aid_len);
 	t = dm_lv(tail, m ? m->elf_aid : NULL, m ? m->elf_aid_len : 0);
 	t += dm_lv(tail + t, val[2], len[2]);
-	dm_response(cmd, dm, tid, dm_token_id(val[4], len[4], tid, sizeof(tid)), tail, t);
-	return SS_SW_OK;
+	return dm_response(cmd, dm, tid, dm_token_id(val[4], len[4], tid, sizeof(tid)), tail, t);
 }
 
 /* INSTALL [for load] (11.5.2.3.1); combined: the first command of the
@@ -4821,8 +4883,7 @@ static uint16_t install_for_extradition(const struct sd_ref *sd, struct ss_apple
 	t = dm_lv(tail, from.aid, from.aid_len);
 	t += dm_lv(tail + t, val[2], len[2]);
 	t += dm_lv(tail + t, to.aid, to.aid_len);
-	dm_response(cmd, dm, NULL, 0, tail, t);
-	return SS_SW_OK;
+	return dm_response(cmd, dm, NULL, 0, tail, t);
 }
 
 /* The Registry Update Parameters (table 11-52) */
@@ -5040,8 +5101,7 @@ static uint16_t install_for_registry_update(const struct sd_ref *sd, struct ss_a
 		return SS_SW_ERR_DATA;
 	memcpy(tail + t, data + par_field, tok_field - par_field);
 	t += tok_field - par_field;
-	dm_response(cmd, dm, tid, dm_token_id(par, par_len, tid, sizeof(tid)), tail, t);
-	return SS_SW_OK;
+	return dm_response(cmd, dm, tid, dm_token_id(par, par_len, tid, sizeof(tid)), tail, t);
 }
 
 /* The combined process is given up: a load file it loaded under Delegated
@@ -5290,7 +5350,7 @@ static uint16_t load(struct isd_session *isd, struct ss_applet_cmd *cmd, const u
 		size_t t = dm_lv(tail, isd->load_elf, isd->load_elf_len);
 
 		t += dm_lv(tail + t, isd->load_sd.aid, isd->load_sd.aid_len);
-		dm_response(cmd, isd->load_dm, isd->load_token_id, isd->load_token_id_len, tail, t);
+		return dm_response(cmd, isd->load_dm, isd->load_token_id, isd->load_token_id_len, tail, t);
 	}
 	return SS_SW_OK;
 }
@@ -5528,7 +5588,7 @@ done:
 		/* the Delete Receipt (C.5.5) */
 		uint8_t tail[1 + SS_APPLET_AID_MAX];
 
-		dm_response(cmd, dm, del_token_id, del_token_id_len, tail, dm_lv(tail, aid, aid_len));
+		sw = dm_response(cmd, dm, del_token_id, del_token_id_len, tail, dm_lv(tail, aid, aid_len));
 	}
 	return sw;
 }
@@ -6118,6 +6178,10 @@ uint16_t ss_gp_isd_process(struct ss_applet_session *s, struct ss_applet_cmd *cm
 	if (isd->scp02.state == SS_SCP02_AUTHENTICATED && cmd->ins != INS_END_RMAC &&
 	    (cmd->ins != INS_BEGIN_RMAC || isd->scp02.rmac))
 		ss_scp02_rmac_command(&isd->scp02, cmd->cla, cmd->ins, cmd->p1, cmd->p2, data, lc);
+	/* the R-MAC of SCP02 covers up to 255 bytes of response data (E.4.5):
+	 * no longer responses in its session */
+	if (isd->scp02.state == SS_SCP02_AUTHENTICATED && isd->scp02.rmac && cmd->rsp_max > 256)
+		cmd->rsp_max = 256;
 
 	/* A terminated card only answers GET DATA (GP 5.1.1.5) */
 	if (ss_gp_card_lifecycle() == SS_GP_CARD_TERMINATED && cmd->ins != INS_GET_DATA) {

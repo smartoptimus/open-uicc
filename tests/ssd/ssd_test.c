@@ -26,7 +26,9 @@
  *   selectable, extradition and DELETE with tokens and receipts, a wrong
  *   or no token ('6982'), INSTALL [for load] with the Load Token and LOAD
  *   with the Load File Data Block Hash checked (a load file handler that
- *   takes any blocks) and the Load Receipt.
+ *   takes any blocks) and the Load Receipt; no receipt key ('6A88'); RSA
+ *   and ECC keys, a 2048-bit RSA receipt in a response fetched by GET
+ *   RESPONSE.
  *
  * The commands and the answers come from gen_vectors.py; the card's random
  * values from the ss_utils_random() below, which gen_vectors.py knows.
@@ -146,7 +148,7 @@ static const struct ss_applet_module comb_module = {
 int main(void)
 {
 	struct ss_context *ctx;
-	uint8_t cmd[300], rsp[300], want[300];
+	uint8_t cmd[300], rsp[1100], want[1100];
 
 	setvbuf(stdout, NULL, _IONBF, 0);
 	ss_log_mask = 0;
@@ -173,6 +175,15 @@ int main(void)
 		} else {
 			len = ss_binary_from_hexstr(cmd, sizeof(cmd), s->apdu);
 			n = ss_application_apdu_transact(ctx, rsp, sizeof(rsp), cmd, &len);
+			/* '61xx': the rest by GET RESPONSE, as a terminal does
+			 * (ISO/IEC 7816-4; GP 11.1.5.2) */
+			while (n >= 2 && rsp[n - 2] == 0x61) {
+				uint8_t get[5] = { cmd[0] & 0x03, 0xC0, 0x00, 0x00, rsp[n - 1] };
+
+				n -= 2;
+				len = sizeof(get);
+				n += ss_application_apdu_transact(ctx, rsp + n, sizeof(rsp) - n, get, &len);
+			}
 		}
 		assert(n >= 2);
 		printf("%s: %02x%02x\n", s->name, rsp[n - 2], rsp[n - 1]);

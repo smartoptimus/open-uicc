@@ -81,8 +81,9 @@ SSD3: EXTERNAL AUTHENTICATE (SL 01): 9000
 SSD3: SET STATUS itself PERSONALIZED: 9000
 SSD3: INSTALL without a token: 6982
 SSD3: INSTALL with a wrong token: 6982
-SSD3: INSTALL [for install and make selectable] APP2 with its token, no receipt key: 9000
+SSD3: INSTALL [for install and make selectable] APP2 with its token, no receipt key: 6a88
 PUT KEY: the receipt key, KVN 71: 9000
+SSD3: INSTALL [for install and make selectable] APP2 with its token: the receipt: 9000
 SSD3: INSTALL [for install] APP3: the Install Receipt: 9000
 SSD3: INSTALL [for make selectable] APP3: the Make Selectable Receipt: 9000
 SSD3: INSTALL [for extradition] APP3 to the ISD: the Extradition Receipt: 9000
@@ -221,6 +222,17 @@ SSD3: INSTALL with the RSA-PSS token, command 1 of 2: 9000
 SSD3: INSTALL with the RSA-PSS token, command 2 of 2: 9000
 SSD3: DELETE APP7 with the RSA-PSS token: the RSA receipt, command 1 of 2: 9000
 SSD3: DELETE APP7 with the RSA-PSS token: the RSA receipt, command 2 of 2: 9000
+DELETE [key] of the RSA receipt key of 1024 bits: 9000
+PUT KEY: an RSA private key of 2048 bits as the receipt key, command 1 of 4: 9000
+PUT KEY: an RSA private key of 2048 bits as the receipt key, command 2 of 4: 9000
+PUT KEY: an RSA private key of 2048 bits as the receipt key, command 3 of 4: 9000
+PUT KEY: an RSA private key of 2048 bits as the receipt key, command 4 of 4: 9000
+SSD3: INSTALL with the RSA-PSS token: a receipt of 2048 bits (PSS), command 1 of 2: 9000
+SSD3: INSTALL with the RSA-PSS token: a receipt of 2048 bits (PSS), command 2 of 2: 9000
+DELETE APP7 by the ISD: 9000
+DELETE [key] of the RSA receipt key of 2048 bits: 9000
+PUT KEY: the RSA receipt key of 1024 bits again, command 1 of 2: 9000
+PUT KEY: the RSA receipt key of 1024 bits again, command 2 of 2: 9000
 DELETE [key] of the RSA token key: 9000
 PUT KEY: an ECC public key on a curve the card does not have ('09'): 6a80
 PUT KEY: an ECC public key not on the curve: 6a80
